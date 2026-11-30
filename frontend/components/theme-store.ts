@@ -3,7 +3,7 @@ import { chooseTheme, clearTheme, themeChoice } from '../lib/theme';
 import type { Theme } from '../lib/theme';
 
 // 選んだテーマは localStorage と <html data-theme> にあり、React の外にある。切り替えたときだけ、ここから知らせる。
-// 上の帯のテーマの切り替え（ThemeSwitch）と、アカウントのメニュー（AccountMenu）が、同じ選択を見られるよう、1 つにしてある。
+// テーマの切り替え（ThemeSwitch。今はどの画面でも使っていない）と、アカウントのメニュー（AccountMenu）が、同じ選択を見られるよう、1 つにしてある。
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void): () => void {

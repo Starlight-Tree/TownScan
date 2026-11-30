@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import AuthLayout from './layout';
 
 describe('(auth) の枠（ログインの画面）', () => {
-  it('サイドパネルを出さず、上の帯は「← チャットと地図」とテーマの切り替えだけ', () => {
+  it('サイドパネルも上の帯も出さず、テーマの切り替えも置かない。中身は main#main に入る', () => {
     const { container } = render(
       <AuthLayout>
         <p>ログインの中身</p>
@@ -11,11 +11,10 @@ describe('(auth) の枠（ログインの画面）', () => {
     );
     expect(container.querySelector('.app-sidebar')).toBeNull();
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
-    const header = screen.getByRole('banner');
-    expect(within(header).getByRole('link', { name: '← チャットと地図' })).toHaveAttribute('href', '/');
-    expect(within(header).getByRole('group', { name: 'テーマ' })).toBeInTheDocument();
-    // ほかの行き先（精度）は、ここには出さない
-    expect(within(header).queryByRole('link', { name: 'このアプリの精度' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'テーマ' })).not.toBeInTheDocument();
+    // 戻るリンクはページが出す。枠は、行き先を持たない
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
     expect(within(screen.getByRole('main')).getByText('ログインの中身')).toBeInTheDocument();
   });

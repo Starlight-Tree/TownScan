@@ -196,18 +196,18 @@ describe('AccountMenu（ログイン中）', () => {
     expect(screen.getByRole('menuitemradio', { name: 'システム' })).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('ログイン画面の帯のテーマの切り替え（ThemeSwitch）と、同じ選択を見る（片方で選ぶと、もう片方も変わる）', async () => {
+  it('テーマの切り替え（ThemeSwitch）と、同じ選択を見る（片方で選ぶと、もう片方も変わる）', async () => {
     render(
       <>
         <ThemeSwitch />
         <AccountMenu name="試験 花子" email="hanako@example.com" logout={vi.fn(async () => {})} />
       </>,
     );
-    // 帯のテーマの切り替えで選ぶ（メニューの外を押すので、メニューは閉じる）→ 開き直すと、同じ選択
+    // テーマの切り替え（ThemeSwitch）で選ぶ（メニューの外を押すので、メニューは閉じる）→ 開き直すと、同じ選択
     await userEvent.click(screen.getByRole('button', { name: 'ダーク' }));
     await userEvent.click(openButton());
     expect(screen.getByRole('menuitemradio', { name: 'ダーク' })).toHaveAttribute('aria-checked', 'true');
-    // メニューで選ぶと、開いたまま、帯の切り替えも変わる
+    // メニューで選ぶと、開いたまま、ThemeSwitch も変わる
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'ライト' }));
     expect(screen.getByRole('button', { name: 'ライト' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'ダーク' })).toHaveAttribute('aria-pressed', 'false');

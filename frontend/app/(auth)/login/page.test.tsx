@@ -31,20 +31,24 @@ beforeEach(() => {
 });
 
 describe('/login', () => {
-  it('見出し・1 行の案内・「Google でログイン」のボタン（サーバーアクションのフォーム）だけ。メール・パスワードの入力は無い', async () => {
+  it('カードは、アプリの絵と名前・1 行の案内・「Google でログイン」のボタン（サーバーアクションのフォーム）だけ。「ログイン」の言葉はボタンだけ。メール・パスワードの入力は無い', async () => {
     const { container } = await show();
-    expect(screen.getByRole('heading', { level: 1, name: 'ログイン' })).toBeInTheDocument();
-    expect(screen.getByText('Google アカウントでログインしてください')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'TownScan' })).toBeInTheDocument();
+    expect(container.querySelector('.auth-box .app-brand-icon')).not.toBeNull();
+    expect(screen.getByText('会話の履歴を保存できます')).toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Google でログイン' });
     expect(button).toHaveAttribute('type', 'submit');
     expect(button.closest('form')).not.toBeNull();
+    expect(container.textContent?.match(/ログイン/g)).toHaveLength(1);
     expect(container.querySelector('input')).toBeNull();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('ログインしなくても使えることを 1 行で伝える（任意のログイン）', async () => {
-    await show();
-    expect(screen.getByText('ログインしなくても、チャット・地図・精度は使えます。')).toBeInTheDocument();
+  it('戻るリンクは、カードの外（下）に出す', async () => {
+    const { container } = await show();
+    const back = screen.getByRole('link', { name: '← チャットと地図に戻る' });
+    expect(back).toHaveAttribute('href', '/');
+    expect(container.querySelector('.auth-box')?.contains(back)).toBe(false);
   });
 
   it('設定が足りないとき（getAuth が null）は、「まだ設定されていません」を出して、ボタンは出さない（?error が無くても）', async () => {
@@ -53,23 +57,14 @@ describe('/login', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Google でのログインは、まだ設定されていません');
     expect(screen.queryByRole('button', { name: 'Google でログイン' })).not.toBeInTheDocument();
     expect(container.querySelector('form')).toBeNull();
-    // ログインしなくても使えることは、そのまま伝える
-    expect(screen.getByText('ログインしなくても、チャット・地図・精度は使えます。')).toBeInTheDocument();
   });
 
-  it('設定が足りないときは、案内の 1 行も「いまは使えません」にそろえ（ボタンが無いのに「ログインしてください」と言わない）、行き止まりにならないよう、チャットと地図へ戻るリンクを出す', async () => {
+  it('設定が足りないときは、案内の 1 行も「いまは使えません」にそろえ、行き止まりにならないよう、戻るリンクを出す', async () => {
     authRef.current = null;
     await show();
     expect(screen.getByText('ログインは、いまは使えません')).toBeInTheDocument();
-    expect(screen.queryByText('Google アカウントでログインしてください')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'チャットと地図へ戻る' })).toHaveAttribute('href', '/');
-  });
-
-  it('設定があるときは、「ログインしてください」の案内とボタンを出す（戻るリンクは出さない）', async () => {
-    await show();
-    expect(screen.getByText('Google アカウントでログインしてください')).toBeInTheDocument();
-    expect(screen.queryByText('ログインは、いまは使えません')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'チャットと地図へ戻る' })).not.toBeInTheDocument();
+    expect(screen.queryByText('会話の履歴を保存できます')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← チャットと地図に戻る' })).toHaveAttribute('href', '/');
   });
 
   it('設定が足りないときは、URL の ?error の文字を使わず、まだ設定されていませんだけを出す', async () => {

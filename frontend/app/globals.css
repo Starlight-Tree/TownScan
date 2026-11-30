@@ -34,6 +34,11 @@
   --shadow: rgba(15, 18, 22, 0.14);
   /* チャットの入力欄の枠の影（DocuNavi の .composer-field と同じ値。色の直書きは、この定義だけに置く） */
   --field-shadow: rgb(0 0 0 / 0.05);
+  /* Google のログインのボタンの色（Google のブランドの規定の値。ホバーの色だけは TownScan で決めた値） */
+  --google-fill: #ffffff;
+  --google-stroke: #747775;
+  --google-text: #1f1f1f;
+  --google-hover: #f6f8fc;
   /* 拡大ビュー（ダイアログ）の後ろの暗い部分。ライトでも、下のページを沈ませる濃さ */
   --scrim: rgba(15, 18, 22, 0.55);
   --radius: 12px;
@@ -94,6 +99,10 @@
     --danger: #ff8a80;
     --shadow: rgba(0, 0, 0, 0.55);
     --field-shadow: rgb(0 0 0 / 0.05);
+    --google-fill: #131314;
+    --google-stroke: #8e918f;
+    --google-text: #e3e3e3;
+    --google-hover: #1f1f22;
     --scrim: rgba(0, 0, 0, 0.7);
     --class-new: #ff8a57;
     --class-omit: #34d399;
@@ -139,6 +148,10 @@
   --danger: #ff8a80;
   --shadow: rgba(0, 0, 0, 0.55);
   --field-shadow: rgb(0 0 0 / 0.05);
+  --google-fill: #131314;
+  --google-stroke: #8e918f;
+  --google-text: #e3e3e3;
+  --google-hover: #1f1f22;
   --scrim: rgba(0, 0, 0, 0.7);
   --class-new: #ff8a57;
   --class-omit: #34d399;
@@ -257,7 +270,7 @@ code {
 /* ---- 全体 ----
    (site) の画面は、`.app` の中に、左のサイドパネル（.app-sidebar。1024px 以上は常に左。1023px 以下は、はじめは閉じていて、上の細い行 .app-narrow-bar のボタンで重ねて開く）と、本文の列（.app__column）がある。
    本文の列には、バナー（合成データ・API 不通。どちらの幅でも出す）、本文（.app__main）が縦に並ぶ。上の横帯は無い。
-   ログインの画面（(auth)）は、`.app` の中に、上の帯（.auth-header）と本文だけ（サイドパネルなし）。 */
+   ログインの画面（(auth)）は、`.app` の中に、本文だけ（サイドパネルも上の帯もなし）。 */
 .app {
   display: flex;
   flex-direction: column;
@@ -315,7 +328,7 @@ code {
   color: var(--text);
 }
 
-/* テーマの切り替え（ライト / ダーク / システム）。JobNavi の .theme-switch と同じ規則。ヘッダーでは、アイコンの名前（aria-label・title）で足りるので、見出しの文字は出さない */
+/* テーマの切り替え（ライト / ダーク / システム）。JobNavi の .theme-switch と同じ規則。今はどの画面でも使っていない（ThemeSwitch） */
 .theme-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .theme-switch-label { font-size: 13px; color: var(--muted); }
 .theme-switch-options { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
@@ -428,37 +441,19 @@ code {
   .app-sidebar[data-drawer='open'] { display: flex; }
 }
 
-/* ---- ログインの画面（サイドパネルなし。上の帯は「← チャットと地図」とテーマの切り替えだけ）---- */
-.auth-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 20px;
-  padding: 10px 24px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.auth-header__nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-
-.auth-header .theme-switch-label { display: none; }
-
-.auth-main { display: flex; justify-content: center; padding: 56px 24px 64px; }
-.auth-box { width: 100%; max-width: 440px; }
-.auth-box h1 { margin: 0 0 12px; font-size: 22.4px; text-align: center; }
-.auth-lead { font-size: 14px; color: var(--muted); text-align: center; }
-/* .btn（あとで定義される）の display より強くして、幅いっぱいの 1 つのボタンにする */
-.auth-box .google-login { display: flex; width: 100%; margin-top: 28px; }
-/* ログインを使えないとき、ボタンの代わりに出す「チャットと地図へ戻る」（リンク）。ボタンと同じ幅・位置で、下線は付けない */
-.auth-box .auth-back { display: flex; width: 100%; margin-top: 28px; text-decoration: none; }
+/* ---- ログインの画面（サイドパネルも上の帯もなし。中央のカードと、その下の戻るリンク）---- */
+.auth-main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 16px; }
+.auth-box { width: 100%; max-width: 380px; padding: 40px 32px 32px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 12px 32px var(--field-shadow); text-align: center; }
+.auth-box .app-brand-icon { display: block; width: 72px; height: 72px; margin: 0 auto; color: var(--faint); }
+.auth-box h1 { margin: 10px 0 0; font-size: 26px; line-height: 1.3; }
+.auth-lead { margin-top: 8px; font-size: 14px; color: var(--muted); }
+/* Google のボタン。Google のブランドの規定に合わせる（G は 4 色のまま。地は、ライトは白・ダークは黒）ので、主色の .btn は使わない */
+.google-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; margin-top: 32px; padding: 0 12px; border: 1px solid var(--google-stroke); border-radius: 8px; background: var(--google-fill); color: var(--google-text); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.google-button:hover { background: var(--google-hover); }
+.google-button__logo { flex: none; width: 20px; height: 20px; background: url('./google-g.svg') center / contain no-repeat; }
+.auth-back { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--muted); text-decoration: none; }
+.auth-back:hover { text-decoration: underline; }
 .login-alert { margin-top: 20px; }
-.auth-note { margin-top: 16px; font-size: 13px; color: var(--muted); text-align: center; line-height: 1.7; }
 
 .pill {
   display: inline-block;
@@ -3012,7 +3007,6 @@ p.banner {
 }
 
 @media (max-width: 600px) {
-  .auth-header,
   .banner {
     padding-left: 16px;
     padding-right: 16px;
@@ -3023,12 +3017,9 @@ p.banner {
   .home {
     padding: 12px 16px;
   }
-  .auth-main {
-    padding: 32px 16px 48px;
-  }
 }
 
-/* 指で押す画面（狭い幅、または指などの粗いポインター）の、押す大きさ。ログイン画面の帯のロゴのリンク（34px）・テーマの切り替え（40×36px）・「根拠を見る」（32px）を 44px にする。
+/* 指で押す画面（狭い幅、または指などの粗いポインター）の、押す大きさ。ロゴのリンク（34px）・テーマの切り替え（40×36px。どちらも今はどの画面でも使っていない）・「根拠を見る」（32px）を 44px にする。
    マウスで使う広い画面は、密なままにする */
 @media (max-width: 600px), (pointer: coarse) {
   .expanded-view__close {

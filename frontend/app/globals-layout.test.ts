@@ -171,10 +171,9 @@ describe('指で押す画面（狭い幅・粗いポインター）の押す大�
 });
 
 describe('ログインの画面', () => {
-  it('ボタンの代わりに出す「戻る」リンクは、ボタンと同じ幅・位置で、下線を付けない', () => {
-    const body = ruleIn(css, '.auth-box .auth-back');
-    expect(decl(body, 'display')).toBe('flex');
-    expect(decl(body, 'width')).toBe('100%');
+  it('カードの下の「戻る」リンクは、押す高さが 44px で、ふだんは下線を付けない', () => {
+    const body = ruleIn(css, '.auth-back');
+    expect(decl(body, 'min-height')).toBe('44px');
     expect(decl(body, 'text-decoration')).toBe('none');
   });
 });
