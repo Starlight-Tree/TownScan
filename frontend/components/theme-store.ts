@@ -3,7 +3,7 @@ import { chooseTheme, clearTheme, themeChoice } from '../lib/theme';
 import type { Theme } from '../lib/theme';
 
 // 選んだテーマは localStorage と <html data-theme> にあり、React の外にある。切り替えたときだけ、ここから知らせる。
-// テーマの切り替え（ThemeSwitch。今はどの画面でも使っていない）と、アカウントのメニュー（AccountMenu）が、同じ選択を見られるよう、1 つにしてある。
+// この選択を見るのは、アカウントのメニュー（AccountMenu）。
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void): () => void {
@@ -25,7 +25,7 @@ export function useThemeChoice(): Theme | 'system' {
   return useSyncExternalStore(subscribe, themeChoice, serverChoice);
 }
 
-/** テーマを選ぶ。localStorage に保存して適用し（「システム」は、選択を取り消して OS に従う）、同じ画面の ThemeSwitch・AccountMenu に知らせる。 */
+/** テーマを選ぶ。localStorage に保存して適用し（「システム」は、選択を取り消して OS に従う）、同じ画面の AccountMenu に知らせる。 */
 export function selectTheme(value: Theme | 'system'): void {
   if (value === 'system') clearTheme();
   else chooseTheme(value);

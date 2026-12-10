@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { THEME_KEY } from '../lib/theme';
 import { AccountMenu } from './AccountMenu';
-import { ThemeSwitch } from './ThemeSwitch';
 
 vi.mock('../actions/auth', () => ({ updateNameAction: vi.fn(async () => ({ saved: true })) }));
 const nav = vi.hoisted(() => ({ pathname: '/' }));
@@ -194,23 +193,6 @@ describe('AccountMenu（ログイン中）', () => {
     await userEvent.click(openButton());
     expect(screen.getByRole('menuitemradio', { name: 'ライト' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('menuitemradio', { name: 'システム' })).toHaveAttribute('aria-checked', 'false');
-  });
-
-  it('テーマの切り替え（ThemeSwitch）と、同じ選択を見る（片方で選ぶと、もう片方も変わる）', async () => {
-    render(
-      <>
-        <ThemeSwitch />
-        <AccountMenu name="試験 花子" email="hanako@example.com" logout={vi.fn(async () => {})} />
-      </>,
-    );
-    // テーマの切り替え（ThemeSwitch）で選ぶ（メニューの外を押すので、メニューは閉じる）→ 開き直すと、同じ選択
-    await userEvent.click(screen.getByRole('button', { name: 'ダーク' }));
-    await userEvent.click(openButton());
-    expect(screen.getByRole('menuitemradio', { name: 'ダーク' })).toHaveAttribute('aria-checked', 'true');
-    // メニューで選ぶと、開いたまま、ThemeSwitch も変わる
-    await userEvent.click(screen.getByRole('menuitemradio', { name: 'ライト' }));
-    expect(screen.getByRole('button', { name: 'ライト' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'ダーク' })).toHaveAttribute('aria-pressed', 'false');
   });
 });
 

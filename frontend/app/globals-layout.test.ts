@@ -156,16 +156,11 @@ describe('拡大ビュー（.expanded-view。モーダルではない。結果�
 describe('指で押す画面（狭い幅・粗いポインター）の押す大きさ', () => {
   const block = mediaBlock('@media (max-width: 600px), (pointer: coarse)');
 
-  it('帯のロゴのリンク・テーマの切り替え・「根拠を見る」は 44px', () => {
-    expect(decl(ruleIn(block, '.app-header__logo'), 'min-height')).toBe('44px');
-    const option = ruleIn(block, '.theme-switch-option');
-    expect(decl(option, 'min-width')).toBe('44px');
-    expect(decl(option, 'min-height')).toBe('44px');
+  it('「根拠を見る」は 44px', () => {
     expect(decl(ruleIn(block, '.provenance > summary'), 'min-height')).toBe('44px');
   });
 
-  it('広い画面（マウス）の既定は、密なまま（40×36px・32px）', () => {
-    expect(decl(ruleIn(css, '.theme-switch-option'), 'min-height')).toBe('36px');
+  it('広い画面（マウス）の既定は、密なまま（32px）', () => {
     expect(decl(ruleIn(css, '.provenance > summary'), 'min-height')).toBe('32px');
   });
 });

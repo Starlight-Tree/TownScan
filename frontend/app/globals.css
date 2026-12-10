@@ -304,14 +304,6 @@ code {
   }
 }
 
-.app-header__logo {
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text);
-  text-decoration: none;
-}
-
 .nav-link {
   display: inline-flex;
   align-items: center;
@@ -327,14 +319,6 @@ code {
   background: var(--surface-muted);
   color: var(--text);
 }
-
-/* テーマの切り替え（ライト / ダーク / システム）。JobNavi の .theme-switch と同じ規則。今はどの画面でも使っていない（ThemeSwitch） */
-.theme-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.theme-switch-label { font-size: 13px; color: var(--muted); }
-.theme-switch-options { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
-.theme-switch-option { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
-.theme-switch-option:hover { color: var(--text); }
-.theme-switch-option[aria-pressed='true'] { background: var(--tag-bg); color: var(--tag-text); box-shadow: inset 0 0 0 1.5px var(--primary); }
 
 /* ---- アカウント（JobNavi・DocuNavi と同じ。アバターのボタンを押すと、メニューが開く）---- */
 .account { position: relative; }
@@ -3019,7 +3003,7 @@ p.banner {
   }
 }
 
-/* 指で押す画面（狭い幅、または指などの粗いポインター）の、押す大きさ。ロゴのリンク（34px）・テーマの切り替え（40×36px。どちらも今はどの画面でも使っていない）・「根拠を見る」（32px）を 44px にする。
+/* 指で押す画面（狭い幅、または指などの粗いポインター）の、押す大きさ。「根拠を見る」（32px）を 44px にする。
    マウスで使う広い画面は、密なままにする */
 @media (max-width: 600px), (pointer: coarse) {
   .expanded-view__close {
@@ -3027,15 +3011,6 @@ p.banner {
     height: 44px;
   }
 
-  .app-header__logo {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-  .theme-switch-option {
-    min-width: 44px;
-    min-height: 44px;
-  }
   .provenance > summary {
     min-height: 44px;
   }
