@@ -9,7 +9,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /api ./cmd/api \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /history-cleanup ./cmd/history-cleanup
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot AS runtime
 COPY --from=build /api /api
 # 運用者の保守コマンド（保存期間を過ぎた会話の履歴を消す。既定は件数の表示だけ）: docker compose run --rm --entrypoint /history-cleanup api --older-than-days 7
 COPY --from=build /history-cleanup /history-cleanup
