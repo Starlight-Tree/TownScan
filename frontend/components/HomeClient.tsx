@@ -329,7 +329,7 @@ export function HomeClient() {
                   <MapPanel
                     areas={areas}
                     areasState={areasQ.state}
-                    candidatesState={candQ.state.status === 'ready' ? { status: 'ready', data: candQ.state.data } : candQ.state}
+                    candidatesState={candQ.state}
                     reloadCandidates={candQ.reload}
                     reloadAreas={areasQ.reload}
                     focus={current.mapFocus}

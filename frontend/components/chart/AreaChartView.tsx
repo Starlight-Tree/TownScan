@@ -4,9 +4,9 @@ import { useId, type CSSProperties } from 'react';
 import type { AreaSummary, CandidateClass } from '../../lib/api-types';
 import { CLASS_INFO, CLASS_ORDER } from '../../lib/classes';
 import { formatNumber } from '../../lib/format';
-import { areaScopeIds, isAllFilter, type MapFilter } from '../../lib/result-view';
+import { areaScopeIds, isAllFilter, multiAreaName, toggleClass, type MapFilter } from '../../lib/result-view';
 import { ClassSwatch } from '../ClassBadge';
-import { allClassesShown, buildRows, multiAreaName, type AreaRow } from './area-stats';
+import { allClassesShown, buildRows, type AreaRow } from './area-stats';
 
 interface Props {
   areas: AreaSummary[];
@@ -61,12 +61,6 @@ export function AreaChartView({ areas, filter, onFilterChange, onShowMap, inline
 
   // 複数の地区の条件（areaIds・scope）は、1 つの地区を選んだ時点で消す（フィルターを丸ごと写さない）
   const selectArea = (id: string) => onFilterChange({ areaId: areaId === id ? '' : id, classes });
-  const toggleClass = (c: CandidateClass) => {
-    const next = new Set(classes);
-    if (next.has(c)) next.delete(c);
-    else next.add(c);
-    onFilterChange({ ...filter, classes: next });
-  };
 
   return (
     // 外側の tabpanel は「グラフ」。ここは見出しの名前（「地区ごとの件数」）で、重ならない名前にする。
@@ -104,7 +98,7 @@ export function AreaChartView({ areas, filter, onFilterChange, onShowMap, inline
             <>
               <div className="area-chart__legend" role="group" aria-label="グラフに出す分類（押すと切り替え。地図・集計の帯にも、同じ分類が効きます）">
                 {CLASS_ORDER.map((c) => (
-                  <button key={c} type="button" className="area-chart__legend-btn" aria-pressed={classes.has(c)} onClick={() => toggleClass(c)}>
+                  <button key={c} type="button" className="area-chart__legend-btn" aria-pressed={classes.has(c)} onClick={() => onFilterChange(toggleClass(filter, c))}>
                     <ClassSwatch cls={c} size={16} />
                     <span>{CLASS_INFO[c].short}</span>
                   </button>

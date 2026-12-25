@@ -1,5 +1,5 @@
 import type { AreaSummary, BBox, CandidateDetail, CandidateFeature, TableResult, ToolResult } from './api-types';
-import { featureBBox, nextNonce, scopeBBox, unionBBox, type MapFocus } from './map-config';
+import { featureBBox, nextNonce, scopeFocus, unionBBox, type MapFocus } from './map-config';
 import {
   ALL_FILTER,
   areaScopeIds,
@@ -75,12 +75,6 @@ export function answerKey(answer: AnswerRef | null): string {
 
 const fit = (bbox: BBox, ids: string[]): MapFocus => ({ bbox, ids, nonce: nextNonce() });
 
-/** 絞り込みの対象の地区（なければ全地区）が収まる範囲への寄せ。地区の一覧が無ければ null */
-function scopeFocus(areas: AreaSummary[], filter: MapFilter): MapFocus | null {
-  const box = scopeBBox(areas, areaScopeIds(filter));
-  return box ? fit(box, []) : null;
-}
-
 /**
  * 強調・選択する候補が、いまの絞り込みで隠れないように広げる（分類が無ければ足し、地区が外なら全地区に戻す）。
  * まだ読み込まれていない候補（byId に無い）は、何もしない
@@ -139,7 +133,7 @@ export function initialAnswerView(results: readonly ToolResult[], ctx: AnswerCon
     state = selectCandidate(state, detection.candidate_id, false, ctx);
   }
   // 範囲の指定が無ければ、条件の地区（なければ全地区）が収まる範囲へ
-  return state.mapFocus ? state : { ...state, mapFocus: scopeFocus(ctx.areas, state.filter) };
+  return state.mapFocus ? state : { ...state, mapFocus: scopeFocus(ctx.areas, areaScopeIds(state.filter)) };
 }
 
 /**
@@ -155,7 +149,7 @@ export function applyExpandRequest(state: AnswerView, request: ExpandRequest, ct
       // 条件の地区から決めたもの（ids が空）・まだ無いものは、開き直すたびに、いまの絞り込みの地区へ決め直す
       // （地区の選択・グラフの行で絞ったあとに開き直しても、その地区が見える。地区の一覧が無ければ、いまの寄せ先のまま）
       const targeted = calm.mapFocus !== null && calm.mapFocus.ids.length > 0;
-      const mapFocus = targeted ? calm.mapFocus : (scopeFocus(ctx.areas, calm.filter) ?? calm.mapFocus);
+      const mapFocus = targeted ? calm.mapFocus : (scopeFocus(ctx.areas, areaScopeIds(calm.filter)) ?? calm.mapFocus);
       return { ...calm, view: request.view, mapFocus };
     }
     case 'focus':
@@ -325,5 +319,5 @@ export function showDetailOnMap(state: AnswerView, detail: CandidateDetail): Ans
 
 /** グラフの「地図で見る」: 地図へ切り替え、いまの条件の地区（なければ全地区）が収まる範囲へ寄せる */
 export function showMapForFilter(state: AnswerView, ctx: AnswerContext): AnswerView {
-  return { ...state, view: 'map', mapFocus: scopeFocus(ctx.areas, state.filter) ?? state.mapFocus };
+  return { ...state, view: 'map', mapFocus: scopeFocus(ctx.areas, areaScopeIds(state.filter)) ?? state.mapFocus };
 }

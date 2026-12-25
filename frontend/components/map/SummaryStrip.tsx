@@ -1,11 +1,11 @@
 'use client';
 
 import { useRef } from 'react';
-import type { AreaSummary, CandidateClass } from '../../lib/api-types';
+import type { AreaSummary } from '../../lib/api-types';
 import { CLASS_INFO, CLASS_ORDER } from '../../lib/classes';
 import { formatNumber } from '../../lib/format';
-import { ALL_FILTER, areaScopeIds, isAllFilter, type MapFilter } from '../../lib/result-view';
-import { allClassesShown, multiAreaName, sumCounts, sumShown } from '../chart/area-stats';
+import { ALL_FILTER, areaScopeIds, isAllFilter, multiAreaName, toggleClass, type MapFilter } from '../../lib/result-view';
+import { allClassesShown, sumCounts, sumShown } from '../chart/area-stats';
 import { ClassSwatch } from '../ClassBadge';
 
 interface Props {
@@ -41,14 +41,6 @@ export function SummaryStrip({ areas, filter, onFilterChange }: Props) {
   const showReset = !isAllFilter(filter);
   // 「条件を解除」を押すと、そのボタン自身が消える。フォーカスが <body> へ落ちないよう、帯の見出し（対象）へ移す
   const targetRef = useRef<HTMLParagraphElement>(null);
-
-  const toggleClass = (c: CandidateClass) => {
-    const next = new Set(classes);
-    if (next.has(c)) next.delete(c);
-    else next.add(c);
-    // areaId・areaIds・scope は、いまの条件のまま（分類だけを替える）
-    onFilterChange({ ...filter, classes: next });
-  };
 
   return (
     <div className="summary-strip" role="group" aria-label="件数の集計">
@@ -89,7 +81,7 @@ export function SummaryStrip({ areas, filter, onFilterChange }: Props) {
                     type="checkbox"
                     checked={on}
                     aria-label={`${CLASS_INFO[c].label}、${sums.found ? `${formatNumber(sums.byClass[c])} 件` : '件数不明'}`}
-                    onChange={() => toggleClass(c)}
+                    onChange={() => onFilterChange(toggleClass(filter, c))}
                   />
                   <ClassSwatch cls={c} size={14} />
                   <span className="summary-strip__key">{CLASS_INFO[c].short}</span>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { candidateImageUrl, getCandidate } from '../lib/api';
+import { candidateImagePair, getCandidate } from '../lib/api';
 import type { CandidateDetail } from '../lib/api-types';
 import { useAreas } from '../lib/areas-context';
 import { CLASS_INFO, EVIDENCE_FIELDS, isCandidateClass, reasonText } from '../lib/classes';
@@ -117,7 +117,7 @@ function DetailBody({ detail, onShowOnMap }: { detail: CandidateDetail; onShowOn
   const images =
     detail.images && detail.images.length > 0
       ? detail.images
-      : [2014, 2024].map((year) => ({ year, url: candidateImageUrl(detail.id, year) }));
+      : candidateImagePair(detail.id);
   const reason = reasonText(detail.reason) ?? reasonText(detail.explanation_key) ?? detail.explanation ?? null;
   return (
     <>

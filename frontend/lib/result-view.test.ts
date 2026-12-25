@@ -9,6 +9,7 @@ import {
   filterFromResults,
   isAllFilter,
   isWellFormedResult,
+  multiAreaName,
   widenFilterFor,
   type MapFilter,
 } from './result-view';
@@ -170,6 +171,14 @@ describe('isWellFormedResult（filterFromResults に渡す前の前処理）', (
 });
 
 describe('areaLabel（絞り込みの地区の表示名）', () => {
+  it('multiAreaName: 複数の地区の条件なら、API の表示用の名前（scope）。無ければ「N 地区」。複数の地区の条件でなければ null', () => {
+    expect(multiAreaName({ ...ALL_FILTER, areaIds: ['a', 'b'], scope: '中央区' })).toBe('中央区');
+    expect(multiAreaName({ ...ALL_FILTER, areaIds: ['a', 'b', 'c'] })).toBe('3 地区');
+    expect(multiAreaName({ ...ALL_FILTER, areaIds: [], scope: '中央区' })).toBeNull();
+    expect(multiAreaName({ ...ALL_FILTER, areaId: 'a', scope: '中央区' })).toBeNull();
+    expect(multiAreaName(ALL_FILTER)).toBeNull();
+  });
+
   const nameOf = (id: string) => (id === 'a1' ? '地区 1' : id);
   it('全地区は null。1 つは名前、複数は API の scope、scope が無ければ「N 地区」', () => {
     expect(areaLabel(ALL_FILTER, nameOf)).toBeNull();

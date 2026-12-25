@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AreaSummary, CandidateClass } from '../../lib/api-types';
-import { ALL_FILTER } from '../../lib/result-view';
-import { allClassesShown, buildRows, multiAreaName, sumCounts, sumShown } from './area-stats';
+import { allClassesShown, buildRows, sumCounts, sumShown } from './area-stats';
 
 function area(id: string, name: string, counts: [number, number, number], total?: number): AreaSummary {
   const [confirmed_new, existing_omission, uncertain] = counts;
@@ -91,13 +90,5 @@ describe('複数の地区（区など）の件数', () => {
     expect(sumCounts(areas, new Set(['zzz', 'yyy'])).found).toBe(false);
     expect(sumCounts(areas, new Set<string>()).found).toBe(false);
     expect(sumCounts([], new Set(['a'])).found).toBe(false);
-  });
-
-  it('multiAreaName: 複数の地区の条件なら、API の表示用の名前（scope）。無ければ「N 地区」。複数の地区の条件でなければ null', () => {
-    expect(multiAreaName({ ...ALL_FILTER, areaIds: ['a', 'b'], scope: '中央区' })).toBe('中央区');
-    expect(multiAreaName({ ...ALL_FILTER, areaIds: ['a', 'b', 'c'] })).toBe('3 地区');
-    expect(multiAreaName({ ...ALL_FILTER, areaIds: [], scope: '中央区' })).toBeNull();
-    expect(multiAreaName({ ...ALL_FILTER, areaId: 'a', scope: '中央区' })).toBeNull();
-    expect(multiAreaName(ALL_FILTER)).toBeNull();
   });
 });

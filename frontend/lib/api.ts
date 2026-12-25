@@ -119,6 +119,14 @@ export function candidateImageUrl(id: string, year: number, size = 512): string 
   return `${BASE}/candidates/${encodeURIComponent(id)}/image${query({ year, size })}`;
 }
 
+/** 写真の年（2014 年と 2024 年）。並べる順 */
+const PHOTO_YEARS = [2014, 2024] as const;
+
+/** 候補の 2014 年と 2024 年の写真の組（年と URL） */
+export function candidateImagePair(id: string): { year: number; url: string }[] {
+  return PHOTO_YEARS.map((year) => ({ year, url: candidateImageUrl(id, year) }));
+}
+
 export function getMetrics(signal?: AbortSignal): Promise<MetricsResponse> {
   return request('/metrics', { signal });
 }

@@ -1,5 +1,6 @@
 import type { CandidateClass, ResultFilter, ToolResult } from './api-types';
 import { CLASS_ORDER, isCandidateClass } from './classes';
+import { formatNumber } from './format';
 
 /** `/` の拡大ビュー（結果領域。地図・グラフ・写真の比較）の画面 */
 export type ResultView = 'map' | 'chart' | 'photos';
@@ -38,9 +39,27 @@ export function areaScopeIds(f: MapFilter): ReadonlySet<string> | null {
   return null;
 }
 
+/** 分類 1 つの表示を切り替えた絞り込み。地区の条件（areaId・areaIds・scope）は、いまのまま */
+export function toggleClass(f: MapFilter, c: CandidateClass): MapFilter {
+  const next = new Set(f.classes);
+  if (next.has(c)) next.delete(c);
+  else next.add(c);
+  return { ...f, classes: next };
+}
+
+/**
+ * 絞り込みの対象の表示名。複数の地区（areaIds）なら、API が付けた表示用の名前（scope。「中央区」）。
+ * scope が無ければ、数だけ言う（「3 地区」）。名前を作らない。複数の地区の条件でなければ null
+ */
+export function multiAreaName(f: MapFilter): string | null {
+  if (!f.areaIds || f.areaIds.length === 0) return null;
+  return f.scope ? f.scope : `${formatNumber(f.areaIds.length)} 地区`;
+}
+
 /** 絞り込みの地区の表示名。全地区なら null。複数の地区は API が付けた scope（「中央区」）をそのまま、無ければ「N 地区」。1 つなら nameOf で引いた名前 */
 export function areaLabel(f: MapFilter, nameOf: (areaId: string) => string): string | null {
-  if (f.areaIds && f.areaIds.length > 0) return f.scope ? f.scope : `${f.areaIds.length} 地区`;
+  const multi = multiAreaName(f);
+  if (multi !== null) return multi;
   return f.areaId !== '' ? nameOf(f.areaId) : null;
 }
 

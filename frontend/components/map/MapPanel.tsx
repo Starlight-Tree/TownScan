@@ -10,17 +10,16 @@ import {
   BASE_LAYER_ORDER,
   POLYGON_MIN_ZOOM,
   displayStatusText,
-  nextNonce,
-  scopeBBox,
+  scopeFocus,
   type BaseLayerId,
   type MapFocus,
   type TileStatus,
 } from '../../lib/map-config';
 import type { AsyncState } from '../../lib/use-api';
 import { ClassBadge } from '../ClassBadge';
-import { allClassesShown, multiAreaName } from '../chart/area-stats';
+import { allClassesShown } from '../chart/area-stats';
 import { CandidateList } from './CandidateList';
-import { ALL_FILTER, areaScopeIds, type MapFilter } from '../../lib/result-view';
+import { ALL_FILTER, areaScopeIds, multiAreaName, type MapFilter } from '../../lib/result-view';
 import { SummaryStrip } from './SummaryStrip';
 
 // Leaflet は window を触るので、サーバー側では読み込まない
@@ -114,8 +113,8 @@ export function MapPanel(props: Props) {
   if (seenView.scopeKey !== scopeKey || seenView.moveNonce !== moveNonce) {
     setSeenView({ scopeKey, moveNonce });
     if (seenView.scopeKey !== scopeKey && seenView.moveNonce === moveNonce) {
-      const box = scopeBBox(areas, scope);
-      if (box) setLocalFocus({ bbox: box, ids: [], nonce: nextNonce() });
+      const next = scopeFocus(areas, scope);
+      if (next) setLocalFocus(next);
     }
   }
 
@@ -132,6 +131,12 @@ export function MapPanel(props: Props) {
     return allFeatures.filter((f) => visible.has(f.properties.class) && (scope === null || scope.has(f.properties.area_id)));
   }, [allFeatures, visible, scope]);
 
+  /** 対象の地区が収まる範囲へ、地図を寄せる。地区の一覧に無ければ、動かさない */
+  const fitTo = (target: ReadonlySet<string> | null) => {
+    const next = scopeFocus(areas, target);
+    if (next) setLocalFocus(next);
+  };
+
   const onAreaChange = (id: string) => {
     // 複数の地区の項目は、いまの条件の表示。選び直しても何も変えない
     if (id === MULTI_AREA_VALUE) return;
@@ -139,15 +144,11 @@ export function MapPanel(props: Props) {
     const next: MapFilter = { areaId: id, classes: filter.classes };
     changeFilter(next);
     // 詳細は地図に重ならず、拡大ビューの別の画面に出る。右端をあける必要は無い。「すべて」へ戻したときは、全地区が収まる範囲へ
-    const box = scopeBBox(areas, areaScopeIds(next));
-    if (box) setLocalFocus({ bbox: box, ids: [], nonce: nextNonce() });
+    fitTo(areaScopeIds(next));
   };
 
   /** 選んでいる地区（なければ全地区）が収まる範囲へ、地図を寄せ直す（拡大・移動で見失ったとき） */
-  const resetView = () => {
-    const box = scopeBBox(areas, scope);
-    if (box) setLocalFocus({ bbox: box, ids: [], nonce: nextNonce() });
-  };
+  const resetView = () => fitTo(scope);
 
   /** 選択を外す。押したボタンが消える（カード）ときは、フォーカスが <body> へ落ちないよう、地図へ移す */
   const clearSelection = () => {

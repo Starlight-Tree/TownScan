@@ -1,7 +1,5 @@
 import type { AreaSummary, CandidateClass } from '../../lib/api-types';
 import { CLASS_ORDER } from '../../lib/classes';
-import { formatNumber } from '../../lib/format';
-import type { MapFilter } from '../../lib/result-view';
 
 // 地区の集計（API の /api/areas の counts）を、グラフ・集計の帯（分類のチェックボックスを含む）で同じ式で足すための補助。
 // 数字は API の値を足すだけで、ここでは推測も補完もしない。
@@ -49,16 +47,6 @@ export function sumCounts(areas: readonly AreaSummary[], areaScope: AreaScope): 
   }
   const found = wanted ? wanted.size > 0 && seen.size === wanted.size : seen.size > 0;
   return { found, byClass, total };
-}
-
-/**
- * 絞り込みの対象の表示名。複数の地区（areaIds）なら、API が付けた表示用の名前（scope。「中央区」）。
- * scope が無ければ、数だけ言う（「3 地区」）。名前を作らない。複数の地区の条件でなければ null
- */
-export function multiAreaName(filter: MapFilter): string | null {
-  const ids = filter.areaIds;
-  if (!ids || ids.length === 0) return null;
-  return filter.scope ?? `${formatNumber(ids.length)} 地区`;
 }
 
 export interface AreaRow {

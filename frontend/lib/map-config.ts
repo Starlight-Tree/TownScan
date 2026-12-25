@@ -163,6 +163,12 @@ export function scopeBBox(areas: AreaSummary[], scope: ReadonlySet<string> | nul
   return unionBBox(areas.filter((a) => scope === null || scope.has(a.id)).map((a) => a.bbox));
 }
 
+/** 絞り込みの対象の地区（scope。全地区なら null）が収まる範囲へ、地図を寄せる要求。対象の地区が一覧に無ければ null */
+export function scopeFocus(areas: AreaSummary[], scope: ReadonlySet<string> | null): MapFocus | null {
+  const bbox = scopeBBox(areas, scope);
+  return bbox ? { bbox, ids: [], nonce: nextNonce() } : null;
+}
+
 /** GeoJSON の [lon,lat] を Leaflet の [lat,lon] へ（Polygon・MultiPolygon） */
 export function toLatLngs(geometry: CandidateGeometry): number[][][] | number[][][][] {
   const swap = (ring: number[][]) => ring.map(([lon, lat]) => [lat, lon] as number[]);
