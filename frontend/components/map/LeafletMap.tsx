@@ -27,6 +27,7 @@ import {
   type TileStatus,
 } from '../../lib/map-config';
 import { formatArea } from '../../lib/format';
+import { prefersTouch } from '../../lib/prefers-touch';
 import { readCssColor, useThemeVersion } from '../../lib/theme-colors';
 
 export interface LeafletMapProps {
@@ -49,8 +50,8 @@ export interface LeafletMapProps {
    */
   coverRef?: RefObject<HTMLElement | null>;
   /**
-   * 回答の中の図（チャットのスクロールの中）。ホイールを回しても、フォーカスが地図に無いあいだは、拡大・縮小しない（ページのスクロールを奪わない）。
-   * 地図を押す・Tab で地図へ入る（フォーカスが着く）と、ホイールでも拡大・縮小できる。地図を作るときの値で決まり、あとから替えない
+   * 回答の中の図（チャットのスクロールの中）。フォーカスが地図に無いあいだは、ホイールを回しても拡大・縮小せず、指で触る端末の 1 本指のドラッグでも動かない（ページのスクロールを奪わない）。
+   * 地図を押す・Tab で地図へ入る（フォーカスが着く）と、どちらも地図が受ける。地図を作るときの値で決まり、あとから替えない
    */
   guardWheel?: boolean;
   /** 回答の中の図。印・形を分類で分けず、同じ見た目にする（名前にも分類を入れない）。地図を作るときの値で決まり、あとから替えない */
@@ -334,15 +335,17 @@ export default function LeafletMap(props: LeafletMapProps) {
     };
     el.addEventListener('focusin', onFocusIn);
     // 回答の中の図: フォーカスが地図に無いあいだは、ホイールで拡大・縮小しない（チャットをホイールで流すとき、地図の上を通っても止まらないように）。
+    // 指で触る端末では、1 本指のドラッグも同じ（止めているあいだは、Leaflet の CSS の touch-action が、1 本指の動きをページのスクロールに渡す。2 本指の拡大は、いつでも地図が受ける）。
     // 地図を押す・Tab で入る（Leaflet は、押したとき地図へフォーカスを移す）と有効にし、フォーカスが地図の外へ出たら、また止める
-    const wheelOn = () => map.scrollWheelZoom.enable();
-    const wheelOff = (ev: FocusEvent) => {
-      if (!(ev.relatedTarget instanceof Node && el.contains(ev.relatedTarget))) map.scrollWheelZoom.disable();
+    const guarded = guardWheel ? [map.scrollWheelZoom, ...(prefersTouch() ? [map.dragging] : [])] : [];
+    const gesturesOn = () => guarded.forEach((h) => h.enable());
+    const gesturesOff = (ev: FocusEvent) => {
+      if (!(ev.relatedTarget instanceof Node && el.contains(ev.relatedTarget))) guarded.forEach((h) => h.disable());
     };
     if (guardWheel) {
-      map.scrollWheelZoom.disable();
-      el.addEventListener('focusin', wheelOn);
-      el.addEventListener('focusout', wheelOff);
+      guarded.forEach((h) => h.disable());
+      el.addEventListener('focusin', gesturesOn);
+      el.addEventListener('focusout', gesturesOff);
     }
     // 枠の大きさが変わったら地図に知らせる（Leaflet は window の大きさしか見ない）。拡大ビュー（ダイアログ）の枠は、窓の大きさに合わせて広がり縮むため。
     // invalidateSize は、中心と縮尺を変えずに、枠・タイルを描き直す。
@@ -352,8 +355,8 @@ export default function LeafletMap(props: LeafletMapProps) {
     return () => {
       ro?.disconnect();
       el.removeEventListener('focusin', onFocusIn);
-      el.removeEventListener('focusin', wheelOn);
-      el.removeEventListener('focusout', wheelOff);
+      el.removeEventListener('focusin', gesturesOn);
+      el.removeEventListener('focusout', gesturesOff);
       map.off('zoomend', onZoomEnd);
       map.off('click', onMapClick);
       map.off('dblclick', cancelClear);

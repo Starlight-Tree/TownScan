@@ -1174,6 +1174,47 @@ describe('回答の中の図（guardWheel）: ホイールで、ページのス�
     expect(wheel(host)).toBe(false);
   });
 
+  describe('1 本指のドラッグ（指で触る端末）も、同じ決まり: フォーカスが地図に無いあいだは、チャットのスクロールに譲る', () => {
+    const stubPointer = (coarse: boolean) =>
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: coarse && query === '(pointer: coarse)',
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+      }));
+    const hostOf = (over: Partial<LeafletMapProps>) => render(<LeafletMap {...props(over)} />).container.querySelector('.leaflet-container') as HTMLElement;
+    // Leaflet は、ドラッグが有効なあいだだけ、この印を枠に付ける。その CSS（touch-action）が、1 本指の動きをページに渡すかを決める
+    const takesDrag = (host: HTMLElement) => host.classList.contains('leaflet-touch-drag');
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('地図を押す（フォーカスが着く）と動かせ、フォーカスが外へ出ると、また譲る', () => {
+      stubPointer(true);
+      const host = hostOf({ guardWheel: true });
+      expect(takesDrag(host)).toBe(false);
+      fireEvent.focusIn(host);
+      expect(takesDrag(host)).toBe(true);
+      fireEvent.focusOut(host, { relatedTarget: null });
+      expect(takesDrag(host)).toBe(false);
+    });
+
+    it('マウスの端末では、フォーカスが無くてもドラッグで動かせる（今までどおり）。フォーカスが外へ出ても止めない', () => {
+      stubPointer(false);
+      const host = hostOf({ guardWheel: true });
+      expect(takesDrag(host)).toBe(true);
+      fireEvent.focusIn(host);
+      fireEvent.focusOut(host, { relatedTarget: null });
+      expect(takesDrag(host)).toBe(true);
+    });
+
+    it('拡大ビューの地図（guardWheel なし）は、指で触る端末でも、いつも動かせる', () => {
+      stubPointer(true);
+      expect(takesDrag(hostOf({}))).toBe(true);
+    });
+  });
+
   it('アンマウントで、地図に付けた focusin・focusout の処理を片付ける（片付けた地図に触れない）', () => {
     const { container, unmount } = render(<LeafletMap {...props({ guardWheel: true })} />);
     const host = container.querySelector('.leaflet-container') as HTMLElement;

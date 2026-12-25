@@ -13,6 +13,7 @@ import {
   readConversationId,
   writeConversationId,
 } from '../../lib/conversation-session';
+import { prefersTouch } from '../../lib/prefers-touch';
 import { formatSentAt } from '../../lib/sentAt';
 import { useHealth } from '../HealthProvider';
 import { useHistory } from '../HistoryProvider';
@@ -120,11 +121,6 @@ function scrollTopForAnswer(box: HTMLElement): number {
     if (answerTop - questionTop <= box.clientHeight / 3) return questionTop;
   }
   return answerTop;
-}
-
-/** 指で触る端末（主な入力が指）では、質問の例を押したあとに入力欄へ移すと、画面のキーボードが開いて回答を隠す */
-function prefersTouch(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 }
 
 export function ChatPanel({ actions, renderFigure, onNewConversation, onAnswer }: Props) {
