@@ -1488,6 +1488,47 @@ func TestResolveAreaNames(t *testing.T) {
 	}
 }
 
+// アポストロフィの字形（’ と '）とアクセント（é と e）の違いだけなら、同じ地区と見なす。2 つの地区に当たるときは、当てずにそのまま渡す（Registry が断る）
+func TestResolveAreaNamesIgnoresApostropheShapeAndAccents(t *testing.T) {
+	areas := []store.Area{
+		{ID: "z18-1-1", Name: "Rue de l’Oiseau Bleu"},
+		{ID: "z18-1-2", Name: "Rue Charles Grégoire"},
+		{ID: "z18-1-3", Name: "Rue françoise barré-sinoussi"},
+		{ID: "z18-1-4", Name: "Rue Rene"},
+		{ID: "z18-1-5", Name: "Rue René"},
+		{ID: "z18-1-6", Name: "がわ通り"},
+	}
+	cases := []struct{ in, want string }{
+		{"Rue de l'Oiseau Bleu", "z18-1-1"},
+		{"rue de l‘oiseau bleu", "z18-1-1"},
+		{"Rue Charles Gregoire", "z18-1-2"},
+		{"Rue Charles Gre\u0301goire", "z18-1-2"}, // 分解した形の é
+		{"Rue Francoise Barre-Sinoussi", "z18-1-3"},
+		{"Rue Rene", "z18-1-4"}, // 書いたとおりの名前があれば、それだけ
+		{"Rue René", "z18-1-5"},
+		{"Rue Renè", "Rue Renè"},       // 違いを除くと 2 つの地区に当たる
+		{"かわ通り", "かわ通り"},               // 日本語の濁点は、別の字のまま
+		{"Rue Charles", "Rue Charles"}, // 名前の一部だけでは当てない
+	}
+	for _, c := range cases {
+		if got := strings.Join(resolveAreaNames([]any{c.in}, areas), " "); got != c.want {
+			t.Errorf("resolveAreaNames(%q) = %q、期待 %q", c.in, got, c.want)
+		}
+	}
+}
+
+// 照合だけを緩める: 答えに出る名前は、DB の名前のまま
+func TestAnAreaWrittenWithAPlainApostropheIsAnsweredWithTheStoredName(t *testing.T) {
+	data := newFakeData()
+	data.areas[0].Name = "Rue de l’Oiseau Bleu"
+	f := newFakeGemini(t, call("count_candidates", map[string]any{"area_ids": []any{"Rue de l'Oiseau Bleu"}}), say("結果のとおりです。"))
+	s, _ := geminiService(t, f, data)
+	r := mustAsk(t, s, "Rue de l'Oiseau Bleu の候補は何件？")
+	if c, ok := r.Results[0].(CountResult); !ok || c.Total != 3 || c.Filter.Scope != "Rue de l’Oiseau Bleu" || !strings.HasPrefix(r.Content, "Rue de l’Oiseau Bleuで、") {
+		t.Errorf("content = %q・結果 = %s", r.Content, jsonOf(t, r.Results[0]))
+	}
+}
+
 func TestSanitizeRefusalArgs(t *testing.T) {
 	if got := sanitizeRefusalArgs(map[string]any{}, nil); got.Reason != "out_of_scope" || got.Message != refusalFixed["out_of_scope"] {
 		t.Errorf("空 = %+v", got)

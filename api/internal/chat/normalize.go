@@ -29,6 +29,21 @@ func normalize(text string) string {
 	return pyLower(b.String())
 }
 
+// apostrophes は、アポストロフィの字形（’・‘・ʼ）を ' にそろえる。
+var apostrophes = strings.NewReplacer("’", "'", "‘", "'", "ʼ", "'")
+
+// looseKey は、フランス語の地区名を比べるときだけに使う形: normalize 済みの文から、アポストロフィの字形とアクセント（é と e・ç と c など）の違いを除く。
+// 除く結合文字は、ラテン文字のアクセントの範囲（U+0300〜U+036F）だけ。日本語の濁点・半濁点は残す（「が」と「か」は別の字）。
+func looseKey(normalized string) string {
+	s := strings.Map(func(r rune) rune {
+		if r >= 0x300 && r <= 0x36F {
+			return -1
+		}
+		return r
+	}, norm.NFD.String(normalized))
+	return norm.NFC.String(apostrophes.Replace(s))
+}
+
 // pyLower は、Python の str.lower()。Go の strings.ToLower との違いは 2 つ:
 //   - İ（U+0130）は、i と結合用の上点（U+0307）の 2 字になる（Go は i の 1 字）
 //   - 大文字のシグマ Σ は、語の終わりなら ς、そうでなければ σ（Go は常に σ）

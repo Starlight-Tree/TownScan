@@ -445,6 +445,7 @@ func anyToString(v any) string {
 }
 
 // resolveAreaNames は、area_ids に地区の名前が書かれていたら、ID に直す（LLM は、長い ID より名前のほうを間違えにくい）。
+// 書いたとおりの名前が無いときだけ、アポストロフィの字形とアクセントの違いを除いて比べる（looseKey。2 つ以上の名前に当たるなら、当てない）。
 // 名前と ID のどちらでもない値は、そのまま渡す（Registry が「見つかりません」の結果にする）。値は、配列でも文字列 1 つでもよい。
 func resolveAreaNames(value any, areas []store.Area) []string {
 	type group struct {
@@ -491,6 +492,17 @@ func resolveAreaNames(value any, areas []store.Area) []string {
 					if nameSuffixRE.ReplaceAllString(g.name, "") == core {
 						found = append(found, g.ids...)
 					}
+				}
+			}
+			if len(found) == 0 {
+				var near []group
+				for _, g := range index {
+					if looseKey(g.name) == looseKey(norm) {
+						near = append(near, g)
+					}
+				}
+				if len(near) == 1 {
+					found = near[0].ids
 				}
 			}
 		}
