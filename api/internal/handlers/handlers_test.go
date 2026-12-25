@@ -431,6 +431,15 @@ func TestMetricsAppendsProvenanceAndKeepsKeyOrder(t *testing.T) {
 			`"metric":"物体単位 F1・画素 IoU","note":"合成データ（テスト用）です。実データではありません。 数字は 2014 年の写真で測った値。分類の閾値は未検証の初期値。"}}`)
 }
 
+// 出どころの年は、評価ファイルにある年（チャットの精度の回答・画面と同じ）
+func TestMetricsProvenanceUsesTheEvaluatedYear(t *testing.T) {
+	tt := newTester(t, &fakeStore{run: syntheticRun(), metrics: json.RawMessage(`{"holdout":{},"protocol":{"year":2024}}`)})
+	body := tt.get("/api/metrics").Body.String()
+	if !strings.Contains(body, `"source":"2024 年の写真での建物抽出の評価","photo_years":[2024]`) || !strings.Contains(body, "数字は 2024 年の写真で測った値") {
+		t.Errorf("本文 = %s", body)
+	}
+}
+
 func TestMetricsReplacesAnExistingProvenanceInPlace(t *testing.T) {
 	run := syntheticRun()
 	run.Kind = "real"

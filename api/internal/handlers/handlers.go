@@ -360,7 +360,7 @@ func (a *api) metrics(w http.ResponseWriter, r *http.Request, _ httpx.Params) {
 		a.fail(w, err)
 		return
 	}
-	prov, err := pyjson.Marshal(store.AccuracyProvenance(*run, obj.Has("holdout")))
+	prov, err := pyjson.Marshal(store.AccuracyProvenanceForYear(*run, store.EvalYear(raw), obj.Has("holdout")))
 	if err != nil {
 		a.fail(w, err)
 		return

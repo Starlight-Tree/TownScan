@@ -565,18 +565,6 @@ func sizeOf(v any) int {
 	return 0
 }
 
-// evalYear は、精度を測った写真の年。評価ファイルに無ければ 2014（選んだ設定は 2014 年の抽出で決めている）。
-func evalYear(body any) int {
-	for _, path := range [][]string{{"year_compare", "selected_on_year"}, {"protocol", "year"}} {
-		if n, ok := pick(body, path...).(json.Number); ok && !strings.ContainsAny(n.String(), ".eE") {
-			if y, err := strconv.Atoi(n.String()); err == nil {
-				return y
-			}
-		}
-	}
-	return 2014
-}
-
 func getAccuracy(ctx context.Context, tc *ToolContext, _ Args) (Result, error) {
 	raw, err := tc.Data.GetMetrics(ctx, tc.Run.RunID)
 	if err != nil {
@@ -608,7 +596,7 @@ func getAccuracy(ctx context.Context, tc *ToolContext, _ Args) (Result, error) {
 		tuned = fmt.Sprintf("調整用 %d 地区", tuneN)
 	}
 	const missing = "まだ測っていません"
-	year := evalYear(body)
+	year := store.EvalYear(raw)
 	yr := fmt.Sprintf("%d 年の写真", year)
 
 	metric := func(key, label string, base []string, name, note string) Metric {

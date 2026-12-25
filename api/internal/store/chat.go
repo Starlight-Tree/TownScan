@@ -115,9 +115,8 @@ func CandidateProvenanceWithNote(run Run, note string) Provenance {
 	return newProvenance(run, sourceCandidates, photoYears, "", note)
 }
 
-// AccuracyProvenanceForYear は、精度の出どころ。year は、精度を測った写真の年（評価ファイルにある年。無ければ 2014）。
+// AccuracyProvenanceForYear は、精度の出どころ。year は、精度を測った写真の年（EvalYear）。
 // measured は、評価の結果に数字（holdout）があるか。無ければ、測った年を言わず「まだ測っていない」とする。
-// /api/metrics の出どころ（AccuracyProvenance）は、年が 2014 に決まっている版。
 func AccuracyProvenanceForYear(run Run, year int, measured bool) Provenance {
 	if !measured {
 		return newProvenance(run, sourceUnmeasured, []int{year}, metricsMetric, noteUnmeasured)

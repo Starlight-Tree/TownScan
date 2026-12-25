@@ -215,13 +215,6 @@ func TestChatProvenance(t *testing.T) {
 	if p.Source != sourceUnmeasured || !slices.Equal(p.PhotoYears, []int{2024}) || p.Note != noteUnmeasured || strings.Contains(p.Note, "測った値") {
 		t.Errorf("精度（未測定）= %+v", p)
 	}
-	// 2014 年なら、/api/metrics の出どころ（AccuracyProvenance）と同じ
-	for _, measured := range []bool{true, false} {
-		a, b := AccuracyProvenanceForYear(synthetic, 2014, measured), AccuracyProvenance(synthetic, measured)
-		if a.Note != b.Note || !slices.Equal(a.PhotoYears, b.PhotoYears) || a.Source != b.Source || a.Metric != b.Metric {
-			t.Errorf("2014 年（measured=%v）: %+v / %+v", measured, a, b)
-		}
-	}
 	p = CandidateProvenanceWithNote(synthetic, "")
 	p.PhotoYears[0] = 1
 	if !slices.Equal(photoYears, []int{2014, 2024}) {
