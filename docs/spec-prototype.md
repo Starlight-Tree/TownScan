@@ -660,8 +660,6 @@ DocuNavi の `ThreadSidebar` と同じ。
 
 **前提:** 契約の検査は、HTTP だけで叩く（アプリのコードを import しない）。履歴は、構成 **`history`**（環境は `main` と同じ。合成データ・偽の JWKS）で流す。認証の設定が無い・JWKS に届かない・DB が止まる、の検査（H-A5〜A7）は、既存の構成（`noauth`・`badauth`・`jwksdown`・`dbdown`）に足す。
 
-**機能の印**〔J7〕: H-系の検査は `@pytest.mark.history` を持ち、`contract/conftest.py` は、環境変数 `CONTRACT_FEATURES` に `history` が無いとき、この印の検査を deselect する（`scripts/test-contract.sh` はいつも渡す。Python の API があったころの仕組みで、外してもよい。未決）。
-
 **検査の数（構成ごとの内訳）:** 下の表は 30 行。`history` に新しく入るのが **26 行**（H-A1・A2・A4、L1〜L8、M1〜M5、D1〜D3、C1〜C7）、既存の構成に足すのが **3 行**（H-A5 は `noauth`・`badauth`、H-A6 は `jwksdown`、H-A7 は `dbdown`。H-A5 は 2 つの構成で流れる）、既存の検査（`main` の `test_auth_independence.py`。変更しない）が 1 行（H-A3）。
 
 **データの準備の追加（利用者の行）**〔J7〕: 偽の JWT の `sub` に対応する `auth_user` の行が要る（外部キー・LLM の前の存在の確認）。検査は互いの状態に依存してはならない（H-L1 の「一覧が空」や、H-L4・H-L5 の件数は、同じ利用者を別の検査が使うと順序で壊れる）ので、**検査ごとに別の利用者を使う**:

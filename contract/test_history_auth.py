@@ -29,7 +29,7 @@ from support.history import (
     user_message,
 )
 
-pytestmark = [pytest.mark.history, pytest.mark.variant("history")]
+pytestmark = pytest.mark.variant("history")
 
 # 3 経路。形が違う ID（422 になる ID）でも、ログインが先なので 401
 ROUTES = [

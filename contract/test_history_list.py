@@ -23,7 +23,7 @@ from support.history import (
     user_message,
 )
 
-pytestmark = [pytest.mark.history, pytest.mark.variant("history")]
+pytestmark = pytest.mark.variant("history")
 
 
 # ---- H-L1 ----

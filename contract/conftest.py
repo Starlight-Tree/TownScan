@@ -4,9 +4,6 @@
   API_BASE_URL       叩く API（既定 http://127.0.0.1:8500）
   CONTRACT_VARIANT   API の構成（main・empty・noauth・badauth・jwksdown・dbdown・history。既定 main）。README の「API の構成」。
                      検査は、自分の構成のものだけが流れる（ほかは deselected として数えられる）
-  CONTRACT_FEATURES  この API が持つ機能（空白かカンマで区切る。いまは history だけ）。機能の印（@pytest.mark.history）の付いた検査は、
-                     ここに無い機能のとき、構成が合っていても deselect される（会話の履歴を持たない API には流さない）。
-                     scripts/test-contract.sh は、対象が go のときだけ history を渡す
   CONTRACT_USER_POOL 履歴の検査用の利用者の人数（既定 200。scripts/test-contract.sh が auth_user へ入れる人数と同じ）
   CONTRACT_JWKS_*    偽の JWKS サーバー（support/fakes.py）の待ち受け先。API の AUTH_JWKS_URL がここを指す
 """
@@ -30,25 +27,15 @@ VARIANTS = ("main", "empty", "noauth", "badauth", "jwksdown", "dbdown", "history
 READY_TIMEOUT = float(os.environ.get("CONTRACT_READY_TIMEOUT", "60"))
 # 合成データ（kind=synthetic の run）が入っている構成。ここで run_id が違えば、契約の外のデータを叩いている
 DATA_VARIANTS = ("main", "noauth", "badauth", "jwksdown", "history")
-# 機能の印（構成の印 variant とは別）。付いた検査は、CONTRACT_FEATURES にその機能が無いとき deselect される
-FEATURES = ("history",)
-ENABLED_FEATURES = frozenset(f for f in os.environ.get("CONTRACT_FEATURES", "").replace(",", " ").split() if f)
 
 
 def pytest_configure(config: pytest.Config) -> None:
     if VARIANT not in VARIANTS:
         raise pytest.UsageError(f"CONTRACT_VARIANT={VARIANT!r} は未知の構成です。使えるのは {'・'.join(VARIANTS)}")
-    unknown = sorted(ENABLED_FEATURES - set(FEATURES))
-    if unknown:
-        raise pytest.UsageError(f"CONTRACT_FEATURES に未知の機能 {unknown} があります。使えるのは {'・'.join(FEATURES)}")
-    if VARIANT == "history" and "history" not in ENABLED_FEATURES:
-        # 流すと、全部が deselect されて「検査が無い」で終わる。黙って空振りさせない
-        raise pytest.UsageError("構成 history は、機能 history を持つ API（Go）だけに流します。CONTRACT_FEATURES=history を付けてください")
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """検査の構成（@pytest.mark.variant("main", ...)。付けなければ main）と、CONTRACT_VARIANT が合わないものを外す。
-    機能の印（@pytest.mark.history）が付いた検査は、CONTRACT_FEATURES にその機能が無ければ、構成が合っていても外す（持たない API には流さない）。"""
+    """検査の構成（@pytest.mark.variant("main", ...)。付けなければ main）と、CONTRACT_VARIANT が合わないものを外す。"""
     keep, drop = [], []
     for item in items:
         marker = item.get_closest_marker("variant")
@@ -56,15 +43,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         unknown = [n for n in names if n not in VARIANTS]
         if unknown:
             raise pytest.UsageError(f"{item.nodeid}: 未知の構成 {unknown}")
-        missing_feature = any(item.get_closest_marker(f) is not None and f not in ENABLED_FEATURES for f in FEATURES)
-        (keep if VARIANT in names and not missing_feature else drop).append(item)
+        (keep if VARIANT in names else drop).append(item)
     if drop:
         config.hook.pytest_deselected(items=drop)
         items[:] = keep
 
 
 def pytest_report_header(config: pytest.Config) -> list[str]:
-    return [f"contract: API_BASE_URL={API_BASE_URL} variant={VARIANT} features={','.join(sorted(ENABLED_FEATURES)) or '-'}"]
+    return [f"contract: API_BASE_URL={API_BASE_URL} variant={VARIANT}"]
 
 
 def pytest_terminal_summary(terminalreporter: Any) -> None:

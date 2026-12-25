@@ -57,8 +57,6 @@ case "$HISTORY_USERS" in ""|*[!0-9]*|0) echo "CONTRACT_HISTORY_USERS は 1 以�
 # 既定の構成の並び（history = 会話の履歴）
 DEFAULT_PHASES="empty main history noauth badauth jwksdown dbdown"
 PHASES="${CONTRACT_PHASES:-$DEFAULT_PHASES}"
-# 機能の印（@pytest.mark.history）の検査は、この API が持つ機能のときだけ流す（contract/conftest.py の CONTRACT_FEATURES）
-FEATURE_ARGS=(-e CONTRACT_FEATURES=history)
 AUTH_ISSUER="https://auth.contract.test"   # contract/support/fakes.py の ISSUER の既定と同じ
 JWKS_PORT=8901                              # 同じく JWKS_PORT の既定（runner の中。ネットワークの外へは公開しない）
 JWKS_URL="http://$RUNNER:$JWKS_PORT/api/auth/jwks"
@@ -219,7 +217,7 @@ run_phase() { # run_phase <構成>
   runner_run --name "$RUNNER" \
     -e "API_BASE_URL=http://$API:$TARGET_PORT" -e "CONTRACT_VARIANT=$variant" \
     -e "CONTRACT_AUTH_ISSUER=$AUTH_ISSUER" -e "CONTRACT_JWKS_PORT=$JWKS_PORT" -e "CONTRACT_USER_POOL=$HISTORY_USERS" \
-    ${FEATURE_ARGS[@]+"${FEATURE_ARGS[@]}"} "$RUNNER_IMAGE" python -m pytest -q --no-header -rfE ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"} 2>&1 | tee "$LOG"
+    "$RUNNER_IMAGE" python -m pytest -q --no-header -rfE ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"} 2>&1 | tee "$LOG"
   status=${PIPESTATUS[0]}
   set -e
   line="$(tail -n 1 "$LOG")"  # 例: "238 passed, 120 deselected in 3.42s"

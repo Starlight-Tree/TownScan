@@ -28,7 +28,6 @@ API_BASE_URL=http://127.0.0.1:8600 CONTRACT_VARIANT=main python -m pytest contra
 |---|---|
 | `API_BASE_URL` | 叩く API（既定 `http://127.0.0.1:8500`）。合成データの run（`synthetic-test`）が入っていなければ、検査を始めずに止まる（開発用の API に流して、大量の失敗を出さないため） |
 | `CONTRACT_VARIANT` | API の構成（下の表。既定 `main`）。自分の構成の検査だけが流れる（ほかは `deselected`） |
-| `CONTRACT_FEATURES` | この API が持つ機能（空白かカンマ区切り。いまは `history` だけ）。機能の印 `@pytest.mark.history` の付いた検査は、ここに `history` が無いと、構成が合っていても `deselected`（Python の API があったころの仕組み）。`scripts/test-contract.sh` は `history` を渡す。自分で起動した Go の API に流すときは、自分で付ける。構成 `history` を `CONTRACT_FEATURES` 無しで流すと、空振りさせずに止める |
 | `CONTRACT_USER_POOL` | 履歴の検査用の利用者の人数（既定 200）。`auth_user` に入れた人数と同じにする（`scripts/test-contract.sh` は `CONTRACT_HISTORY_USERS`〔既定 200〕を、入れる側と検査の側の両方に渡す）。使い切ると、`fresh_user()` がはっきり失敗する |
 | `CONTRACT_JWKS_BIND`・`CONTRACT_JWKS_PORT` | 偽の JWKS サーバー（検査のプロセスの中）の待ち受け先（既定 `0.0.0.0:8901`）。API の `AUTH_JWKS_URL` がここを指す |
 | `CONTRACT_AUTH_ISSUER` | 偽の画面のサーバーの発行元（既定 `https://auth.contract.test`）。API の `AUTH_ISSUER` と同じにする |
@@ -37,16 +36,15 @@ API_BASE_URL=http://127.0.0.1:8600 CONTRACT_VARIANT=main python -m pytest contra
 ## API の構成（variant）
 
 API は、環境変数（`compose.yaml` の api と同じ名前）だけで構成される。構成ごとに API を起動し直して、その構成の検査だけを流す（`@pytest.mark.variant(...)`。付けなければ `main`）。
-**機能の印 `@pytest.mark.history`**（構成の印とは別）は、会話の履歴の検査（H-系）に付ける。`CONTRACT_FEATURES` に `history` が無いときは、構成が合っていても外す。Python の API があったころの仕組み（この末尾の「新しい実装の足し方」）。
 
 | 構成 | API の起動時の設定 | 確かめること | 検査 |
 |---|---|---|---|
 | `empty` | 表だけがある空の DB。ログインの設定なし | データを読む入口は 503 `no_data`（引数の検証 422 が先）。ヘルスは 200（run は null）。チャットは `no_data` の断り | `test_no_data.py` |
 | `main` | 合成データ入りの DB。`AUTH_ISSUER`・`AUTH_JWKS_URL`（偽の JWKS サーバー）あり。`AUTH_AUDIENCE` は**設定しない**（既定 `townscan` の検査を兼ねる） | 本体。全エンドポイントの正常系・異常系、チャット、画像、`/api/me` の検証 | 上記以外のすべて |
-| `noauth` | `main` と同じデータ。`AUTH_*` なし | `/api/me` は、JWT の有無・形を見る前に 503。ほかの入口は影響を受けない。**履歴の 3 本と `conversation_id` つきの chat も 503**（H-A5） | `test_me_unconfigured.py`・`test_auth_independence.py`・`test_history_unavailable.py`（履歴の印つき） |
+| `noauth` | `main` と同じデータ。`AUTH_*` なし | `/api/me` は、JWT の有無・形を見る前に 503。ほかの入口は影響を受けない。**履歴の 3 本と `conversation_id` つきの chat も 503**（H-A5） | `test_me_unconfigured.py`・`test_auth_independence.py`・`test_history_unavailable.py` |
 | `badauth` | `AUTH_ISSUER=localhost:3500`（http(s) の URL でない。`BETTER_AUTH_URL` の書き間違いを `compose.yaml` がそのまま渡した想定）、`AUTH_JWKS_URL` は正しい | 起動は止まらず、`noauth` と同じ動き（JWKS を取りに行かない） | 同上 |
 | `jwksdown` | `AUTH_ISSUER` は正しい、`AUTH_JWKS_URL` は届かない URL（接続拒否） | 鍵を要する検証は 503（詳細を漏らさない）。鍵を使わずに断れるものは 401 のまま（履歴の経路も同じ。H-A6） | 同上 |
-| `dbdown` | `main` と同じ。起動して healthy を確かめたあとで、DB を止める | ヘルスは 503（`status`・`db` が error）、データを読む入口は 503 `db_unavailable`、DB を使わない `/api/me` は 200。履歴の 3 本と `conversation_id` つきの chat も 503 `db_unavailable`（H-A7） | `test_no_data.py`・`test_history_unavailable.py`（履歴の印つき） |
+| `dbdown` | `main` と同じ。起動して healthy を確かめたあとで、DB を止める | ヘルスは 503（`status`・`db` が error）、データを読む入口は 503 `db_unavailable`、DB を使わない `/api/me` は 200。履歴の 3 本と `conversation_id` つきの chat も 503 `db_unavailable`（H-A7） | `test_no_data.py`・`test_history_unavailable.py` |
 | `history` | `main` と同じ設定（合成データ・偽の JWKS）。`scripts/test-contract.sh` の既定の並びでは `main` の次。使い捨ての DB 専用 | 会話の履歴（仕様 §2.3・§4.4・§8 の E9。H-系 26 行）: 履歴の 3 本のログイン・一覧・発言の取得・削除・`conversation_id` つきの chat の保存と上限 | `test_history_*.py` |
 
 API の起動時の設定（対象に関わらず同じ）: `DATABASE_URL`・`TILES_DIR`・`LLM_PROVIDER=mock`・（構成により）`AUTH_ISSUER`・`AUTH_JWKS_URL`。API は、引数なしの起動（イメージの CMD）で、コンテナの 8000 番を待ち受ける。
@@ -112,7 +110,7 @@ FROM generate_series(1, 200) AS n;
 
 偽の JWKS サーバー（`support/fakes.py`）は検査のプロセスの中で動き、API はコンテナの名前（`townscan-contract-runner`）で取りに来る。鍵は実行ごとに作る（EC P-256 を 2 つ。使えない鍵: EdDSA・RSA・P-384・kid 無し・暗号化用）。**同じ API に続けて流すと、API が前の実行の鍵を覚えているので（10 分。未知の鍵 ID の取り直しは 60 秒に 1 回まで）、`/api/me` の検査が落ちることがある**（API を起動し直す。`scripts/test-contract.sh` は毎回起動し直す）。
 
-履歴（構成 `history`）は、Go の API が実装した（仕様 §8 の E9。履歴の表 `api/internal/store/sql/history.sql` は起動時に適用される）。Python の API を消したので、機能の印の仕組み（`CONTRACT_FEATURES`・`@pytest.mark.history`）は外してよい（履歴を常に流す）。外すかは未決。
+履歴（構成 `history`）は、Go の API が実装した（仕様 §8 の E9。履歴の表 `api/internal/store/sql/history.sql` は起動時に適用される）。
 
 ## 実装の内部の検査
 
@@ -122,12 +120,12 @@ HTTP から見えない・実装の言語に依存する検査（例外の変換
 
 | パス | 役割 |
 |---|---|
-| `conftest.py` | `API_BASE_URL`・構成の選別（と、機能の印 `history` の選別）・API の準備待ちとデータの確認・偽の JWKS サーバーの fixture・履歴の利用者の fixture（`fresh_user`・`member`・`nouser`） |
+| `conftest.py` | `API_BASE_URL`・構成の選別・API の準備待ちとデータの確認・偽の JWKS サーバーの fixture・履歴の利用者の fixture（`fresh_user`・`member`・`nouser`） |
 | `support/client.py` | 標準ライブラリ（`http.client`）の HTTP クライアント（URL を正規化しない） |
 | `support/expected.py` | 期待する合成データ（導き方つき） |
 | `support/fakes.py` | 偽の JWKS サーバー・鍵・JWT の作り方・履歴の検査用の利用者（`fresh_user()`・`NOUSER_SUB`） |
 | `support/history.py` | 履歴（H-系）の検査の道具: 経路・固定の文・利用者ごとの呼び出し（`Member`）・JSON として等しいかの確かめ方 |
-| `test_history_auth.py`・`test_history_unavailable.py`・`test_history_list.py`・`test_history_messages.py`・`test_history_delete.py`・`test_history_chat.py` | 履歴の検査（H-A1・A2・A4／H-A5〜A7／H-L1〜L8／H-M1〜M5／H-D1〜D3／H-C1〜C7）。すべて機能の印 `history` つき |
+| `test_history_auth.py`・`test_history_unavailable.py`・`test_history_list.py`・`test_history_messages.py`・`test_history_delete.py`・`test_history_chat.py` | 履歴の検査（H-A1・A2・A4／H-A5〜A7／H-L1〜L8／H-M1〜M5／H-D1〜D3／H-C1〜C7） |
 | `support/chat.py` | チャットの結果の形・数字の検査 |
 | `support/checks.py` | エラーの形などの共通の確かめ方 |
 | `prepare_data.py` | 合成データと写真タイル（故障つき）を書く |
