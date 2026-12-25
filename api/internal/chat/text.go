@@ -95,14 +95,6 @@ func scopeOf(f FilterInfo) string {
 	return f.Scope
 }
 
-func joinCounts(rows []Breakdown) string {
-	parts := make([]string, len(rows))
-	for i, b := range rows {
-		parts[i] = fmt.Sprintf("%s %s 件", b.Label, commas(b.Value))
-	}
-	return strings.Join(parts, "、")
-}
-
 // tileSideM は、1 区画（地区＝地図タイル z18 の 1 枚）の一辺の長さ（m。画面の area-scale.ts の TILE_SIDE_TEXT と同じ）。
 // 地区の名前は丁目だが、数えたのは丁目の全体ではないので、件数の本文で言う。
 const tileSideM = 100

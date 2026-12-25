@@ -269,19 +269,6 @@ export type ToolResult =
 
 export type ToolResultType = ToolResult['type'];
 
-/** 型ごとの表示名。Record にしてあるので、型を足して表示名を忘れるとコンパイルが通らない */
-export const TOOL_RESULT_LABELS: Record<ToolResultType, string> = {
-  count: '件数',
-  table: '一覧',
-  compare: '地区の比較',
-  map_focus: '地図の表示',
-  detection_image: '検出画像',
-  accuracy: '精度',
-  refusal: 'お断り',
-};
-
-export const TOOL_RESULT_TYPES = Object.keys(TOOL_RESULT_LABELS) as ToolResultType[];
-
 export interface AssistantMessage {
   role: 'assistant';
   content: string;

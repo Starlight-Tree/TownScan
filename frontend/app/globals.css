@@ -304,22 +304,6 @@ code {
   }
 }
 
-.nav-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 8px;
-  color: var(--text);
-  text-decoration: none;
-  font-size: 14px;
-}
-
-.nav-link:hover {
-  background: var(--surface-muted);
-  color: var(--text);
-}
-
 /* ---- アカウント（JobNavi・DocuNavi と同じ。アバターのボタンを押すと、メニューが開く）---- */
 .account { position: relative; }
 .account-button { position: relative; display: grid; width: 2.5rem; height: 2.5rem; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 0.6rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -1351,22 +1335,6 @@ p.banner {
   background: transparent;
 }
 
-/* 図のあとにまとめる補足（分類の意味・根拠を見る）。折りたたみを 1 行に並べる。開いたものだけ全幅 */
-.answer-notes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0 20px;
-}
-
-.answer-notes > .provenance {
-  flex: 0 0 auto;
-}
-
-.answer-notes > .provenance[open] {
-  flex: 1 1 100%;
-}
-
 .result-card--refusal {
   background: var(--warn-bg);
   border-color: var(--warn-border);
@@ -1497,13 +1465,6 @@ p.banner {
 /* 回答の中のグラフ: 拡大ビューのパネルの余白（フォーカスの輪が、親の overflow で切れないための 6px）は、ここでは要らない。カードの余白に任せる */
 .answer-figure__body > .area-chart {
   padding: 0;
-}
-
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
 }
 
 .bar {
