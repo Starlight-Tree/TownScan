@@ -8,7 +8,7 @@ import type { ConversationSummary } from '../lib/api-types';
 import { clearConversationId, readConversationId, writeConversationId } from '../lib/conversation-session';
 import { useHistory } from './HistoryProvider';
 import { TrashIcon } from './icons';
-import { useConversationStatus, useOpenConversation, useStartNewConversation } from './NewConversation';
+import { useConversationStatus, useLatestConversationId, useOpenConversation, useStartNewConversation } from './NewConversation';
 
 // 会話の履歴の一覧（サイドパネルの「新しい会話」の下・アカウントの上。仕様 §7.1）。見た目・クラス名・文言は DocuNavi の ThreadSidebar（`thread-*`）と同じ。
 // 領域の名前（読み上げ）は「会話の一覧」。DocuNavi は <aside> だが、TownScan はサイドパネル（<aside>）の中に置くので、ランドマークが二重にならないよう <section> にする。
@@ -165,6 +165,7 @@ export function ConversationList({ onPick }: { /** 一覧の会話を選んだ�
   const { currentId, busy } = useConversationStatus();
   const open = useOpenConversation();
   const startNew = useStartNewConversation();
+  const latestId = useLatestConversationId();
 
   let view: ConversationsView;
   if (history.expired) view = { status: 'expired' };
@@ -184,8 +185,9 @@ export function ConversationList({ onPick }: { /** 一覧の会話を選んだ�
 
   const remove = async (id: string): Promise<string | null> => {
     const failure = await history.list.remove(id);
-    // 開いていた会話（ほかのページにいるときは、覚えている会話）を消したら、画面も最初の状態に戻す
-    if (failure === null && (id === currentId || id === readConversationId())) {
+    // 開いている会話（ほかのページにいるときは、覚えている会話）を消したら、画面も最初の状態に戻す。
+    // 待つ間に別の会話へ移ることがあるので、描画のときの currentId ではなく、いまの値と比べる。覚えている ID は、チャットがいつもいまの会話に合わせる（保存できない環境では、チャットが知らせた ID を使う）
+    if (failure === null && id === (readConversationId() ?? latestId())) {
       if (!startNew()) clearConversationId();
     }
     return failure;

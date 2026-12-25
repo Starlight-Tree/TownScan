@@ -14,6 +14,8 @@ type Control = {
   registerOpen: (handler: OpenHandler) => () => void;
   /** 登録された「開く」処理を呼ぶ。登録が無ければ false（呼び出し側が、会話 ID を書いてホームへ移る） */
   open: (id: string) => boolean;
+  /** チャットが最後に知らせた、開いている会話の ID。通信を待ったあとに読むため（描画のときの値は古いことがある） */
+  latestId: () => string | null;
 };
 
 /** チャットがサイドパネルの一覧へ知らせる、いまの会話の状態 */
@@ -39,6 +41,7 @@ const StatusContext = createContext<{ status: ConversationStatus; setStatus: (ne
 export function NewConversationProvider({ children }: { children: ReactNode }) {
   const current = useRef<Handler | null>(null);
   const opener = useRef<OpenHandler | null>(null);
+  const latestId = useRef<string | null>(null);
   const control = useMemo<Control>(
     () => ({
       register: (handler) => {
@@ -63,14 +66,15 @@ export function NewConversationProvider({ children }: { children: ReactNode }) {
         opener.current(id);
         return true;
       },
+      latestId: () => latestId.current,
     }),
     [],
   );
   const [status, setStatusState] = useState<ConversationStatus>(IDLE_STATUS);
-  const setStatus = useCallback(
-    (next: ConversationStatus) => setStatusState((prev) => (prev.currentId === next.currentId && prev.busy === next.busy ? prev : next)),
-    [],
-  );
+  const setStatus = useCallback((next: ConversationStatus) => {
+    latestId.current = next.currentId;
+    setStatusState((prev) => (prev.currentId === next.currentId && prev.busy === next.busy ? prev : next));
+  }, []);
   const statusValue = useMemo(() => ({ status, setStatus }), [status, setStatus]);
   return (
     <NewConversationContext.Provider value={control}>
@@ -101,6 +105,12 @@ export function useRegisterConversationOpen(handler: OpenHandler): void {
 export function useOpenConversation(): (id: string) => boolean {
   const control = useContext(NewConversationContext);
   return useCallback((id: string) => control?.open(id) ?? false, [control]);
+}
+
+/** 開いている会話の ID を、呼んだ時点の値で読む（通信を待つ間に別の会話へ移っても、移った先の ID を返す） */
+export function useLatestConversationId(): () => string | null {
+  const control = useContext(NewConversationContext);
+  return useCallback(() => control?.latestId() ?? null, [control]);
 }
 
 /** チャットが知らせた、いまの会話の状態（サイドパネルの一覧が読む） */

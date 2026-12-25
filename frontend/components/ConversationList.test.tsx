@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationSummary } from '../lib/api-types';
 import { clearAccessToken } from '../lib/auth-token';
@@ -19,7 +19,7 @@ import {
   type ConversationsView,
 } from './ConversationList';
 import { HistoryProvider } from './HistoryProvider';
-import { NewConversationProvider, useRegisterConversationOpen, useRegisterNewConversation } from './NewConversation';
+import { NewConversationProvider, usePublishConversationStatus, useRegisterConversationOpen, useRegisterNewConversation } from './NewConversation';
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: nav.push }), usePathname: () => '/' }));
@@ -346,6 +346,46 @@ describe('サイドパネルの一覧（ConversationList）', () => {
     await userEvent.click(await screen.findByRole('button', { name: '「2014 年は未検出の候補は何件ありますか？」を削除' }));
     await userEvent.click(screen.getByRole('button', { name: '削除する' }));
     await waitFor(() => expect(readConversationId()).toBeNull());
+  });
+
+  it.each([
+    ['一覧を出したまま（広い画面）', false],
+    ['会話を選ぶと一覧が閉じる（重ねて開くパネル）', true],
+  ])('開いている会話の削除を待つ間に別の会話へ移ったら、移った先の会話を閉じない: %s', async (_, closesOnPick) => {
+    const reset = vi.fn();
+    // チャットの代わり: 開いた会話の ID を持ち、一覧へ知らせる
+    function Chat() {
+      const [id, setId] = useState<string | null>('c1');
+      useRegisterNewConversation(reset);
+      useRegisterConversationOpen((next) => {
+        writeConversationId(next);
+        setId(next);
+      });
+      usePublishConversationStatus(id, false);
+      return <p>開いている会話: {id}</p>;
+    }
+    function Panel() {
+      const [shown, setShown] = useState(true);
+      return shown ? <ConversationList onPick={closesOnPick ? () => setShown(false) : undefined} /> : null;
+    }
+    let finish = (_response: Response) => {};
+    router.on('DELETE /api/conversations/c1', () => new Promise<Response>((resolve) => (finish = resolve)));
+    writeConversationId('c1');
+    render(
+      <Providers loggedIn>
+        <Chat />
+        <Panel />
+      </Providers>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: '「2014 年は未検出の候補は何件ありますか？」を削除' }));
+    await userEvent.click(screen.getByRole('button', { name: '削除する' }));
+    await waitFor(() => expect(router.count('DELETE /api/conversations/c1')).toBe(1));
+    await userEvent.click(screen.getByTitle('地区ごとの候補数を比べて'));
+    expect(screen.getByText('開いている会話: c2')).toBeInTheDocument();
+    finish(new Response(null, { status: 204 }));
+    await waitFor(() => expect(router.count('GET /api/conversations')).toBe(2));
+    expect(reset).not.toHaveBeenCalled();
+    expect(readConversationId()).toBe('c2');
   });
 
   it('削除の失敗は、一覧の上に出す（一覧は残る）', async () => {
