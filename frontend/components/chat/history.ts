@@ -1,7 +1,8 @@
 import type { ChatRequestMessage } from '../../lib/api-types';
 import type { ChatEntry } from './types';
 
-// API（backend/app/routes.py の ChatRequest・ChatMessage）の上限。超えると 422 になり、以後の質問も同じ履歴で失敗し続ける
+// 1 件の文字数は API の上限（api/internal/chat/normalize.go の MaxMessageChars）。超えると 422 になり、以後の質問も同じ履歴で失敗し続ける。
+// 件数は画面の上限（API の上限は 500 件。api/internal/handlers/chat.go の maxChatMessages）
 export const MAX_CONTENT_LENGTH = 2000;
 export const MAX_MESSAGES = 40;
 

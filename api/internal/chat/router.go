@@ -28,10 +28,10 @@ type Call struct {
 	Args Args   `json:"args"`
 }
 
-// MockModel は、規則で意図を決める模擬モデル。areas は、地区名・区名の一致に使う（store.ListAreas の結果）。
+// MockModel は、規則で意図を決める模擬モデル。areas は、地区名・市町村名の一致に使う（store.ListAreas の結果）。
 type MockModel struct {
 	areas []store.Area
-	wards []string // 区名（空でないもの。重複なし・文字コード順）
+	wards []string // 市町村名（空でないもの。重複なし・文字コード順）
 }
 
 // NewMockModel は、模擬モデルを作る。
@@ -105,7 +105,7 @@ func (m *MockModel) slots(text string) slots {
 	matched = append(matched, extra...)
 	if len(matched) > 0 {
 		s.areaIDs = matched
-		s.wards = nil // 地区名が分かるなら、区名より地区名を優先する
+		s.wards = nil // 地区名が分かるなら、市町村名より地区名を優先する
 	}
 	if s.allAreas {
 		s.areaIDs, s.wards = nil, nil

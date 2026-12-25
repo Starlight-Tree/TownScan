@@ -47,7 +47,7 @@ describe('一覧の見出し・名前（DocuNavi と同じ文言）', () => {
   });
 });
 
-describe('一覧の 6 つの状態（仕様 §7.1.2）', () => {
+describe('一覧の状態（仕様 §7.1.2）', () => {
   it('ログインしていない（ログインを使える設定）: 案内と /login への入口。領域は出す', () => {
     const { region } = setupView({ status: 'signed-out' });
     expect(within(region).getByText(MSG_SIGNED_OUT)).toBeInTheDocument();

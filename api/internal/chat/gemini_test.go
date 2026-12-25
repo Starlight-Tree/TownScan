@@ -595,7 +595,7 @@ func TestANumberFromTheResultsIsAllowed(t *testing.T) {
 	}
 }
 
-// 地区名・区名の中の漢数字（黒髪六丁目・三年町など）は、数として見ない。
+// 地区名・市町村名の中の漢数字（黒髪六丁目・三年町など）は、数として見ない。
 func TestAreaNamesWithKanjiNumeralsAreNotNumbers(t *testing.T) {
 	d := newFakeData()
 	d.areas[0].Name = "黒髪六丁目"
@@ -720,7 +720,7 @@ func TestRefusalTextWrittenByTheModelCannotSmuggleNumbers(t *testing.T) {
 	}
 }
 
-// 解析した地区に無い区名は、LLM が書いた文字列を断りの文へ写さない（数字が検査を通る穴になる）。固定の文の断りになる。
+// 解析した地区に無い市町村名は、LLM が書いた文字列を断りの文へ写さない（数字が検査を通る穴になる）。固定の文の断りになる。
 func TestAnUnknownWardWrittenByTheModelIsNotEchoedIntoTheResult(t *testing.T) {
 	for _, args := range []map[string]any{
 		{"ward": "7777"},

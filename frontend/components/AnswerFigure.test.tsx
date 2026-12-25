@@ -85,7 +85,7 @@ function setup(over: Partial<ComponentProps<typeof AnswerFigure>> = {}) {
 }
 
 describe('AnswerFigure（回答の中の図の枠）', () => {
-  it('名前つきの region（名前は「地図」「グラフ」）。aria-live="off"。頭の行に、名前と「拡大」ボタン（名前は「地図を拡大」「グラフを拡大」）', () => {
+  it('名前つきの region（名前は「地図」「グラフ」）。aria-live="off"。頭の行に、名前と「拡大」ボタン（名前は「地図を拡大ビューで開く」「グラフを拡大ビューで開く」）', () => {
     const { unmount } = render(<AnswerFigure kind="map" answer={answer} state={state} data={data()} actions={makeActions()} />);
     const map = screen.getByRole('region', { name: '地図' });
     expect(map).toHaveAttribute('aria-live', 'off');

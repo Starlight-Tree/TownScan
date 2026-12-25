@@ -136,7 +136,7 @@ func (r *Registry) Call(ctx context.Context, tc *ToolContext, name string, args 
 
 // ---- 部品 ----
 
-// wardNames は、引数 ward（1 つ）と wards（複数）から、区名の一覧を作る（重複は除く）。空の区名は不正な引数。
+// wardNames は、引数 ward（1 つ）と wards（複数）から、市町村名の一覧を作る（重複は除く）。空の市町村名は不正な引数。
 func wardNames(args Args) ([]string, error) {
 	var raw []string
 	if args.Ward != "" {

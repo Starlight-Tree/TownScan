@@ -184,7 +184,7 @@ describe('チャット', () => {
   });
 });
 
-// API の上限（backend/app/routes.py の ChatRequest）: messages は 40 件以下、各 content は 2000 字以下
+// 送る長さの上限（history.ts）: messages は 40 件以下（画面の上限。API は 500 件まで）、各 content は 2000 字以下（API の上限と同じ）
 describe('チャットの長さの上限', () => {
   const bodyOf = (call: number) => JSON.parse(String(fetchMock.mock.calls[call]![1]?.body)) as { messages: { role: string; content: string }[] };
 

@@ -18,7 +18,7 @@ export const MSG_SIGNED_OUT = 'ログインすると、会話を保存して、�
 export const MSG_NOT_CONFIGURED = 'ログインを設定していない環境では、会話は保存されません。';
 export const MSG_EXPIRED = MSG_SESSION_EXPIRED;
 
-/** 一覧の見せ方（仕様 §7.1.2 の 6 つの状態。DocuNavi の 'unavailable' は、TownScan では「未ログイン」と「設定なし」の 2 つに分かれる） */
+/** 一覧の見せ方（仕様 §7.1.2。表の「空」と「一覧」は、どちらも 'ready'。DocuNavi の 'unavailable' は、TownScan では「未ログイン」と「設定なし」の 2 つに分かれる） */
 export type ConversationsView =
   | { status: 'not-configured' }
   | { status: 'signed-out' }

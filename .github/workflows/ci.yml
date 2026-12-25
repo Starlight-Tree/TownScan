@@ -1,5 +1,5 @@
-# main へのプッシュと PR で、scripts/verify.sh を流す。外部 API は呼ばない。デプロイは含まない。
-# backend・frontend の段は、コードを足すとき（docs/plan.md の P3 以降）に、verify.sh と一緒にここへ足す。
+# main へのプッシュと PR で、scripts/verify.sh の repo の段だけを流す。外部 API は呼ばない。デプロイは含まない。
+# ほかの段（pipeline・loader・contract・frontend）と Go のテスト（scripts/test-go.sh）は、ここでは流さない。
 name: ci
 
 on:

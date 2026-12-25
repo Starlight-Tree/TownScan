@@ -47,7 +47,7 @@ export interface AnswerRef {
 
 /** 押したボタンが頼む、拡大ビューの開き方 */
 export type ExpandRequest =
-  /** 図の「地図を拡大」「グラフを拡大」、最初の画面の「解析した地区を地図で見る」: その画面で開く */
+  /** 図の「地図を拡大ビューで開く」「グラフを拡大ビューで開く」、最初の画面の「解析した地区を地図で見る」: その画面で開く */
   | { type: 'view'; view: ResultView }
   /** 地図の表示（map_focus）の「地図で見る」: 候補を目立たせ、範囲へ寄せて、地図で開く */
   | { type: 'focus'; bbox: BBox; candidateIds: string[] }

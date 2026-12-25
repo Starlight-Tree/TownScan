@@ -20,14 +20,14 @@ from support import expected
 from support.checks import assert_error, assert_validation_error
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-# 輪郭の色（分類ごと）。線種は 新規出現=実線・既存の描き漏れ=破線・判定保留=点線（色だけに頼らない）
+# 輪郭の色（分類ごと）。線種は 2014 年は未検出=実線・2014 年も検出=破線・未判定=点線（色だけに頼らない）
 OUTLINE = {"confirmed_new": (230, 70, 30), "existing_omission": (30, 110, 230), "uncertain": (245, 190, 0)}
 WHITE = (255, 255, 255)  # 輪郭の白い縁取り（暗い写真でも見える）
 
 # A1（合成町）の候補は、両年とも写真が読める。画像の検査は主に A1 の候補を使う
-A1_NEW = "c-226249-105759-2"  # 新規出現。画素の箱 (100,100,140,130) → 中心 (120, 115)
-A1_OMISSION = "c-226249-105759-3"  # 既存の描き漏れ。(30,40,50,55)
-A1_UNCERTAIN_EDGE = "c-226249-105759-1"  # 判定保留。(216,200,256,236) = タイルの右下の縁に接している
+A1_NEW = "c-226249-105759-2"  # 2014 年は未検出。画素の箱 (100,100,140,130) → 中心 (120, 115)
+A1_OMISSION = "c-226249-105759-3"  # 2014 年も検出。(30,40,50,55)
+A1_UNCERTAIN_EDGE = "c-226249-105759-1"  # 未判定。(216,200,256,236) = タイルの右下の縁に接している
 
 
 def fetch(api, cid: str = A1_NEW, **params):
@@ -126,7 +126,7 @@ def duty_cycle(img: Image.Image, rgb: tuple[int, int, int]) -> float:
 
 
 def test_line_styles_differ_solid_dashed_dotted(api):
-    """色だけに頼らない: 新規出現=実線 > 既存の描き漏れ=破線 > 判定保留=点線の順に、辺が塗られている割合が低くなる（3 つの帯が重ならない）。"""
+    """色だけに頼らない: 2014 年は未検出=実線 > 2014 年も検出=破線 > 未判定=点線の順に、辺が塗られている割合が低くなる（3 つの帯が重ならない）。"""
     solid = duty_cycle(decode(fetch(api, A1_NEW)), OUTLINE["confirmed_new"])
     dashed = duty_cycle(decode(fetch(api, A1_OMISSION)), OUTLINE["existing_omission"])
     dotted = duty_cycle(decode(fetch(api, A1_UNCERTAIN_EDGE)), OUTLINE["uncertain"])

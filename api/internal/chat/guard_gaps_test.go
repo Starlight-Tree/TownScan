@@ -71,7 +71,7 @@ func TestGuardNonNumericWordsAreAllowed(t *testing.T) {
 	}
 }
 
-// 地区名・区名の中の漢数字は、数として見ない（known）。名前の一部だけ・名前でない書き方は、数。
+// 地区名・市町村名の中の漢数字は、数として見ない（known）。名前の一部だけ・名前でない書き方は、数。
 func TestGuardKnownNamesAreNotNumbers(t *testing.T) {
 	names := []string{"黒髪六丁目", "二本木四丁目", "三年町", "中央区"}
 	for _, in := range []string{"黒髪六丁目と二本木四丁目を比べました。", "三年町は 3 件です。"} {

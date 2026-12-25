@@ -148,7 +148,7 @@ func (m *geminiModel) callTool(ctx context.Context, tc *ToolContext, reg *Regist
 		return call, result, err
 	}
 	if name != "refuse" && hasUnknownWard(args, m.areas) {
-		// LLM が書いた区名が、解析した地区のどの区にも当たらないとき。未知の区の断りは、書かれた文字列をそのまま文に入れる（結果の値は数字の検査を通る）ので、
+		// LLM が書いた市町村名が、解析した地区のどの市町村にも当たらないとき。未知の市町村の断りは、書かれた文字列をそのまま文に入れる（結果の値は数字の検査を通る）ので、
 		// LLM が作った数字が返答に出る穴になる。呼ぶ前に、固定の文の断りにする
 		result, err := reg.Call(ctx, tc, "refuse", Args{Reason: "no_data", Message: refusalFixed["no_data"]})
 		return call, result, err
@@ -346,7 +346,7 @@ var refusalYears = []any{"2014", "2024"}
 // sanitizeRefusalArgs は、refuse の引数を整える。refuse だけは、LLM の書いた文が結果（refusal の message）にそのまま入る。
 // 結果の中の数字は GuardNumbers が「結果の値」と見なすので、ここで、写真の年以外の数字を含む文・長すぎる文・空の文は、理由ごとの固定の文に替える。
 // この文は返答の本文にもなる（service.go）ので、カードの位置の語（下のカード・上記など）を含む文も、固定の文に替える。
-// suggestions は捨てる（既定の候補が付く）。known は、数として見ない地区名・区名（漢数字を含む名前を、断りの文は書いてよい）。
+// suggestions は捨てる（既定の候補が付く）。known は、数として見ない地区名・市町村名（漢数字を含む名前を、断りの文は書いてよい）。
 func sanitizeRefusalArgs(args map[string]any, known []string) Args {
 	reason := "out_of_scope"
 	if r, ok := args["reason"].(string); ok && slices.Contains(refusalReasons, r) {

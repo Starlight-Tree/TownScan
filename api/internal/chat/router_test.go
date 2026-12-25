@@ -223,7 +223,7 @@ func TestSlots(t *testing.T) {
 		{text: "黒の新築", cls: "confirmed_new"},                      // 1 字では一致しない
 		{text: "土河原の新築", areaIDs: "z18-2-2", cls: "confirmed_new"},
 		{text: "中央区の候補", wards: "中央区"},
-		{text: "中央区の黒髪六丁目", areaIDs: "z18-1-1"}, // 地区名が分かるなら、区名より優先
+		{text: "中央区の黒髪六丁目", areaIDs: "z18-1-1"}, // 地区名が分かるなら、市町村名より優先
 		{text: "中央区と南区", wards: "中央区,南区"},
 		{text: "南区と中央区", wards: "南区,中央区"},
 		{text: "z18-2-2 の件数", areaIDs: "z18-2-2"},

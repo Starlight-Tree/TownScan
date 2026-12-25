@@ -1,6 +1,6 @@
 {
 	"name": "TownScan",
-	// P0 は単一コンテナ（アプリの db・api・frontend は、段が進んだら Compose へ移す。docs/plan.md の P3）。
+	// 開発用の単一コンテナ。アプリの db・api・web は、ここではなく compose.yaml で動かす。
 	// Docker のソケットは渡さない。Docker が要る作業（compose の起動・再ビルド）はホストで行う。
 	"build": { "dockerfile": "Dockerfile" },
 	"remoteUser": "vscode",

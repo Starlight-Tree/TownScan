@@ -84,7 +84,7 @@ func TestResolveAreas(t *testing.T) {
 		{name: "地区の id の一部だけが、区にある", args: Args{AreaIDs: []string{a1, a3}, Wards: []string{"中央区"}}, reason: "no_data", message: "指定の地区は、その市町村にありません。"},
 		{name: "存在しない区", args: Args{Ward: "北区"}, reason: "no_data", message: "「北区」の地区はありません。"},
 		{name: "存在しない区が複数", args: Args{Wards: []string{"北区", "中央区", "南区"}}, reason: "no_data", message: "「北区・南区」の地区はありません。"},
-		{name: "空の区名", args: Args{Wards: []string{""}}, reason: "out_of_scope", message: "市町村の指定が正しくありません。"},
+		{name: "空の市町村名", args: Args{Wards: []string{""}}, reason: "out_of_scope", message: "市町村の指定が正しくありません。"},
 		{name: "知らない地区の id", args: Args{AreaIDs: []string{a1, "z18-1-1"}}, reason: "no_data", message: "指定の地区が見つかりません。"},
 	}
 	for _, c := range cases {

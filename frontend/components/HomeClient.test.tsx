@@ -307,7 +307,7 @@ describe('結果カードのボタンで、その回答の拡大ビューが開�
     return d;
   }
 
-  it('回答のグラフの「グラフを拡大」: グラフの画面で開く。回答の条件（分類 = 2014 年は未検出）が、グラフにも拡大ビューにも写る。押したボタンは、閉じるまで覚えている', async () => {
+  it('回答のグラフの「グラフを拡大ビューで開く」: グラフの画面で開く。回答の条件（分類 = 2014 年は未検出）が、グラフにも拡大ビューにも写る。押したボタンは、閉じるまで覚えている', async () => {
     await ask(countWithChart);
     // 図のグラフは、はじめから回答の条件で出ている
     await waitFor(() => expect(within(figureRegion('chart')).getByTestId('chart')).toHaveAttribute('data-classes', 'confirmed_new'));
@@ -330,7 +330,7 @@ describe('結果カードのボタンで、その回答の拡大ビューが開�
     expect(map).toHaveAttribute('data-classes', 'confirmed_new');
   });
 
-  it('比較の回答は、グラフの図だけ（地図の図は無い）。「グラフを拡大」で、グラフの画面で開く。比較は 2 分類すべて、地区は全地区', async () => {
+  it('比較の回答は、グラフの図だけ（地図の図は無い）。「グラフを拡大ビューで開く」で、グラフの画面で開く。比較は 2 分類すべて、地区は全地区', async () => {
     await ask([compare]);
     expect(screen.queryByRole('region', { name: '地図' })).toBeNull();
     expect(screen.queryByTestId('leaflet')).toBeNull();
@@ -425,7 +425,7 @@ describe('結果カードのボタンで、その回答の拡大ビューが開�
 });
 
 describe('拡大ビューを閉じる（「閉じる」・Esc）。フォーカスは、開いたボタンへ戻る。後ろのページは、そのまま（非モーダル）', () => {
-  /** 回答の中のグラフの図の「グラフを拡大」 */
+  /** 回答の中のグラフの図の「グラフを拡大ビューで開く」 */
   const openButton = () => figureExpand('chart');
 
   it('「閉じる」: 閉じて、開いたボタンへフォーカスが戻る', async () => {
@@ -889,7 +889,7 @@ describe('回答の中の図（地図・グラフ）', () => {
         const text = screen.getByText('回答です。');
         expect(f.parentElement).toBe(text.parentElement);
         expect(text.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        // 図の頭の行は、名前と「拡大」ボタンだけ（ボタンの名前は「地図を拡大」「グラフを拡大」）
+        // 図の頭の行は、名前と「拡大」ボタンだけ（ボタンの名前は「地図を拡大ビューで開く」「グラフを拡大ビューで開く」）
         expect(within(f).getByRole('button', { name: expandName })).toHaveTextContent('拡大');
         cleanup();
         chat.actions = null;
@@ -1062,7 +1062,7 @@ describe('回答の中の図（地図・グラフ）', () => {
   });
 
   describe('拡大', () => {
-    it('「地図を拡大」: その回答の拡大ビューを、地図の画面で開く。「グラフを拡大」: グラフの画面で開く。閉じると、フォーカスは、押した「拡大」ボタンへ戻る', async () => {
+    it('「地図を拡大ビューで開く」: その回答の拡大ビューを、地図の画面で開く。「グラフを拡大ビューで開く」: グラフの画面で開く。閉じると、フォーカスは、押した「拡大」ボタンへ戻る', async () => {
       await ask([mapFocus]);
       await inlineMap();
       const mapButton = figureExpand('map');
@@ -1083,7 +1083,7 @@ describe('回答の中の図（地図・グラフ）', () => {
       expect(chartButton).toHaveFocus();
     });
 
-    it('図の地図の「写真を比べる」・候補を開く操作: その回答の拡大ビューを、写真の比較で開く。閉じると、図の「地図を拡大」へフォーカスが戻る', async () => {
+    it('図の地図の「写真を比べる」・候補を開く操作: その回答の拡大ビューを、写真の比較で開く。閉じると、図の「地図を拡大ビューで開く」へフォーカスが戻る', async () => {
       await ask([mapFocus]);
       await inlineMap();
       const opener = figureExpand('map');
@@ -1106,7 +1106,7 @@ describe('回答の中の図（地図・グラフ）', () => {
       await screen.findByRole('region', { name: '候補の詳細' });
       expect(spy.drawer).toMatchObject({ candidateId: 'c-1-2-1', autoFocus: true });
       expect(panelMap()).toHaveAttribute('data-selected', 'c-1-2-1');
-      // 詳細の中の Esc も、拡大ビューごと閉じる（閉じる手段は 1 通り）。フォーカスは、図の「地図を拡大」へ
+      // 詳細の中の Esc も、拡大ビューごと閉じる（閉じる手段は 1 通り）。フォーカスは、図の「地図を拡大ビューで開く」へ
       heading().focus();
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(panel()).toBeNull());

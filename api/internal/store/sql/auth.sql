@@ -1,7 +1,7 @@
 -- ログイン（Better Auth 1.7.18。web のサーバー（Next.js）の中で動く）の表。何度流しても同じになる形（IF NOT EXISTS）。既存の表・行は変えない。
--- schema.sql と同じ仕組みで適用する（app/db.py の apply_schema。api の起動時とローダーの実行時。すでにあるボリュームにも入る）。
+-- schema.sql と同じ仕組みで適用する（api の起動時は api/internal/store/schema.go、ローダーの実行時は pipeline/db.py。すでにあるボリュームにも入る）。
 --
--- 形は JobNavi の backend/app/migrations/0004_better_auth.sql と同じ（名前は auth_ 付き。web の `modelName` と同じ）。
+-- 形は JobNavi の backend/migrations/0004_better_auth.sql と同じ（名前は auth_ 付き。web の `modelName` と同じ）。
 -- Better Auth の表の列名は、ライブラリが決めたまま（camelCase。引用符つき）にしてある。形は、同じ設定から `getMigrations(auth.options).compileMigrations()` で生成した SQL。
 -- 版を上げて列が変わるときは、このファイルを書き換えず、新しいファイル（auth_v2.sql など）で足す。
 -- auth_ の表は、web のサーバー（Better Auth）が読み書きする。API は読まない（JWT を JWKS で検証するだけ）。DB のユーザーは API と同じ（表ごとの権限分けはしない）。

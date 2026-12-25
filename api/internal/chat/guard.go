@@ -34,7 +34,7 @@ import (
 // かけるのは、実 LLM の返答文（GuardNumbers）と、LLM が書いた refuse の文だけ。模擬モデルの返答文は、数字を結果からだけ作るので、
 // Python と同じ範囲の検査（guardTemplateNumbers）のまま（強い検査にすると、利用者の語を写した断りの文が落ちて、応答が Python と変わる）:
 //   - 助数詞の無い漢数字（「七軒」「三千円」「七つ」）。漢数字は、助数詞の有無に依らず、結果と照合せず落とす。
-//     数を表さない語（一覧・一番・一部・十分・万が一など）と、地区名・区名の中の漢数字（九品寺など）は、数として見ない（nonNumericWords・known）
+//     数を表さない語（一覧・一番・一部・十分・万が一など）と、地区名・市町村名の中の漢数字（九品寺など）は、数として見ない（nonNumericWords・known）
 //   - 英語の数詞（seven・twenty-one・hundred など）。同じく、結果と照合せず落とす
 //   - 空白・不可視の書式文字（ゼロ幅スペース U+200B・ソフトハイフン U+00AD など）で区切った数。
 //     不可視の文字は読み手に見えないので、取り除いてから数える（「3<ZWSP>4」は 34）。空白で区切った整数の並び（「3 4」）は、
@@ -265,7 +265,7 @@ func (s numberScan) all() []string {
 	return append(out, s.extra...)
 }
 
-// placeNames は、地区名と区名（空でないもの）。返答文は、これを書いてよい。漢数字を含む名前（黒髪六丁目など）を、数として見ないために、
+// placeNames は、地区名と市町村名（空でないもの）。返答文は、これを書いてよい。漢数字を含む名前（黒髪六丁目など）を、数として見ないために、
 // 数字の検査へ渡す（GuardNumbers・findUnsupportedNumbers の known）。
 func placeNames(areas []store.Area) []string {
 	var out []string
@@ -280,7 +280,7 @@ func placeNames(areas []store.Area) []string {
 	return out
 }
 
-// knownKanjiNames は、known（地区名・区名）のうち、漢数字を含むもの（含まない名前は、除かなくても検査に影響しない）。
+// knownKanjiNames は、known（地区名・市町村名）のうち、漢数字を含むもの（含まない名前は、除かなくても検査に影響しない）。
 func knownKanjiNames(known []string) []string {
 	var out []string
 	for _, k := range known {
@@ -384,7 +384,7 @@ func spacesOnly(runes []rune) bool {
 }
 
 // scanNumbers は、content にあって、結果（allowed）から出せない数（と、漢数字・英語の数詞）を集める。
-// known は、数として見ない地区名・区名（漢数字を含む名前を、返答文は書いてよい）。
+// known は、数として見ない地区名・市町村名（漢数字を含む名前を、返答文は書いてよい）。
 func scanNumbers(content string, allowed map[string]bool, known []string) numberScan {
 	var s numberScan
 	text := visibleText(content)
@@ -410,7 +410,7 @@ func scanNumbers(content string, allowed map[string]bool, known []string) number
 }
 
 // findUnsupportedNumbers は、content にあって、結果から出せない数字（と、漢数字・英語の数詞など）。空なら合格。実 LLM が書いた文に使う（強い検査）。
-// known は、数として見ない地区名・区名（任意）。
+// known は、数として見ない地区名・市町村名（任意）。
 func findUnsupportedNumbers(content string, results any, known ...string) []string {
 	return scanNumbers(content, allowedNumbers(results), known).all()
 }
@@ -424,7 +424,7 @@ func findUnsupportedNumbersLikePython(content string, results any) []string {
 }
 
 // GuardNumbers は、実 LLM が書いた返答文が合格なら、そのまま返す。満たさなければ、安全なテンプレートを返す（元の文は返さない）。replaced は、差し替えたか。
-// 強い検査（助数詞の無い漢数字・英語の数詞・区切った数も落とす）。known は、数として見ない地区名・区名（漢数字を含む名前を、返答文は書いてよい。省略可）。
+// 強い検査（助数詞の無い漢数字・英語の数詞・区切った数も落とす）。known は、数として見ない地区名・市町村名（漢数字を含む名前を、返答文は書いてよい。省略可）。
 // 数字・本文は、ログに出さない（差し替えた回数だけ、呼び出し側が数える）。
 func GuardNumbers(content string, results []Result, known ...string) (out string, replaced bool) {
 	if len(findUnsupportedNumbers(content, genericOf(results), known...)) != 0 {

@@ -123,7 +123,7 @@ services:
       # ログイン（Better Auth。Google だけ）。画面のサーバーの中で動く。値は .env（Git 管理外）から読み、このファイルには書かない。
       # BETTER_AUTH_URL は、ブラウザーから見た web の URL（Google のリダイレクト URI と JWT の iss になる。ポートを変えたら Google 側も直す）。
       # BETTER_AUTH_SECRET は 32 文字以上の乱数（scripts/dev-up.sh が作る）。一度決めたら変えない（DB の auth_jwks の署名鍵と Google のトークンの暗号化に使う。変えると全員がログアウトに見える）。
-      # どれかが足りないときは、ログインが「まだ設定されていません」と出る（/api/auth/* は 503。ほかの画面と API は今まどおり動く）。だから、空の既定値で compose は起動できる。
+      # どれかが足りないときは、ログインが「まだ設定されていません」と出る（/api/auth/* は 503。ほかの画面と API は今までどおり動く）。だから、空の既定値で compose は起動できる。
       BETTER_AUTH_URL: "${BETTER_AUTH_URL:-http://localhost:3500}"
       BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:-}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
