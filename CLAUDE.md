@@ -24,7 +24,7 @@ TownScan。パリ南西の近郊（県 92 の 12 地区）の IGN の空中写�
 ## 環境
 
 - 開発は開発コンテナ（`.devcontainer/`。専用ボリューム `townscan-claude-config`）。Python 3.13・Node 24（版の基準は `.python-version`・`.node-version`）。
-- ホスト専用: コンテナの作成・再ビルド（`devcontainer up --workspace-folder .`）、Chrome、人間のログイン。コンテナの `.devcontainer`・`.git/hooks`・`.claude/settings.json` は読み取り専用（変更はホストで）。
+- ホスト専用: コンテナの作成・再ビルド（`devcontainer up --workspace-folder .`）、Chrome、人間のログイン。コンテナの `.devcontainer`・`.git/hooks`・`.git/config`・`.claude`（`handoff` を除く）は読み取り専用（変更はホストで。中では `git config`・`git push -u` も失敗する）。
 - 初回: コンテナの中で `claude` にログインする（ボリュームは空で作られる）。
 - **開発は開発コンテナで進める**（ユーザー指示 2026-11-24 夜。先に「整うまでホスト」としていたのを切り替えた）。Python の環境は、コンテナの中で `scripts/setup-dev.sh`（venv は `~/.venvs/townscan`。コンテナを作り直したら再実行）。実行・検査は `devcontainer exec --workspace-folder . bash -lc '~/.venvs/townscan/bin/python …'` か `scripts/verify.sh`。Claude のセッションがホストにあるうちは、コードの変更はホストの作業ツリー（コンテナと同じ実体）に書き、実行はコンテナの中で行う。コンテナのセッション（VS Code の Reopen in Container → claude ログイン）に移すかは、ユーザーが決める。
 
