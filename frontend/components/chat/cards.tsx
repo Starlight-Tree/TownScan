@@ -17,7 +17,7 @@ import type {
 import { CLASS_INFO, isCandidateClass, refusalTitle } from '../../lib/classes';
 import { countRank } from '../../lib/count-order';
 import { compareSummary } from '../../lib/compare-summary';
-import { isCandidateList } from '../../lib/answer-view';
+import { isCandidateList, isShowableMapFocus } from '../../lib/answer-view';
 import { candidateImagePair } from '../../lib/api';
 import { formatNumber } from '../../lib/format';
 import { ALL_FILTER, areaLabel, areaScopeIds, filterFromResults } from '../../lib/result-view';
@@ -295,6 +295,7 @@ export function MapFocusCard({
 }) {
   // 回答の中の地図が同じことを見せるとき（または 2 位以下のとき）は、合成データの印だけを出す
   if (chipOnly) return <SyntheticChip kind={result.provenance.run_kind} />;
+  if (!isShowableMapFocus(result)) return <UnknownResultCard raw={result} reason="結果の形が正しくありません。" />;
   return (
     <CardFrame result={result}>
       <p className="result-card__text">

@@ -1,4 +1,4 @@
-import type { AreaSummary, BBox, CandidateDetail, CandidateFeature, TableResult, ToolResult } from './api-types';
+import type { AreaSummary, BBox, CandidateDetail, CandidateFeature, MapFocusResult, TableResult, ToolResult } from './api-types';
 import { featureBBox, nextNonce, scopeFocus, unionBBox, type MapFocus } from './map-config';
 import {
   ALL_FILTER,
@@ -118,8 +118,8 @@ export function initialAnswerView(results: readonly ToolResult[], ctx: AnswerCon
     pendingFocusId: null,
   };
   // 地図の表示（最後のもの）: 候補を強調し、その範囲へ寄せる。強調する候補が、絞り込みで隠れないように広げる
-  const focus = [...readable].reverse().find((r) => r.type === 'map_focus');
-  if (focus?.type === 'map_focus' && Array.isArray(focus.candidate_ids)) {
+  const focus = [...readable].reverse().find((r) => r.type === 'map_focus' && isShowableMapFocus(r));
+  if (focus?.type === 'map_focus') {
     state = {
       ...state,
       highlightIds: new Set(focus.candidate_ids),
@@ -201,6 +201,11 @@ export function isCandidateList(result: TableResult): boolean {
   return Array.isArray(result.rows) && result.rows.length > 0 && result.rows.every((r) => typeof r?.id === 'string' && CANDIDATE_ID.test(r.id));
 }
 
+/** 地図に出せる地図の表示か（候補の並びと、寄せる範囲が読める）。図・カード・拡大ビューのどれも、これが false なら壊れた結果として扱う */
+export function isShowableMapFocus(result: MapFocusResult): boolean {
+  return Array.isArray(result.candidate_ids) && Array.isArray(result.bbox) && result.bbox.length === 4;
+}
+
 /**
  * 表示を 1 つに絞るときの順位（小さいほど優先。具体的な頼みほど上）: 地図の表示 > 候補 1 件の写真 > 地区の比較 > 候補の一覧 > 件数。
  * 順位の対象でない結果（精度・お断り・使い方の案内の表・知らない型・壊れた結果）は null で、いつも出す
@@ -209,7 +214,7 @@ function displayRank(r: ToolResult): number | null {
   if (!isWellFormedResult(r)) return null;
   switch (r.type) {
     case 'map_focus':
-      return Array.isArray(r.candidate_ids) && Array.isArray(r.bbox) && r.bbox.length === 4 ? 1 : null;
+      return isShowableMapFocus(r) ? 1 : null;
     case 'detection_image':
       return typeof r.candidate_id === 'string' && r.candidate_id !== '' ? 2 : null;
     case 'compare':

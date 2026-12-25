@@ -354,6 +354,13 @@ describe('結果カード: 想定外の入力', () => {
     }
   });
 
+  it('範囲が壊れた地図の表示も、代わりの表示になる（押すと地図が落ちる「地図で見る」を出さない）', () => {
+    const broken = { ...mapFocus, bbox: undefined } as unknown as ToolResult;
+    render(<ResultCard result={broken} actions={makeActions()} />);
+    expect(screen.queryByRole('button', { name: '地図で見る' })).not.toBeInTheDocument();
+    expect(screen.getByText(/結果の形が正しくありません/)).toBeInTheDocument();
+  });
+
   it('既知の type でも中身が壊れていれば、そのカードだけ代わりの表示になる', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const broken = { type: 'count', title: '壊れた件数', total: 1, provenance: count.provenance } as unknown as ToolResult;

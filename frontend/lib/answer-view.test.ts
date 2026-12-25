@@ -122,6 +122,19 @@ describe('initialAnswerView（その回答をはじめて開くとき。回答�
     expect([...last.highlightIds]).toEqual(['c-1-2-2']);
   });
 
+  it('壊れた地図の表示（範囲や候補の並びが無い）は、回答の中の図と同じく飛ばす。寄せ先に、無い範囲を入れない', () => {
+    const noBox = { ...mapFocus, bbox: undefined, candidate_ids: ['c-1-2-2'] } as unknown as ToolResult;
+    const shortBox = { ...mapFocus, bbox: [130.7, 32.8], candidate_ids: ['c-1-2-2'] } as unknown as ToolResult;
+    for (const broken of [noBox, shortBox]) {
+      const s = initialAnswerView([compare, broken], ctx);
+      expect(s.mapFocus).toMatchObject({ bbox: BOX_ALL, ids: [] });
+      expect(s.highlightIds.size).toBe(0);
+      // 読める地図の表示が前にあれば、そちらを使う
+      const last = initialAnswerView([{ ...mapFocus, candidate_ids: ['c-1-2-1'] }, broken], ctx);
+      expect([...last.highlightIds]).toEqual(['c-1-2-1']);
+    }
+  });
+
   it('検出画像（最後のもの）: その候補を、見出しへフォーカスを移さずに選び、地図もその候補へ寄せる', () => {
     const s = initialAnswerView([{ ...detectionImage, candidate_id: 'c-1-2-1' }, table, { ...detectionImage, candidate_id: 'c-1-2-2' }], ctx);
     expect(s.selected).toEqual({ id: 'c-1-2-2', focus: false });
