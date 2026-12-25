@@ -944,6 +944,57 @@ func TestUnusableModelResponsesAreLLMErrors(t *testing.T) {
 	}
 }
 
+// cutStep は、文の途中で終わった応答（finishReason が STOP でない）。
+func cutStep(text, finishReason string) geminiStep {
+	r := reply(textPart(text))
+	r["candidates"].([]any)[0].(map[string]any)["finishReason"] = finishReason
+	return okReplyStep(r)
+}
+
+// 途中で終わった文は使わず、結果からコードで作った文で答える（分類の名前・候補の ID は書かない）。数字が結果と合っていても、切れた文は出さない
+func TestATextCutInTheMiddleIsReplacedByOneMadeFromTheResults(t *testing.T) {
+	cases := []struct {
+		name, reason string
+		calls        []map[string]any
+		want         string
+	}{
+		{"比較（同じ件数の地区は並べる）", "MAX_TOKENS", []map[string]any{fcall("compare_areas", nil)},
+			"2014 年の写真で確認できていない建物の候補が最も多いのは、仮想町・合成町・試験町の各 3 件です。"},
+		{"比較（分類の指定）", "MAX_TOKENS", []map[string]any{fcall("compare_areas", map[string]any{"cls": "confirmed_new", "ward": "中央区"})},
+			"中央区で、モデルが 2024 年の写真だけで見つけた候補が最も多いのは、試験町の 2 件です。"},
+		{"比較（1 件も無い）", "MAX_TOKENS", []map[string]any{fcall("compare_areas", map[string]any{"cls": "uncertain", "ward": "東区"})},
+			"東区で、判定できていない候補はありません。"},
+		{"地図", "SAFETY", []map[string]any{fcall("focus_map", map[string]any{"cls": "confirmed_new"})}, "候補を地図に表示します。"},
+		{"地図（1 件も無い）", "SAFETY", []map[string]any{fcall("focus_map", map[string]any{"cls": "uncertain", "ward": "東区"})}, "該当する候補はありません。"},
+		{"使い方", "MAX_TOKENS", []map[string]any{fcall("show_help", nil)},
+			"このアプリは、パリ南西の近郊の空中写真から、新築の候補を棟ごとに見つけて答えます。次のように聞けます。"},
+		{"複数の結果", "MAX_TOKENS", []map[string]any{fcall("count_candidates", map[string]any{"ward": "東区"}), fcall("show_candidate", map[string]any{"candidate_id": "c-226249-105759-2"})},
+			"東区で、2014 年の写真で確認できていない建物の候補は 3 件です。対象は、約 100 m 四方の区画です。合成町・面積 約 302 m²。輪郭は機械が抽出した範囲で、確定ではありません。"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeGemini(t, okReplyStep(reply(c.calls...)), cutStep("解析した地区のうち", c.reason))
+			s, logs := geminiService(t, f, newFakeData())
+			if r := mustAsk(t, s, "質問"); r.Content != c.want {
+				t.Errorf("content = %q\n期待     %q", r.Content, c.want)
+			}
+			if strings.Contains(logs.text(), "解析した地区のうち") {
+				t.Errorf("本文がログに出ている: %s", logs.text())
+			}
+		})
+	}
+}
+
+// 結果が無いまま途中で終わったときは、いまと同じ失敗（根拠の無い文は使わない）
+func TestATextCutBeforeAnyToolCallIsStillAnError(t *testing.T) {
+	f := newFakeGemini(t, cutStep("候補は", "MAX_TOKENS"))
+	s, _ := geminiService(t, f, newFakeData())
+	_, err := ask(s, "件数は？")
+	if le := llmErr(t, err); le.Kind != "no_tool_call" {
+		t.Errorf("種別 = %s", le.Kind)
+	}
+}
+
 func TestThoughtTextIsNotTheAnswer(t *testing.T) {
 	f := newFakeGemini(t, call("show_help", nil), okReplyStep(reply(map[string]any{"text": "考え中の文 7777", "thought": true}, textPart("結果のとおりです。"))))
 	s, _ := geminiService(t, f, newFakeData())

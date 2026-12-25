@@ -126,26 +126,18 @@ func (s *Service) Answer(ctx context.Context, messages []Message) (Reply, error)
 	// 模擬モデルの写真の文は替えない（模擬の振り分けは、前の本文に書かれた候補の ID で対象を引き継ぐ。実 LLM には ID を書かせない）。
 	// 模擬モデルの精度の文も替えない（契約の検査と凍結した期待値の対象）
 	composed := false
-	if len(results) == 1 {
-		switch r := results[0].(type) {
-		case CountResult:
+	if s.gemini != nil {
+		if len(results) == 1 {
+			if text, ok := renderAlone(results[0]); ok {
+				content, composed = text, true
+			}
+		}
+		if content == "" { // LLM の文が途中で終わっていた（geminiModel.run）
+			content, composed = composeBrief(results), true
+		}
+	} else if len(results) == 1 {
+		if r, ok := results[0].(CountResult); ok {
 			content, composed = renderCount(r), true
-		case TableResult:
-			if s.gemini != nil && r.Filter != nil {
-				content, composed = renderListBrief(r), true
-			}
-		case DetectionImageResult:
-			if s.gemini != nil {
-				content, composed = r.Caption, true
-			}
-		case AccuracyResult:
-			if s.gemini != nil {
-				content, composed = renderAccuracyBrief(r), true
-			}
-		case RefusalResult:
-			if s.gemini != nil {
-				content, composed = r.Message, true
-			}
 		}
 	}
 	// 返答文の数字は、結果の値だけから出ていること。満たさなければ返さず、安全なテンプレートにする。

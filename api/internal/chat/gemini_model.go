@@ -37,6 +37,7 @@ type geminiModel struct {
 }
 
 // run は、会話 → (ツール呼び出し・結果・返答文)。往復・ツール呼び出しの上限を超えたら *LLMError。DB の不調は、そのままのエラー。
+// 返答文が途中で終わっていたら（cutOff）、文は使わず空で返す。呼び出し側が、結果から本文を作る。
 func (m *geminiModel) run(ctx context.Context, tc *ToolContext, reg *Registry, messages []Message) ([]Call, []Result, string, error) {
 	contents := toContents(messages)
 	if len(contents) == 0 {
@@ -86,6 +87,10 @@ func (m *geminiModel) run(ctx context.Context, tc *ToolContext, reg *Registry, m
 			}
 			if len(calls) == 0 {
 				return nil, nil, "", newLLMError(kindNoToolCall, 0, "") // ツールを呼ばずに答えた文は、根拠が無いので使わない
+			}
+			if cutOff(resp) {
+				m.client.logf("返答文が途中で終わっていたので、結果から作る文に替えます")
+				return calls, results, "", nil
 			}
 			return calls, results, clipContent(text.String()), nil
 		}
@@ -569,6 +574,17 @@ func pyTruthy(v any) bool {
 		return len(x) > 0
 	}
 	return true
+}
+
+// cutOff は、最初の候補が、文を書き終えずに終わったか（finishReason が STOP でない。MAX_TOKENS・SAFETY など）。finishReason が無ければ false。
+func cutOff(data map[string]any) bool {
+	cands, _ := data["candidates"].([]any)
+	if len(cands) == 0 {
+		return false
+	}
+	first, _ := cands[0].(map[string]any)
+	reason, _ := first["finishReason"].(string)
+	return reason != "" && reason != "STOP"
 }
 
 // modelParts は、応答から、最初の候補の parts を取り出す。取れないとき（拒否・形が違う）は *LLMError。

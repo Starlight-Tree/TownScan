@@ -88,6 +88,49 @@ func Render(r Result) string {
 	return "結果を表示します。"
 }
 
+// renderAlone は、実 LLM のとき、結果 1 件だけの回答で、LLM の文の代わりに使う本文（service.go）。LLM の文を使う型（比較・地図・使い方の表）は ok=false。
+func renderAlone(r Result) (text string, ok bool) {
+	switch v := r.(type) {
+	case CountResult:
+		return renderCount(v), true
+	case TableResult:
+		if v.Filter != nil {
+			return renderListBrief(v), true
+		}
+	case DetectionImageResult:
+		return v.Caption, true
+	case AccuracyResult:
+		return renderAccuracyBrief(v), true
+	case RefusalResult:
+		return v.Message, true
+	}
+	return "", false
+}
+
+// composeBrief は、実 LLM の文が途中で終わっていて使えないときの本文。結果ごとの短い文を、つなぐ。
+// 模擬モデルの文（Compose）と違い、分類の名前と候補の ID を書かない。
+func composeBrief(results []Result) string {
+	var b strings.Builder
+	for _, r := range results {
+		text, ok := renderAlone(r)
+		if !ok {
+			switch v := r.(type) {
+			case CompareResult:
+				text = renderCompareBrief(v)
+			case MapFocusResult:
+				text = "候補を地図に表示します。"
+				if len(v.CandidateIDs) == 0 {
+					text = "該当する候補はありません。"
+				}
+			default:
+				text = Render(r)
+			}
+		}
+		b.WriteString(text)
+	}
+	return b.String()
+}
+
 func scopeOf(f FilterInfo) string {
 	if f.Scope == "" {
 		return "全地区"
@@ -237,6 +280,25 @@ func renderCompare(r CompareResult) string {
 		what = "「" + label + "」"
 	}
 	return fmt.Sprintf("%sの地区ごとの件数を比べました。%sが最も多いのは %s で、%s 件です。", scope, what, top.Name, commas(countOf(top.Counts, r.SortKey)))
+}
+
+// renderCompareBrief は、比較の短い本文（composeBrief）。いちばん多い地区だけを言う（同じ件数の地区は並べる）。
+func renderCompareBrief(r CompareResult) string {
+	if len(r.Items) == 0 {
+		return renderCompare(r)
+	}
+	items := make([]AreaCount, len(r.Items))
+	for i, it := range r.Items {
+		items[i] = AreaCount{Name: it.Name, Count: countOf(it.Counts, r.SortKey)}
+	}
+	subject := candidateSubject(r.Filter)
+	if items[0].Count == 0 {
+		return subject + "はありません。"
+	}
+	if top := items[:sameCount(items)]; len(top) <= maxNamedAreas {
+		return subject + "が最も多いのは、" + namedCount(top) + "です。"
+	}
+	return fmt.Sprintf("%sは、最も多い地区で %s 件です。", subject, commas(items[0].Count))
 }
 
 func renderDetectionImage(r DetectionImageResult) string {
