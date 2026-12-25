@@ -479,6 +479,37 @@ describe('下地（年・標準地図）の切り替え', () => {
   });
 });
 
+/** 写真の層（下地の上に重ねた 2 枚目）のタイル */
+const photoTiles = (container: HTMLElement) => {
+  const layers = container.querySelectorAll('.leaflet-tile-pane .leaflet-layer');
+  const tiles = Array.from(layers[layers.length - 1]!.querySelectorAll('img'));
+  expect(tiles.length).toBeGreaterThan(1);
+  return tiles;
+};
+
+describe('写真のタイルが無い範囲（404）', () => {
+  it('見えるタイルが全部 404 なら「none」のまま。代わりに出す透明な画像の読み込みは、写真として数えない', () => {
+    const onTileStatus = vi.fn();
+    const { container } = render(<LeafletMap {...props({ base: 'photo2014', onTileStatus })} />);
+    const tiles = photoTiles(container);
+    // ブラウザーと同じ順: 404 で error → Leaflet が src を透明な画像に替える → その読み込みで load
+    for (const tile of tiles) fireEvent.error(tile);
+    expect(onTileStatus).toHaveBeenLastCalledWith('none');
+    for (const tile of tiles) fireEvent.load(tile);
+    expect(onTileStatus).toHaveBeenLastCalledWith('none');
+  });
+
+  it('一部だけ 404 なら「partial」', () => {
+    const onTileStatus = vi.fn();
+    const { container } = render(<LeafletMap {...props({ base: 'photo2014', onTileStatus })} />);
+    const [missing, ...found] = photoTiles(container);
+    fireEvent.error(missing!);
+    fireEvent.load(missing!);
+    for (const tile of found) fireEvent.load(tile);
+    expect(onTileStatus).toHaveBeenLastCalledWith('partial');
+  });
+});
+
 // ---- 操作部品（拡大・縮小・出典）----
 
 describe('地図の操作部品（拡大・縮小・出典）', () => {

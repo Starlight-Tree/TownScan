@@ -379,8 +379,9 @@ export default function LeafletMap(props: LeafletMapProps) {
         ok = 0;
         bad = 0;
       });
-      photo.on('tileload', () => {
-        ok += 1;
+      photo.on('tileload', (ev: L.TileEvent) => {
+        // 404 のタイルは、Leaflet が src を透明な画像（errorTileUrl）に替え、その読み込みでも tileload を出す。写真ではないので数えない
+        if (ev.tile.getAttribute('src') !== BLANK_TILE) ok += 1;
       });
       photo.on('tileerror', () => {
         bad += 1;
