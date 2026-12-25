@@ -129,6 +129,46 @@ describe('/accuracy', () => {
     expect(document.body).not.toHaveTextContent('調整用の地区の物体単位 F1 がいちばん高かった組');
   });
 
+  describe('別のデータ（FOTBCD の val）で測った参考値', () => {
+    const chosen = { scale: 2, threshold: 0.6, selected_by: 'fixed' };
+    const unmeasured = { reference: null, new_building_recall: null, chosen, provenance: { ...provenance, run_kind: 'real', model: 'IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet' } };
+
+    it('参考値を測ったモデルと設定の解析結果なら、「調整に使ったデータの値」と断って出す。このアプリの写真では「未測定」のまま', async () => {
+      fetchMock.mockResolvedValue(jsonResponse(unmeasured));
+      render(<AccuracyView />);
+      const panel = await screen.findByRole('region', { name: '別のデータで測った参考値' });
+      expect(panel).toHaveTextContent('調整に使ったデータの値');
+      const rows = within(panel).getAllByRole('row').slice(1).map((r) => r.textContent);
+      expect(rows).toEqual([
+        '建物の抽出（後の写真・物体単位 F1）0.7940.855',
+        '新築の再現率0.617（1,078 件中 665 件）0.382（68 件中 26 件）',
+        '新築の精度0.787（845 件中 665 件）0.388（67 件中 26 件）',
+      ]);
+      expect(screen.getByTestId('unmeasured')).toHaveTextContent('まだ測っていません');
+      expect(screen.getAllByText('未測定')).toHaveLength(2);
+      expect(screen.getByText('正解が無い').parentElement).toHaveTextContent('このアプリの写真では、建物の抽出と新築の精度を、まだ測っていません');
+    });
+
+    it('モデルか設定が違う・合成データ・アプリの写真で測った解析結果には、出さない（別の設定の値を、その解析結果の値に見せない）', async () => {
+      const others = [
+        { ...unmeasured, provenance: { ...unmeasured.provenance, model: 'giswqs/whu-building-unetplusplus-efficientnet-b4' } },
+        { ...unmeasured, chosen: { ...chosen, scale: 1 } },
+        { ...unmeasured, chosen: { ...chosen, threshold: 0.5 } },
+        { ...unmeasured, chosen: undefined },
+        { ...unmeasured, provenance: undefined },
+        { ...unmeasured, provenance: { ...unmeasured.provenance, run_kind: 'synthetic' } },
+        { ...metrics, chosen, provenance: unmeasured.provenance },
+      ];
+      for (const m of others) {
+        fetchMock.mockResolvedValue(jsonResponse(m));
+        const { unmount } = render(<AccuracyView />);
+        await screen.findByRole('heading', { name: '分類の閾値は、未検証の初期値です' });
+        expect(screen.queryByRole('region', { name: '別のデータで測った参考値' })).not.toBeInTheDocument();
+        unmount();
+      }
+    });
+  });
+
   it('細部の形が違っても（指標が少ない・無い）落ちない', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ holdout: {}, new_building_recall: null }));
     render(<AccuracyView />);
