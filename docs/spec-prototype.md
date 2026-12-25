@@ -380,7 +380,7 @@ ToolResult =
  | { type:"refusal", reason:"out_of_scope"|"no_photo_period"|"not_implemented"|"no_data", message, suggestions:string[] }
 ```
 
-- **`filter`（回答の条件）**: 地区が 1 つなら `area_id`、2 つ以上（区の指定など）なら `area_ids`、全地区なら両方とも無い。`cls` は、指定があるときだけ（`compare` では並べ替えの分類）。`scope` は表示用の名前（例「ナンテール」「全地区」）で、常に付く（実装は `api/internal/chat` の `FilterInfo`）。
+- **`filter`（回答の条件）**: 地区が 1 つなら `area_id`、2 つ以上（区の指定など）なら `area_ids`、全地区なら両方とも無い。`cls` は、指定があるときだけ（`compare` では並べ替えの分類）。`scope` は表示用の名前（例「ナンテール」「全地区」）で、常に付く（実装は `api/internal/chat` の `FilterInfo`）。市町村の名前になるのは、市町村全体を対象にしたときだけで、地区の指定があれば地区の名前にする（市町村も一緒に指定され、地区がそこに無ければ `no_data` で断る）。
 - **数字は結果からだけ**: 返答文 `content` に出る数字は、`results` に含まれる値だけ。API 側に検査（`guard_numbers`）を置き、満たさない返答は返さない（テストで確かめる）。文はテンプレートで作る。
 - **件数だけの回答の本文**（結果が `count` 1 件のとき。`api/internal/chat/text.go` の `renderCount`。模擬でも Gemini でも同じ。[ADR 0013](decisions/0013-one-view-per-answer.md)）: コードが結果から組み立て、LLM の文は使わない（Gemini のツールの選択と往復は、これまでどおり）。
   - 1 文目は「（地区・区の指定があれば「○○で、」）{呼び名}は N 件です。」。呼び名は、分類の指定が無ければ「2014 年の写真で確認できていない建物の候補」、`confirmed_new` は「モデルが 2024 年の写真だけで見つけた候補」、`existing_omission` は「モデルが 2014 年の写真でも見つけた候補」、`uncertain` は「判定できていない候補」（分類の名前と内訳は書かない）。分類を指定したときは「（候補は全部で M 件）」を添える。

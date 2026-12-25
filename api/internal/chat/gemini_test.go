@@ -472,6 +472,22 @@ func TestWardAndIDArgumentsWorkAndUnknownToolsAreRefused(t *testing.T) {
 	}
 }
 
+// 地区と市町村を一緒に渡されたとき: 数えた地区の名前で答える（市町村全体の件数のように言わない）。地区がその市町村に無ければ、断る
+func TestAnAreaWithItsWardIsCountedUnderTheAreaName(t *testing.T) {
+	f := newFakeGemini(t,
+		call("count_candidates", map[string]any{"area_ids": []any{"合成町"}, "ward": "中央区"}), say("結果のとおりです。"),
+		call("count_candidates", map[string]any{"area_ids": []any{"仮想町"}, "ward": "中央区"}), say("結果のとおりです。"))
+	s, _ := geminiService(t, f, newFakeData())
+	r := mustAsk(t, s, "中央区の合成町の候補は何件？")
+	if c := r.Results[0].(CountResult); c.Total != 3 || c.Filter.AreaID != a1 || c.Filter.Scope != "合成町" || !strings.HasPrefix(r.Content, "合成町で、") {
+		t.Errorf("content = %q・結果 = %s", r.Content, jsonOf(t, c))
+	}
+	r = mustAsk(t, s, "中央区の仮想町の候補は何件？")
+	if ref, ok := r.Results[0].(RefusalResult); !ok || ref.Reason != "no_data" || r.Content != "指定の地区は、その市町村にありません。" {
+		t.Errorf("content = %q・結果 = %s", r.Content, jsonOf(t, r.Results[0]))
+	}
+}
+
 func TestWronglyTypedArgumentsBecomeARefusalNotAnError(t *testing.T) {
 	f := newFakeGemini(t,
 		okReplyStep(reply(
