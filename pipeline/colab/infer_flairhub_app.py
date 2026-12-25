@@ -41,12 +41,12 @@ PACK_DIR = "/content/app_pack"
 _OUTPUT_RE = re.compile(r"^(prob_(2014|2024)_\d+_\d+_s200\.npy|tile_(2014|2024)_\d+_\d+\.png|meta\.json)$")
 
 
-def colab_source(part, tiles):
-    """Colab で 1 回に実行するソース。共通の 2 つのスクリプトを同じ名前のモジュールとして読み込み、PART と TILES を置いて続ける。"""
-    here = Path(__file__).resolve()
+def bundle(script, shared, part, tiles):
+    """Colab で 1 回に実行するソース。shared のスクリプトを同じ名前のモジュールとして順に読み込み、PART と TILES を置いて script を続ける。"""
+    script = Path(script).resolve()
     lines = ["import sys, types\n"]
-    for name in ("infer_fotbcd", "infer_flairhub"):  # 後ろは前を読み込むので、この順
-        source = (here.parent / f"{name}.py").read_text(encoding="utf-8")
+    for name in shared:  # 後ろは前を読み込むので、順に意味がある
+        source = (script.parent / f"{name}.py").read_text(encoding="utf-8")
         lines.append(
             f"_module = types.ModuleType({name!r})\n"
             f"sys.modules[{name!r}] = _module\n"
@@ -54,14 +54,18 @@ def colab_source(part, tiles):
         )
     chosen = [{"x": int(t["x"]), "y": int(t["y"])} for t in tiles]
     lines.append(f"PART = {part!r}\nTILES = {chosen!r}\n")
-    return "".join(lines) + here.read_text(encoding="utf-8")
+    return "".join(lines) + script.read_text(encoding="utf-8")
 
 
-def tile_url(year, x, y):
+def colab_source(part, tiles):
+    return bundle(__file__, ("infer_fotbcd", "infer_flairhub"), part, tiles)
+
+
+def tile_url(year, x, y, zoom=ZOOM):
     layer, matrix_set = LAYERS[year]
     return (
         f"{IGN_WMTS}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER={layer}&STYLE=normal&FORMAT=image/jpeg"
-        f"&TILEMATRIXSET={matrix_set}&TILEMATRIX={ZOOM}&TILEROW={y}&TILECOL={x}"
+        f"&TILEMATRIXSET={matrix_set}&TILEMATRIX={zoom}&TILEROW={y}&TILECOL={x}"
     )
 
 
