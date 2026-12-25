@@ -106,8 +106,8 @@ func (s *Store) conn(ctx context.Context) (*pgxpool.Conn, error) {
 	defer cancel()
 	c, err := s.pool.Acquire(actx)
 	if err != nil {
-		// 親の ctx（クライアントの切断）が取り消されたのは、DB の不調ではない
-		if ctx.Err() != nil {
+		// 親の ctx が取り消された（クライアントの切断）のは、DB の不調ではない。要求の期限が切れたときは、DB を待ちきれなかったので、不調として扱う
+		if errors.Is(ctx.Err(), context.Canceled) {
 			return nil, ctx.Err()
 		}
 		return nil, classify(err)

@@ -469,6 +469,20 @@ func TestCanceledContextIsNotReportedAsUnavailable(t *testing.T) {
 	}
 }
 
+// 要求の期限が、接続を取る段で切れたとき（プールがふさがっているなど）は、DB の不調として扱う（API は 503 db_unavailable）
+func TestAnExpiredDeadlineWhileAcquiringIsReportedAsUnavailable(t *testing.T) {
+	s, err := Open(context.Background(), "postgresql://u:p@127.0.0.1:1/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := s.CurrentRun(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("err = %v（ErrUnavailable のはず）", err)
+	}
+}
+
 func TestOpenRejectsAMalformedURLWithoutEchoingIt(t *testing.T) {
 	for _, bad := range []string{"postgresql://u:pw-secret-marker@h:notaport/x", "://pw-secret-marker", "host=h port=x password=pw-secret-marker"} {
 		_, err := Open(context.Background(), bad)
