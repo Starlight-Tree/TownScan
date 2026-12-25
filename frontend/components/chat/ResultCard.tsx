@@ -21,7 +21,7 @@ function renderResult(result: ToolResult, actions: ResultActions, answerText: st
     case 'table':
       return <TableCard result={result} actions={actions} staleRun={staleRun} />;
     case 'compare':
-      return <CompareCard result={result} staleRun={staleRun} />;
+      return <CompareCard result={result} answerText={answerText} staleRun={staleRun} />;
     case 'map_focus':
       return <MapFocusCard result={result} actions={actions} staleRun={staleRun} chipOnly={chipOnly} />;
     case 'detection_image':
@@ -40,7 +40,7 @@ function renderResult(result: ToolResult, actions: ResultActions, answerText: st
 }
 
 /**
- * answerText は、このカードを含む回答の本文。カードの中の文（お断りの理由・写真の説明）が本文にすでにあれば、カードでは出さない
+ * answerText は、このカードを含む回答の本文。カードの中の文（お断りの理由・写真の説明・比較の最も多い地区）が本文にすでにあれば、カードでは出さない
  * （同じ文が 2 回並ばないように）。渡さなければ、カードは自分の文をすべて出す。
  * staleRun は、開き直した会話の回答が、いまとは別の解析結果に基づくとき（仕様 §7.1.5）: 拡大ビューへ進むボタン（地図の表示の「地図で見る」・件数と一覧の写真）を押せなくし、
  * 検出画像は写真も、押すボタンも出さない。件数と一覧のカードも、写真を読み込まない。カードの数字・文は、保存された値のまま読める。質問の例のボタン（ask）は、新しい質問を送るだけなので、そのまま使える。

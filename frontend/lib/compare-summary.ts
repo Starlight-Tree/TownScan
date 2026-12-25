@@ -7,8 +7,8 @@ import { formatNumber } from './format';
  * 最も多い地区（lead）は、合計が 0 のときと、グラフが出ない回答（別の解析結果）で出す。数字は結果の値を足すだけで、推測しない。
  */
 export interface CompareSummary {
-  /** 最も多い地区。並びの基準の分類があれば、その分類で */
-  lead: string;
+  /** 最も多い地区。並びの基準の分類があれば、その分類で。回答の本文（answerText）がもう言っていれば null */
+  lead: string | null;
   /** 全地区の合計。合計が 0 のときは無し */
   sub: string | null;
 }
@@ -21,7 +21,16 @@ function topNames(names: string[]): string {
   return `${names.slice(0, 2).join('・')}ほか ${names.length - 2} 地区`;
 }
 
-export function compareSummary(result: CompareResult): CompareSummary | null {
+/** 本文が、最も多い地区の名前（同数なら全部）と件数を、もう言っているか */
+function saysTop(answerText: string | undefined, names: string[], max: number): boolean {
+  return (
+    answerText !== undefined &&
+    names.every((name) => answerText.includes(name)) &&
+    new RegExp(`(?<![\\d,.])${formatNumber(max)}\\s*件`).test(answerText)
+  );
+}
+
+export function compareSummary(result: CompareResult, answerText?: string): CompareSummary | null {
   const items = Array.isArray(result.items) ? result.items : [];
   if (items.length === 0) return null;
 
@@ -46,11 +55,11 @@ export function compareSummary(result: CompareResult): CompareSummary | null {
   const subject = sortCls ? `${CLASS_INFO[sortCls].short}の候補` : '候補';
 
   if (max <= 0) {
-    return { lead: `どの地区にも、${subject}はありません。`, sub: null };
+    return { lead: answerText?.includes('ありません') ? null : `どの地区にも、${subject}はありません。`, sub: null };
   }
 
-  const names = topNames(perItem.filter((p) => basis(p) === max).map((p) => p.name));
-  const lead = `${subject}が最も多いのは${names}で、${formatNumber(max)} 件です。`;
+  const names = perItem.filter((p) => basis(p) === max).map((p) => p.name);
+  const lead = saysTop(answerText, names, max) ? null : `${subject}が最も多いのは${topNames(names)}で、${formatNumber(max)} 件です。`;
 
   const sum = perItem.reduce((acc, p) => acc + p.total, 0);
   if (sum <= 0) return { lead, sub: null };

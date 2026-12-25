@@ -228,6 +228,32 @@ describe('結果カード: 型ごとの描画', () => {
       expect(screen.getByRole('region', { name: compare.title })).toHaveTextContent('候補が最も多いのはテスト地区 01で、6 件です。全 2 地区の合計は 10 件。');
     });
 
+    it('別の解析結果の回答でも、本文がもう最も多い地区と件数を言っていれば、カードは合計だけ（同じことを 2 回言わない）', () => {
+      const cardText = (answerText: string) => {
+        render(<ResultCard result={compare} actions={makeActions()} answerText={answerText} staleRun />);
+        const text = screen.getByRole('region', { name: compare.title }).textContent;
+        cleanup();
+        return text;
+      };
+      for (const said of ['候補が最も多いのは、テスト地区 01 の 6 件です。', 'テスト地区 01 が 6件で最も多く、次がテスト地区 02 の 4 件です。']) {
+        expect(cardText(said), said).not.toContain('最も多い');
+        expect(cardText(said), said).toContain('全 2 地区の合計は 10 件。');
+      }
+      // 本文が言っていなければ（固定の文に替わった・地区か件数が欠けている）、カードが言う
+      for (const unsaid of ['結果は下のカードのとおりです。数字はカードに表示された値を見てください。', 'テスト地区 01 が最も多いです。', '最も多い地区で 6 件です。', 'テスト地区 01 は 16 件です。']) {
+        expect(cardText(unsaid), unsaid).toContain('候補が最も多いのはテスト地区 01で、6 件です。');
+      }
+    });
+
+    it('候補が 1 件も無い比較も、本文がそう言っていれば、カードは同じ文を出さない', () => {
+      const none = { ...compare, items: compare.items.map((i) => ({ ...i, counts: { confirmed_new: 0, existing_omission: 0, uncertain: 0, total: 0 } })) };
+      const { container } = render(<ResultCard result={none} actions={makeActions()} answerText="候補はありません。" />);
+      expect(container).not.toHaveTextContent('どの地区にも');
+      cleanup();
+      render(<ResultCard result={none} actions={makeActions()} answerText="結果は下のカードのとおりです。" />);
+      expect(screen.getByText('どの地区にも、候補はありません。')).toBeInTheDocument();
+    });
+
     it('地区の数が多くても、カードの大きさは同じ（地区の行を並べない。「N 地区中 5 地区を表示」とは言わない）', () => {
       render(<ResultCard result={many(12)} actions={makeActions()} />);
       expect(screen.queryByRole('row')).not.toBeInTheDocument();

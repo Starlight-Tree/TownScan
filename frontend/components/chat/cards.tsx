@@ -265,16 +265,18 @@ export function TableCard({ result, actions, staleRun = false }: { result: Table
 /**
  * 比較のカード。回答の並びは「本文 → 合計の 1 行 → グラフ」。結論は返答の本文、地区ごとの数字は回答の中のグラフ（「表で見る」で表も読める）が言うので、
  * カードは、グラフに無い全体の合計と内訳だけを 1 行で言う（lib/compare-summary.ts）。枠は付けず、題は読み上げ用にする。
- * 別の解析結果の回答はグラフが出ないので、最も多い地区の文も出す
+ * 別の解析結果の回答はグラフが出ないので、本文が言っていなければ、最も多い地区の文も出す。言うことが無ければ、合成データの印だけを出す
  */
-export function CompareCard({ result, staleRun = false }: { result: CompareResult; staleRun?: boolean }) {
-  const summary = compareSummary(result);
+export function CompareCard({ result, answerText, staleRun = false }: { result: CompareResult; answerText?: string; staleRun?: boolean }) {
+  const summary = compareSummary(result, answerText);
+  const text = summary && `${staleRun || !summary.sub ? (summary.lead ?? '') : ''}${summary.sub ?? ''}`;
+  if (text === '') return <SyntheticChip kind={result.provenance.run_kind} />;
   return (
     <CardFrame result={result} plain={summary !== null} quiet={summary !== null}>
       {summary === null ? (
         <p className="empty-note">比べる地区がありません。</p>
       ) : (
-        <p className="compare-summary">{staleRun || !summary.sub ? `${summary.lead}${summary.sub ?? ''}` : summary.sub}</p>
+        <p className="compare-summary">{text}</p>
       )}
     </CardFrame>
   );
