@@ -29,16 +29,6 @@ OVERLAP_KEYS = {
 PixelTotals = dict[tuple[float, float], dict[str, Counter]]  # (倍率, 閾値) → 県 → 画素の数
 
 
-def drop_overlap(pairs: Sequence[fotbcd.Pair], overlap: Mapping[str, Sequence[str]]) -> list[fotbcd.Pair]:
-    """外す組を除く。番号が tar に無いか、県が違えば、別の tar とみなして止める。"""
-    dep_of = {p.key: p.dep for p in pairs}
-    wrong = sorted(key for dep, keys in overlap.items() for key in keys if dep_of.get(key) != dep)
-    if wrong:
-        raise ValueError(f"外す組が tar に無いか、県が違う: {', '.join(wrong)}")
-    dropped = {key for keys in overlap.values() for key in keys}
-    return [p for p in pairs if p.key not in dropped]
-
-
 def available_scales(probs_dir, pairs: Sequence[fotbcd.Pair]) -> list[float]:
     """全部の組の配列がある倍率。一部だけある倍率があれば、途中で切れた出力とみなして止める。"""
     scales = []
@@ -128,7 +118,7 @@ def compare(
     if not tar_path.name.startswith("val-"):
         raise ValueError(f"比較は val だけ（test は、方式と閾値を決めたあとに 1 回だけ）: {tar_path.name}")
     all_pairs = fotbcd.read_pairs(tar_path)
-    pairs = drop_overlap(all_pairs, overlap)
+    pairs = fotbcd.select_pairs(all_pairs, exclude=[(dep, key) for dep, keys in overlap.items() for key in keys])
     sha256 = ev._sha256(tar_path)
     inputs = {name: (available_scales(d, pairs), ev.load_meta(d, sha256)) for name, d in models.items()}
     log(f"val: {len(all_pairs)} 組のうち {len(pairs)} 組で比べる")

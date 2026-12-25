@@ -427,7 +427,7 @@ ToolResult =
 
 **アプリの表示は、フランス版が未測定のまま**（アプリの写真で測っていないため。FOTBCD の val の値は、精度の画面に参考値として分けて出す。§7 の `/accuracy`）。`run_postprocess --fixed 倍率,閾値` が作る `eval.json` は `{reference:null, chosen:{scale,threshold,selected_by:"fixed"}, protocol:{year:2024}, new_building_recall:null, notes:[...]}` で、`holdout`・`tune`・`sweep`・`split` を書かない。画面と回答は「未測定」「まだ測っていません」と出し、固定の値を「調整用の地区で選んだ」と言わない。倍率と閾値は固定の値で、このアプリの写真（IGN の配信タイル）では確かめていない。注記（`notes`）には、モデル・倍率・閾値が、選び方の記録がある組（`pipeline/run_postprocess.py` の `FIXED_BASIS`。今は FLAIR-HUB の倍率 2.0・閾値 0.6 だけ）とそろって一致するときに限り、選び方を書く。API と画面は、固定の値の選び方を決め打ちで言わない（改訂 27）。正解データ（FOTBCD）での指標は [ADR 0015](decisions/0015-move-to-france.md) で定義し、計算は §6.1。val の推論と採点は済み（ADR 0015・0016）。その値は `eval.json` には書かず、API とチャットの回答にも出さない。
 
-### 6.1 FOTBCD の評価（`pipeline/fotbcd.py`・`pipeline/evaluate_fotbcd.py`）
+### 6.1 FOTBCD の評価（`pipeline/fotbcd.py`・`pipeline/evaluate_fotbcd.py`・`pipeline/fotbcd_tiles.py`）
 
 指標と除外の定義は [ADR 0015](decisions/0015-move-to-france.md) が正。ここは入力と出力の形。
 
@@ -439,8 +439,9 @@ python -m pipeline.evaluate_fotbcd --split val --tar data/fr/download/val-000000
 - **推論の出力（`--probs` のフォルダ）:** `{番号}_{before|after}_{256|320|512}.npy`（建物の確率。float16、一辺は名前の数）。倍率 0.5・0.625・1.0 が、順に 256・320・512。`meta.json` があれば、出力の `inference` にそのまま写す。`meta.json` の `dataset.sha256` が `--tar` と違えば止める（組の番号は分割ごとに 0 から始まり、別の tar の出力でもファイル名がそろうため）。**必要なファイルが 1 つでも無ければ、計算を始めずに止める。**
 - **推論（`pipeline/colab/infer_fotbcd.py`。Colab の T4。val だけ）:** モデル・重み・正規化（÷255 のみ）はアプリの推論と同じで、重みと val の tar は、版を固定して大きさとハッシュを照合する。512 px の画像を、そのままと、PIL の双三次で縮小した 256・320 px にする。実行役が先頭に `PART="setup"`・`"data"`・`"infer"`・`"pack"` を差し込む。`infer` は、1 回の実行の時間の上限で区切るので、`remaining` が 0 になるまで繰り返す（0 になったときに `meta.json` を書く）。`pack` は、出力を 400 MB ごとの tar と、大きさ・ハッシュの一覧（`manifest.json`）にする。手元では `python -I pipeline/colab/infer_fotbcd.py unpack <取り出したフォルダ> data/fr/val/probs` で展開する。全部の tar を照合してから書き、想定しない名前があるか、前の出力があれば止める。
 - **`--split`:** `val` か `test`。tar の名前がその分割で始まらなければ止める。`test` は `--fixed 倍率,閾値` が必須（test の結果で設定を選ばない）。
+- **組を絞る（`--dep`・`--exclude`。どちらも省ける）:** `--dep 92` は、その県の組だけを使う。`--exclude 92:000000439 92:000000529` は、挙げた組を外す（書き方は `県:番号`）。番号が tar に無いか、県が違えば止める。絞るときは `--out` が必須（全体の結果を上書きしないため）。
 - **出力（`--out`。既定 `data/fr/eval_{split}.json`）:**
-  - `dataset`: `{name:"FOTBCD", split, file, sha256, pairs, footprints:{UNCHANGED,DEMOLISHED,NEW}}`（`footprints` は除外の前の数）
+  - `dataset`: `{name:"FOTBCD", split, file, sha256, pairs, footprints:{UNCHANGED,DEMOLISHED,NEW}}`（`footprints` は除外の前の数。組を絞ったときは、`pairs` と `footprints` は絞ったあとの数で、`dep`・`excluded_keys` も入る）
   - `used_for_tuning`: val は `true`
   - `protocol`: 除外・対応づけ・分類の閾値など、計算の取り決め
   - `sweep`: `[{scale, threshold, after_object_f1, after_object_precision, after_object_recall}]`。**新築の指標は入れない**（選んだ値でだけ計算する）
@@ -455,6 +456,19 @@ python -m pipeline.evaluate_fotbcd --split val --tar data/fr/download/val-000000
   - 倍率は、全部の組の配列があるものだけを使う（一部だけある倍率や、使える倍率が無いときは止める）。設定は、モデルごとに、上の評価と同じ規則（後の写真の建物の物体単位 F1）で選ぶ。調整に使ったデータの値になる。
   - 画素の指標は前後の合計で、除外と小さい塊の除去をしない。確率は 512 px へ PIL の双一次で拡大して `>= 閾値`。正解は、画素の中心が枠の中。
   - 出力は `dataset`（`pairs` と `excluded_keys`）・`used_for_tuning`・`models.{名前}`（`objects`＝上の評価の出力のうち `protocol`・`sweep`・`chosen`・`overall`・`by_dep`、`pixels`＝`sweep` と、選んだ設定の `overall`・`by_dep`、`inference`）・`notes`。
+- **アプリの写真で測る（`pipeline/fotbcd_tiles.py`）:** アプリと同じ IGN の配信タイルで推論した建物の確率を、組と同じ升目に並べ直す。計算は、上の評価をそのまま使う。
+
+  ```
+  python -m pipeline.fotbcd_tiles --tar <val の tar> --colab <タイルの推論の出力> --out <並べ直した出力> --dep 92
+  python -m pipeline.evaluate_fotbcd --split val --tar <val の tar> --probs <並べ直した出力> --fixed 1.0,0.6 --dep 92 --out <結果の JSON>
+  ```
+
+  - 入力は、`prob_{year}_{x}_{y}_s200.npy` と `meta.json`（§4.1 の `fr2/colab/` と同じ形）。`year` は、組の前後の撮影年。`--dep`・`--exclude` は、評価と同じ値を渡す。FLAIR-HUB を測るときは、学習と重なる組（val は、上の `OVERLAP_KEYS`）を `--exclude` で外す。
+  - 組の画素の中心を、Lambert-93 から Web メルカトルに直し、その点があるタイルの画素の値を、そのまま使う（まわりの値と混ぜない）。
+  - 要るタイルが 1 枚でも無いか、`meta.json` が無いか、`--out` のフォルダに中身があれば、書く前に止める。
+  - 出力は `{番号}_{before|after}_512.npy` と `meta.json`（タイルの推論の記録に、`condition:"ign_tiles"` と並べ直し方、tar の `sha256` を足したもの）。
+  - `--fixed 1.0,0.6` は、アプリの倍率 2.0・閾値 0.6 に当たる（§4.1）。
+  - アプリとの違い: タイルの継ぎ目をまたぐ建物は、ここでは 1 つにつながる。アプリでは、タイルごとに切れる。
 
 ### 6.2 正解の建物データがあるときの評価（`--fixed` を付けないとき）
 

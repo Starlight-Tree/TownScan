@@ -10,7 +10,7 @@ import argparse
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -322,7 +322,16 @@ def _notes(split: str) -> list[str]:
     return notes
 
 
-def evaluate_split(tar_path, probs_dir, split: str, *, fixed=None, log: Callable[[str], None] = print) -> dict:
+def evaluate_split(
+    tar_path,
+    probs_dir,
+    split: str,
+    *,
+    fixed=None,
+    dep: str | None = None,
+    exclude: Iterable[tuple[str, str]] = (),
+    log: Callable[[str], None] = print,
+) -> dict:
     """tar と推論の出力から、出力の JSON（仕様 §6.1）を作る。"""
     tar_path = Path(tar_path)
     if split not in SPLITS:
@@ -334,7 +343,8 @@ def evaluate_split(tar_path, probs_dir, split: str, *, fixed=None, log: Callable
     if fixed is not None:
         if len(fixed) != 2 or fixed[0] not in SCALE_SIZES or not 0 < fixed[1] < 1:
             raise ValueError(f"--fixed は 倍率（{', '.join(map(str, SCALE_SIZES))}）と閾値（0〜1）: {fixed}")
-    pairs = fotbcd.read_pairs(tar_path)
+    exclude = list(exclude)
+    pairs = fotbcd.select_pairs(fotbcd.read_pairs(tar_path), dep=dep, exclude=exclude)
     sizes = [SCALE_SIZES[fixed[0]]] if fixed else list(SCALE_SIZES.values())
     missing = missing_probs(probs_dir, pairs, sizes)
     if missing:
@@ -356,9 +366,28 @@ def evaluate_split(tar_path, probs_dir, split: str, *, fixed=None, log: Callable
         **run_evaluation(pairs, lambda k, s, n: load_prob_file(probs_dir, k, s, n), fixed=fixed, log=log),
         "notes": _notes(split),
     }
+    if dep is not None:
+        result["dataset"]["dep"] = dep
+    if exclude:
+        result["dataset"]["excluded_keys"] = sorted({key for _, key in exclude})
     if meta is not None:
         result["inference"] = meta
     return result
+
+
+def _exclude_arg(text: str) -> tuple[str, str]:
+    dep, sep, key = text.partition(":")
+    if not (dep and sep and key):
+        raise argparse.ArgumentTypeError(f"--exclude は 県:番号（空白区切り）: {text!r}")
+    return dep, key
+
+
+def add_pair_options(ap: argparse.ArgumentParser) -> None:
+    """組を絞る指定（--dep・--exclude）。fotbcd_tiles と共通。"""
+    ap.add_argument("--dep", default=None, metavar="県", help="この県の組だけを使う（例: 92）")
+    ap.add_argument(
+        "--exclude", type=_exclude_arg, nargs="+", action="extend", default=[], metavar="県:番号", help="外す組（例: 92:000000439 92:000000529）"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -370,8 +399,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--fixed", type=lambda t: tuple(float(v) for v in t.split(",")), default=None, metavar="倍率,閾値", help="設定を選ばず、この値で測る"
     )
+    add_pair_options(ap)
     a = ap.parse_args(argv)
-    result = evaluate_split(a.tar, a.probs, a.split, fixed=a.fixed)
+    if (a.dep or a.exclude) and not a.out:
+        ap.error("--dep・--exclude で組を絞るときは --out が必須（全体の結果を上書きしない）")
+    result = evaluate_split(a.tar, a.probs, a.split, fixed=a.fixed, dep=a.dep, exclude=a.exclude)
     out = Path(a.out) if a.out else REPO_ROOT / "data" / "fr" / f"eval_{a.split}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

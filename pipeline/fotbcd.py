@@ -10,6 +10,7 @@ import json
 import math
 import re
 import tarfile
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from shapely import affinity
@@ -42,6 +43,7 @@ class Pair:
     dep: str  # 県
     before_year: str
     after_year: str
+    bounds: tuple[float, float, float, float]  # 組の範囲 (minx, miny, maxx, maxy)。Lambert-93 の m
     footprints: tuple[Footprint, ...]
 
     def refs(self, side: str) -> list[Footprint]:
@@ -74,7 +76,7 @@ def parse_pair(key: str, doc: dict) -> Pair:
         if (image["width"], image["height"], image["epsg"]) != (SIZE_PX, SIZE_PX, EPSG):
             raise ValueError(f"画像の大きさか座標系が違う: {image['width']}×{image['height']} EPSG:{image['epsg']}")
         b = image["patch_bounds"]
-        if any(abs(side - PATCH_M) > 0.01 for side in (b["maxx"] - b["minx"], b["maxy"] - b["miny"])):
+        if not all(abs(side - PATCH_M) <= 0.01 for side in (b["maxx"] - b["minx"], b["maxy"] - b["miny"])):  # NaN も止める
             raise ValueError(f"範囲が {PATCH_M} m 四方でない: {b}")
         names = {c["id"]: c["name"] for c in doc["categories"]}
         unknown = sorted(set(names.values()) - set(LABELS))
@@ -85,6 +87,7 @@ def parse_pair(key: str, doc: dict) -> Pair:
             dep=str(image["dep"]),
             before_year=str(image["before_year"]),
             after_year=str(image["after_year"]),
+            bounds=tuple(float(b[k]) for k in ("minx", "miny", "maxx", "maxy")),
             footprints=tuple(_footprint(a, names) for a in doc["annotations"]),
         )
     except (KeyError, TypeError, ValueError) as e:
@@ -114,3 +117,20 @@ def read_pairs(tar_path) -> list[Pair]:
     if not pairs:
         raise ValueError(f"組が 1 つも無い: {tar_path}")
     return [pairs[k] for k in sorted(pairs)]
+
+
+def select_pairs(pairs: Sequence[Pair], *, dep: str | None = None, exclude: Iterable[tuple[str, str]] = ()) -> list[Pair]:
+    """使う組を選ぶ。exclude は外す組の (県, 番号)、dep は残す県。
+
+    外す番号が tar に無いか、県が違えば、別の tar とみなして止める（番号は、分割ごとに 0 から始まる）。
+    """
+    dep_of = {p.key: p.dep for p in pairs}
+    exclude = list(exclude)
+    wrong = sorted({key for d, key in exclude if dep_of.get(key) != d})
+    if wrong:
+        raise ValueError(f"外す組が tar に無いか、県が違う: {', '.join(wrong)}")
+    dropped = {key for _, key in exclude}
+    kept = [p for p in pairs if p.key not in dropped and dep in (None, p.dep)]
+    if not kept:
+        raise ValueError(f"組が 1 つも残らない（県 {dep}・外す組 {len(dropped)}）")
+    return kept
