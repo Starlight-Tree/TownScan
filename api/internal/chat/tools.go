@@ -151,7 +151,8 @@ func wardNames(args Args) ([]string, error) {
 
 // resolveAreas は、引数（area_ids / area_id / ward / wards）から、地区の id の一覧（nil = 全地区）と、表示用の名前を作る。
 // 表示用の名前は、数える範囲と同じにする: 市町村の名前を使うのは、市町村全体を対象にしたときだけ（市町村だけの指定か、一緒に指定された地区が、
-// その市町村の全地区とちょうど同じとき）。1 つでも欠ければ地区の名前にする。指定された市町村にその地区が無ければ、断る。
+// その市町村の 2 つ以上の全地区とちょうど同じとき）。1 つでも欠けるときと、市町村の地区が 1 つだけのとき（聞かれたのは地区）は、地区の名前にする。
+// 指定された市町村にその地区が無ければ、断る。
 func resolveAreas(tc *ToolContext, args Args) ([]string, string, error) {
 	var ids []string
 	switch {
@@ -164,7 +165,8 @@ func resolveAreas(tc *ToolContext, args Args) ([]string, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if ids == nil && len(wards) > 0 {
+	wardsOnly := ids == nil && len(wards) > 0
+	if wardsOnly {
 		var missing []string
 		var union []string
 		for _, w := range wards {
@@ -205,7 +207,7 @@ func resolveAreas(tc *ToolContext, args Args) ([]string, string, error) {
 				inWards++
 			}
 		}
-		if len(ids) == inWards { // ids は、どれも指定の市町村にある（上で確かめた）。数が同じなら、市町村の全地区
+		if wardsOnly || inWards >= 2 && len(ids) == inWards { // ids は、どれも指定の市町村にある（上で確かめた）。数が同じなら、市町村の全地区
 			return ids, strings.Join(wards, "・"), nil
 		}
 	}

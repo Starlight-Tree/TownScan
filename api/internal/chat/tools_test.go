@@ -78,6 +78,8 @@ func TestResolveAreas(t *testing.T) {
 		{name: "ward と wards の重複は 1 つ", args: Args{Ward: "中央区", Wards: []string{"中央区", "東区"}}, ids: []string{a1, a3, a2}, label: "中央区・東区"},
 		{name: "地区の id と、その地区がある区（数えるのは地区だけなので、表示名も地区の名前）", args: Args{AreaIDs: []string{a1}, Ward: "中央区"}, ids: []string{a1}, label: "合成町"},
 		{name: "地区の id が、区の全地区とちょうど同じ（数えるのは区の全体なので、区の名前。重複は 1 つ）", args: Args{AreaIDs: []string{a2, a1, a2}, Ward: "中央区"}, ids: []string{a1, a2}, label: "中央区"},
+		{name: "地区が 1 つだけの区と、その地区の id（聞かれたのは地区なので、地区の名前）", args: Args{AreaIDs: []string{a3}, Ward: "東区"}, ids: []string{a3}, label: "仮想町"},
+		{name: "地区が 1 つだけの区（区だけの指定）", args: Args{Ward: "東区"}, ids: []string{a3}, label: "東区"},
 		{name: "地区の id と、その地区が無い区", args: Args{AreaIDs: []string{a3}, Ward: "中央区"}, reason: "no_data", message: "指定の地区は、その市町村にありません。"},
 		{name: "地区の id の一部だけが、区にある", args: Args{AreaIDs: []string{a1, a3}, Wards: []string{"中央区"}}, reason: "no_data", message: "指定の地区は、その市町村にありません。"},
 		{name: "存在しない区", args: Args{Ward: "北区"}, reason: "no_data", message: "「北区」の地区はありません。"},
