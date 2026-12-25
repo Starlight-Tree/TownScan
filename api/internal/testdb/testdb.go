@@ -7,9 +7,13 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
+	"io"
+	"net"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,4 +62,54 @@ func URL(t testing.TB) string {
 	})
 	u.Path = "/" + name
 	return u.String()
+}
+
+// Startup は、接続の始まりだけを受け取る偽の Postgres を立て、その接続文字列と、最初の接続で届いた起動の項目（user・statement_timeout など）を返す。
+// コマンドが、設定を実際の接続へ渡しているか（配線）を、DB なしで確かめるため。受け取った接続はすぐ閉じるので、呼び出し側には、届かない DB に見える。
+func Startup(t testing.TB) (dsn string, params <-chan map[string]string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	first := make(chan map[string]string, 1)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if p, err := readStartup(c); err == nil {
+				select {
+				case first <- p:
+				default: // 2 本目からは捨てる
+				}
+			}
+			_ = c.Close()
+		}
+	}()
+	return "postgresql://u:pw@" + ln.Addr().String() + "/x?sslmode=disable", first
+}
+
+// readStartup は、起動の通知（長さ 4 バイト・版 4 バイト・「名前 NUL 値 NUL」の並び・終わりの NUL）を読む。
+func readStartup(c net.Conn) (map[string]string, error) {
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	var size uint32
+	if err := binary.Read(c, binary.BigEndian, &size); err != nil {
+		return nil, err
+	}
+	if size < 8 || size > 10000 {
+		return nil, io.ErrUnexpectedEOF
+	}
+	body := make([]byte, size-4)
+	if _, err := io.ReadFull(c, body); err != nil {
+		return nil, err
+	}
+	params := map[string]string{}
+	fields := strings.Split(string(body[4:]), "\x00")
+	for i := 0; i+1 < len(fields) && fields[i] != ""; i += 2 {
+		params[fields[i]] = fields[i+1]
+	}
+	return params, nil
 }

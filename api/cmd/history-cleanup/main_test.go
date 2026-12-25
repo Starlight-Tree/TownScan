@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -128,6 +130,22 @@ func TestUsageErrorsExitWith2(t *testing.T) {
 	var so, se bytes.Buffer
 	if code := run(context.Background(), nil, func(string) string { return "" }, &so, &se); code != 2 || !strings.Contains(se.String(), "DATABASE_URL") {
 		t.Errorf("DATABASE_URL 未設定: code=%d %s", code, se.String())
+	}
+}
+
+// 掃除のコマンドの DB への接続にも、statement_timeout が付く（API より長い 5 分）。
+func TestRunSetsTheStatementTimeoutOnItsConnections(t *testing.T) {
+	dsn, params := testdb.Startup(t)
+	if code, _, _ := runCmd(t, dsn); code != 1 { // 偽の DB はすぐ切るので、DB の失敗で終わる
+		t.Errorf("code = %d", code)
+	}
+	select {
+	case p := <-params:
+		if want := strconv.FormatInt(statementTimeout.Milliseconds(), 10); p["statement_timeout"] != want {
+			t.Errorf("statement_timeout = %q、期待 %q（ミリ秒）", p["statement_timeout"], want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("DB へ接続しなかった")
 	}
 }
 

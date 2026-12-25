@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -74,6 +75,30 @@ func TestRunRejectsUnknownFlags(t *testing.T) {
 	var out syncBuffer
 	if code := run(context.Background(), []string{"-nope"}, envOf(nil), &out, nil); code != 2 {
 		t.Errorf("終了コード = %d", code)
+	}
+}
+
+// 起動した API の DB への接続に、要求全体の期限と同じ statement_timeout が付く（store の側の動きは、store/timeout_test.go）。
+func TestRunSetsTheStatementTimeoutOnItsConnections(t *testing.T) {
+	dsn, params := testdb.Startup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out syncBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- run(ctx, []string{"-listen", "127.0.0.1:0"}, envOf(map[string]string{"DATABASE_URL": dsn, "LLM_PROVIDER": "mock"}), &out, nil)
+	}()
+	select {
+	case p := <-params:
+		if want := strconv.FormatInt(requestDeadline.Milliseconds(), 10); p["statement_timeout"] != want {
+			t.Errorf("statement_timeout = %q、期待 %q（ミリ秒）", p["statement_timeout"], want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Errorf("DB へ接続しなかった: %s", out.String())
+	}
+	cancel()
+	if code := <-done; code != 0 {
+		t.Errorf("止めたときの終了コード = %d: %s", code, out.String())
 	}
 }
 
