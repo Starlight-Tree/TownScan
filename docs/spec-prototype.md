@@ -667,8 +667,8 @@ DocuNavi の `ThreadSidebar` と同じ。
 **データの準備の追加（利用者の行）**〔J7〕: 偽の JWT の `sub` に対応する `auth_user` の行が要る（外部キー・LLM の前の存在の確認）。検査は互いの状態に依存してはならない（H-L1 の「一覧が空」や、H-L4・H-L5 の件数は、同じ利用者を別の検査が使うと順序で壊れる）ので、**検査ごとに別の利用者を使う**:
 
 - `scripts/test-contract.sh` の、データを読み込む段のあと（`auth_user` の表ができたあと）に、使い捨ての DB へ、**検査用の利用者を十分な人数（既定 200 人。`CONTRACT_HISTORY_USERS`）**入れる（`docker exec` で `psql`。`INSERT INTO auth_user (id, name, email, "emailVerified") SELECT … FROM generate_series(1, 200) …`）。`id` は `ct_user_000001` の形（`sub` の規則 `[A-Za-z0-9_-]{8,64}` に合う）。契約の検査自身は DB に触れない。
-- 検査の側（`contract/support/fakes.py` と `contract/conftest.py`）に、`fresh_user()`（同じ実行の中で重ならない `sub` を返す。プールを使い切ったら、はっきり失敗する）を足す。`make_token(sub=…)` で別の利用者の JWT を作れる（`fakes.py` の `make_token(**overrides)` が `claims` の項目を上書きする）。**行の無い利用者**（H-A4）は、プールの外の固定の `sub`（例 `ct_nouser_000001`）。
-- 後始末はしない（DB は、実行ごとの使い捨て）。**`history` 構成は、使い捨ての DB 専用**（同じ DB に 2 回流すと、利用者が新しくならず、H-L1 などが落ちる）。`contract/README.md` の「データの準備」に、この制約と、手で用意するときの SQL を書く（`contract/README.md` の更新は、実装の段）。
+- 検査は、`fresh_user()`（`contract/support/fakes.py`。fixture は `contract/conftest.py`。同じ実行の中で重ならない `sub` を返す。プールを使い切ったら、はっきり失敗する）で利用者を取る。`make_token(sub=…)` で別の利用者の JWT を作れる（`fakes.py` の `make_token(**overrides)` が `claims` の項目を上書きする）。**行の無い利用者**（H-A4）は、プールの外の固定の `sub`（例 `ct_nouser_000001`）。
+- 後始末はしない（DB は、実行ごとの使い捨て）。**`history` 構成は、使い捨ての DB 専用**（同じ DB に 2 回流すと、利用者が新しくならず、H-L1 などが落ちる）。この制約と、手で用意するときの SQL は、`contract/README.md` の「データの準備」にある。
 
 | # | 検査 | 構成 | 確かめること | DocuNavi の対応 |
 |---|---|---|---|---|
