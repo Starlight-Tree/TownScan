@@ -14,20 +14,40 @@ TownScan の API（[ADR 0005](../docs/decisions/0005-api-in-go.md)）。土台�
 
 | 場所 | 責務 |
 |---|---|
-| `cmd/history-cleanup` | 保存期間を過ぎた会話の履歴を消す運用者のコマンド。**既定は件数の表示だけ**で、`--apply` を付けたときだけ消す（件数以外は出さない。終了コード 0 / 1 = DB の失敗 / 2 = 使い方の誤り）。`docker compose run --rm --entrypoint /history-cleanup api --older-than-days 7 [--apply]` |
+| `cmd/history-cleanup` | 保存期間を過ぎた会話の履歴を消す、運用者のコマンド（下の「履歴の掃除」） |
 | `cmd/api/main.go` | 設定 → DB とスキーマ → 待ち受け → 停止の合図（SIGINT・SIGTERM）で処理中の応答を終えてから止まる。`-healthcheck`（distroless 用） |
 | `internal/config` | 環境変数（名前・既定・検証は仕様 §2 と `compose.yaml`）。秘密は `Secret` 型で、どの書き方でも伏せ字 |
 | `internal/apierr` | エラーの形（`{"error":{"code","message"}}`・422 の `details`） |
-| `internal/httpx` | ルーター（Starlette と同じ 405・307・404）・クエリの読み方（`parse_qsl` と同じ）・Pydantic と同じ検証・本文（JSON）の読み方（壊れた JSON の誤りの位置も Python と同じ。`jsonpos.go`）・ミドルウェア（アクセスログ・panic の回復・nosniff・本文の上限・要求全体の期限 `Timeout`） |
+| `internal/httpx` | ルーター・クエリと本文（JSON）の読み方・検証・ミドルウェア |
 | `internal/pyjson` | Python の `json.dumps` と同じ書式（`float` の repr・jsonb の書き直し） |
 | `internal/auth` | `GET /api/me` の JWT の検証: ES256 だけ・JWKS の取得と保持（600 秒）・iss / aud / exp / nbf / iat / sub の規則・`email` / `name` / `picture` の整形・`Authorization: Bearer` の読み方 |
-| `internal/imaging` | 検出画像: 候補の外周の緯度経度 → 写真タイル（`TILES_DIR`）の切り出し・拡縮（CatmullRom）・輪郭（縁取りと実線・破線）の描画 → PNG。入力の上限（正方形・一辺 1024 以下・8 MB 以下・外周 1 万頂点以下）と、`os.Root` による置き場の閉じ込め、同時に作る画像は 8 枚まで |
-| `internal/chat` | チャット（模擬モデルの規則・ツール・返答文・数字の検査 `GuardNumbers`・1 往復の `Service`）と、実 LLM の Gemini（`gemini.go` = 窓口: HTTP・再試行・期限・失敗の分類、`gemini_model.go` = function calling の往復）。消した Python の API と同じ応答。Python が作った期待値（golden。`testdata/golden.json.gz`。凍結したデータで、作り直す元の Python は無い）で照合する |
-| `internal/store` | pgx の接続プール・問い合わせ・整形・スキーマの適用（`sql/schema.sql`・`auth.sql` は `pipeline/sql/`（ローダーが使う）の写しで、一致をテストで確かめる。`history.sql` は Go だけの表）・会話の履歴の保存・一覧・削除（`history.go`）・DB の `statement_timeout`（`WithStatementTimeout`） |
+| `internal/imaging` | 検出画像（写真タイルの切り出し・拡縮・輪郭の描画 → PNG）と、入力の上限 |
+| `internal/chat` | チャット（模擬モデル・ツール・返答文・数字の検査）と、Gemini の窓口 |
+| `internal/store` | pgx の接続プール・問い合わせ・整形・スキーマの適用・会話の履歴・DB の `statement_timeout` |
 | `internal/handlers` | 読み取りのハンドラー・`POST /api/chat`・会話の履歴の 3 本（`history.go`。DB は `Reader`・`HistoryStore`、チャットは `Chatter` インターフェース。テストは偽の実装） |
 | `internal/testdb` | DB のテストが、テストごとに新しいデータベースを作る |
 
-依存は標準ライブラリと `github.com/jackc/pgx/v5`（推移的に pgpassfile・pgservicefile・puddle/v2・x/sync）と、JWT の検証の `github.com/golang-jwt/jwt/v5`（v5.3.1。ES256 の署名とクレームの検査だけに使う。鍵の取得・保持・JWK の読み取りは自前）と、検出画像の拡縮の `golang.org/x/image`（v0.46.0。`draw` の CatmullRom だけ）と、チャットの `golang.org/x/text`（v0.42.0。`unicode/norm` の NFKC だけ。文字の整えと数字の検査を、Python の `unicodedata.normalize` と同じ結果にするため。ユーザー承認 2026-11-25）。Gemini の窓口は、標準ライブラリ（`net/http`・`encoding/json`・`context`）だけで、依存を足していない。
+- `internal/httpx`: Starlette と同じ 405・307・404、`parse_qsl` と同じクエリの読み方、Pydantic と同じ検証。壊れた JSON の誤りの位置も Python と同じ（`jsonpos.go`）。ミドルウェアは、アクセスログ・panic の回復・nosniff・本文の上限・要求全体の期限 `Timeout`。
+- `internal/imaging`: 候補の外周の緯度経度 → 写真タイル（`TILES_DIR`）の切り出し・拡縮（CatmullRom）・輪郭（縁取りと実線・破線・点線）の描画 → PNG。入力の上限は、正方形・一辺 1024 以下・8 MB 以下・外周 1 万頂点以下。置き場は `os.Root` で閉じ込め、同時に作る画像は 8 枚まで。
+- `internal/chat`: 模擬モデルの規則・ツール・返答文・数字の検査 `GuardNumbers`・1 往復の `Service` と、実 LLM の Gemini（`gemini.go` = 窓口: HTTP・再試行・期限・失敗の分類、`gemini_model.go` = function calling の往復）。消した Python の API と同じ応答で、Python が作った期待値（golden。`testdata/golden.json.gz`。凍結したデータで、作り直す元の Python は無い）と照合する。
+- `internal/store`: `sql/schema.sql`・`auth.sql` は `pipeline/sql/`（ローダーが使う）の写しで、一致をテストで確かめる。`history.sql` は Go だけの表。会話の履歴の保存・一覧・削除は `history.go`、`statement_timeout` は `WithStatementTimeout`。
+
+標準ライブラリのほかの依存:
+
+| 依存 | 版 | 使う所 |
+|---|---|---|
+| `github.com/jackc/pgx/v5` | `go.mod` | DB（推移的に pgpassfile・pgservicefile・puddle/v2・x/sync） |
+| `github.com/golang-jwt/jwt/v5` | v5.3.1 | JWT の ES256 の署名とクレームの検査だけ。鍵の取得・保持・JWK の読み取りは自前 |
+| `golang.org/x/image` | v0.46.0 | 検出画像の拡縮（`draw` の CatmullRom だけ） |
+| `golang.org/x/text` | v0.42.0 | チャットの NFKC（`unicode/norm` だけ）。文字の整えと数字の検査を、Python の `unicodedata.normalize` と同じ結果にするため（ユーザー承認 2026-11-25） |
+
+Gemini の窓口は、標準ライブラリ（`net/http`・`encoding/json`・`context`）だけで、依存を足していない。
+
+### 履歴の掃除（`cmd/history-cleanup`）
+
+- **既定は件数の表示だけ**で、`--apply` を付けたときだけ消す（件数以外は出さない）。
+- 終了コード: 0 / 1 = DB の失敗 / 2 = 使い方の誤り。
+- `docker compose run --rm --entrypoint /history-cleanup api --older-than-days 7 [--apply]`
 
 ## 認証（`GET /api/me`）
 
@@ -70,32 +90,33 @@ Python との意図した違い:
 - 地区（`area_ids`）と市町村（`ward`・`wards`）を一緒に指定したとき: Python は、地区だけを数えて、表示名（`scope`）には市町村の名前を使った（1 地区の件数が、市町村全体の件数に見える）。Go は、地区の名前にする（指定された地区が、その市町村の 2 つ以上の全地区とちょうど同じときだけ、市町村の名前）。地区がその市町村に無ければ「指定の地区は、その市町村にありません。」（`no_data`）で断る。模擬モデルは、両方を一緒には指定しない。
 - LLM が書いた地区の名前: 書いたとおりの名前が無いとき、アポストロフィの字形（’ と '）とアクセント（é と e）の違いだけなら、同じ地区と見なす（Python は「見つかりません」の断り）。その違いを除くと 2 つ以上の名前に当たるときは、当てずに断る。表示する名前は、DB の名前のまま。
 - Gemini の文が途中で終わったとき（`finishReason` が `STOP` でない）: Python は、切れた文をそのまま返す。Go は使わず、ツールの結果からコードが本文を作る（`composeBrief`）。ツールの結果が無い・文が 1 文字も無いときは、どちらも 502。
-- 要求全体の期限と DB の statement_timeout（下の「Gemini の窓口の前に直したこと」）。Python には、どちらも無い。
-- 数字の検査（実 LLM の文と、LLM が書いた `refuse` の文だけ。模擬モデルの返答文は、Python と同じ範囲の検査のまま）: 助数詞の無い漢数字と英語の数詞も落とし、空白や不可視の文字で区切った数は、つなげて見える数が結果に無ければ落とす（下）。地区名・区名の中の漢数字（黒髪六丁目・三年町など）は、数として見ない（Python は、名前の中の「三年」のような助数詞つきの漢数字も落とす）。
-- 会話の 1 件の本文は、NFKC のあとの文字数も 2000 以下（「ﷺ」は 18 文字になる）。超えると、同じ 422（`String should have at most 2000 characters`）。Gemini の返答文は、1000 文字までに加えて、NFKC のあとが 2000 文字を超えないように切る（frontend は返答を次の質問の履歴に入れて送り返すので、弾かれると、その会話が進まなくなる）。
+- 数字の検査の強化（助数詞の無い漢数字・英語の数詞・区切った数も落とす）・要求全体の期限と DB の `statement_timeout`・正規化したあとの長さの上限（下の「数字の検査・期限・長さの上限」）。Python の API には、この 3 点が無かった。
 - Go の `unicode` は Unicode 15.0、Python 3.13 は 15.1。語の文字の判定が、CJK 拡張 I の 622 字だけ違う（規則の語に隣り合うときだけ影響）。NFKC（`golang.org/x/text` v0.42.0 の `unicode/norm`）の表も Unicode 15.0 だが、補助面の全文字＋結合文字 9 種（約 940 万組）と、全コードポイントの単独の NFKC を Python 3.13（unicodedata 15.1.0）と比べて、違いは無かった。
 
-### Gemini の窓口の前に直したこと（Python と同じ抜け道。Go は塞いだ）
+### 数字の検査・期限・長さの上限（Python に無く、Go で足した守り）
 
-模擬モデルは、返答の数字を結果からだけ作るので、抜け道は出ない。実モデル（Gemini）の返答は、数字の検査（`internal/chat/guard.go`）に頼るので、窓口を作る前に塞いだ。Python の API には、この 3 点が無かった（消した）。
+模擬モデルは、返答の数字を結果からだけ作るので、抜け道は出ない。実モデル（Gemini）の返答は、数字の検査（`internal/chat/guard.go`）に頼る。
 
-1. **数字の検査（`guard.go`）**: 結果に無い数を、次の書き方で通していた。Go は、全部落とす。かけるのは、実 LLM の返答文（`GuardNumbers`）と、LLM が書いた `refuse` の文だけ。模擬モデルの返答文は、Python と同じ範囲の検査（`guardTemplateNumbers`）のまま（模擬モデルは、数字を結果からだけ作る。強い検査にすると、利用者の語を写した断り〔「六本木」など〕が落ちて、Python と応答が変わる）。
-   - 助数詞の表に無い漢数字（「七軒」「三千円」「七つ」）。漢数字は、助数詞の有無に依らず、結果と照合せずに落とす（助数詞つきを落とす Python の規則を、広げた）。数を表さない語（一覧・一番・一部・十分・万が一・もう一度・唯一・九州など。`nonNumericWords`）と、地区名・区名の中の漢数字（`GuardNumbers` の `known`。service が、その要求の地区から渡す）は、数として見ない。**表に無い語は、落とす側（安全なテンプレート）に倒れる**（返答の見た目が変わるだけで、数は通らない）。
+1. **数字の検査（`guard.go`）**: Python の検査は、結果に無い数を、次の書き方で通していた。Go は、全部落とす。かけるのは、実 LLM の返答文（`GuardNumbers`）と、LLM が書いた `refuse` の文だけ。模擬モデルの返答文は、Python と同じ範囲の検査（`guardTemplateNumbers`）のまま（模擬モデルは、数字を結果からだけ作る。強い検査にすると、利用者の語を写した断り〔「六本木」など〕が落ちて、Python と応答が変わる）。
+   - 助数詞の表に無い漢数字（「七軒」「三千円」「七つ」）。漢数字は、助数詞の有無に依らず、結果と照合せずに落とす（助数詞つきを落とす Python の規則を、広げた）。数を表さない語（一覧・一番・一部・十分・万が一・もう一度・唯一・九州など。`nonNumericWords`）と、地区名・市町村名の中の漢数字（黒髪六丁目・三年町など。`GuardNumbers` の `known`。service が、その要求の地区から渡す）は、数として見ない（Python は、名前の中の「三年」のような助数詞つきの漢数字も落とす）。**表に無い語は、落とす側（安全なテンプレート）に倒れる**（返答の見た目が変わるだけで、数は通らない）。
    - 英語の数詞（seven・twenty-one・hundred・dozen など。大文字・小文字・全角を問わない）。漢数字と同じく、結果と照合せずに落とす。
    - 空白・不可視の文字（ゼロ幅スペース U+200B・ソフトハイフン U+00AD・U+2060・BOM・ZWJ などの書式文字のほか、空白でない制御文字・異体字選択子・ハングルのフィラー・点字の空白も。`isInvisible`）で区切った数。読み手に見えない文字は、先に取り除いてから数える（「3〈U+200B〉4」は 34。結果の側の文字列も同じ）。空白で区切った整数の並び（「3 4」「1 234」）は、1 つずつの数に加えて、つなげた数（34・1234）も、結果に無ければ落とす（小数のあと・数のあいだに文字がある並びは、つなげない。「1 234」は、1 と 234 が結果に無いと落ちる。慎重な側）。
    - Python との照合（`golden_test.go`）: 数字の連なりと漢数字+助数詞は、すべての入力で Python と完全に同じ。Python が見逃す書き方（上の 3 つ。`numberScan.extra`）を含む入力は、その分だけ Go が多く落とす。
    - 見ないもの（残りの穴）: ひらがなの数（ひとつ・ふたつ）・ローマ数字（Ⅶ・VII）・大字（壱・弐・参）・単位の無い言い回し（半ダース）。システムの指示で、結果に無い数を書かないよう言う。
 2. **要求全体の期限（`httpx.Timeout`）と DB の `statement_timeout`（`store.WithStatementTimeout`）**: どちらも 27 秒（`chat.RequestDeadline`。`cmd/api` の `requestDeadline`）。DB の問い合わせと Gemini への通信は、期限で打ち切られる（DB は 503 `db_unavailable`、Gemini は 502 `llm_unavailable`）。期限は、context を見ない処理を止めはしない。`DATABASE_URL` に `statement_timeout` があれば、そちらを優先する。
-3. **正規化したあとの長さの上限（`handlers/chat.go`）**: 2000 文字の上限を、NFKC のあとでも数える（正規化の前の数え方は残す）。
+3. **正規化したあとの長さの上限（`handlers/chat.go`）**: 会話の 1 件の本文の 2000 文字の上限を、NFKC のあとでも数える（正規化の前の数え方は残す）。「ﷺ」は 18 文字になる。超えると、同じ 422（`String should have at most 2000 characters`）。Gemini の返答文は、1000 文字までに加えて、NFKC のあとが 2000 文字を超えないように切る（frontend は返答を次の質問の履歴に入れて送り返すので、弾かれると、その会話が進まなくなる）。
 
 ## 検査
 
 ```bash
-scripts/test-go.sh               # gofmt・go vet・go test -race（使い捨ての Postgres つき）。初回だけ scripts/test-go.sh --download。同時に流すときは TSGO_TEST_PREFIX=<固有の名前>
-scripts/test-contract.sh         # 契約の検査 contract/（使い捨ての Postgres と Go の API をコンテナで起動して、HTTP だけで叩く）
+scripts/test-go.sh               # gofmt・go vet・go test -race
+scripts/test-contract.sh         # 契約の検査 contract/
 ```
 
-ホストに Go は要らない（ローカルの `docunavi-dev` イメージの Go 1.26.10 を、ホストのユーザーで流す）。
+- `test-go.sh` は、使い捨ての Postgres つきで流す。初回だけ、先に `scripts/test-go.sh --download`。
+- `test-go.sh` を同時に 2 本流すときは、`TSGO_TEST_PREFIX=<固有の名前>` を付ける。
+- `test-contract.sh` は、使い捨ての Postgres と Go の API をコンテナで起動して、HTTP だけで叩く。
+- ホストに Go は要らない（ローカルの `docunavi-dev` イメージの Go 1.26.10 を、ホストのユーザーで流す）。
 
 ## 守ること
 

@@ -68,7 +68,7 @@ scripts/dev-up.sh    # builds the frontend and starts db, api and web
 
 - App: <http://127.0.0.1:3500>
 - `data/` is not in Git (the photos are not redistributed), so a fresh clone starts with no candidates. The files a run needs are in [docs/spec-prototype.md](docs/spec-prototype.md) §4.1.
-- Stop: `docker compose down` (add `-v` to delete the DB). Checks: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]`. The eval of which tool real Gemini picks is in [evals/](evals/README.md).
+- Stop: `docker compose down` (add `-v` to delete the DB). Checks: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]` (the Go tests are separate: `scripts/test-go.sh`). The eval of which tool real Gemini picks is in [evals/](evals/README.md).
 - A Gemini API key (`GEMINI_API_KEY`) is required: with the default settings the API does not start without it. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign in at <http://localhost:3500>, not `127.0.0.1`, and never change `BETTER_AUTH_SECRET` once it is set.
 
 ## Documentation
@@ -80,7 +80,7 @@ The documents are written in Japanese.
 | [docs/plan.md](docs/plan.md) | Plan, stages, exit criteria, pending decisions |
 | [docs/spec-prototype.md](docs/spec-prototype.md) | The contract: data files, DB, API, classes, evaluation, UI ([revision log](docs/spec-history.md)) |
 | [docs/decisions/](docs/decisions/) | Decisions and reasons: data and terms (0001), direction (0002), chat LLM (0003), secrets (0004), Go API (0005), conversation history, screens and wording (0006–0013), new-building recall (0014), the move to France (0015), the extraction model (0016) |
-| [frontend/README.md](frontend/README.md) · [api/README.md](api/README.md) | Running, checks and details of each part |
+| [frontend/README.md](frontend/README.md) · [api/README.md](api/README.md) · [contract/README.md](contract/README.md) · [evals/README.md](evals/README.md) | Running, checks and details of each part |
 | [CLAUDE.md](CLAUDE.md) | Development conventions (for AI agents) |
 
 ## About

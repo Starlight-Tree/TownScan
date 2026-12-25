@@ -4,7 +4,7 @@
 
 [English](README.md) | 日本語
 
-フランスのパリ南西の近郊で、2014 年と 2024 年の空中写真から新築の候補を見つけ、質問に、短い文と 1 つの表示（写真・グラフ・地図）で答えるアプリです。ローカルで動くたたき台（公開はしていません）。Next.js、Go の API（[ADR 0005](docs/decisions/0005-api-in-go.md)）、Postgres 17、建物の抽出モデルは Google Colab で実行します。
+フランスのパリ南西の近郊で、2014 年と 2024 年の空中写真から新築の候補を見つけ、質問に、短い文と 1 つの表示（写真・グラフ・地図）で答えるアプリです。ローカルで動くたたき台です（アプリは公開していません）。画面は Next.js、API は Go（[ADR 0005](docs/decisions/0005-api-in-go.md)）、DB は Postgres 17 で、建物の抽出モデルは Google Colab で実行します。
 
 **このアプリの写真（IGN の配信タイル）での検出の精度は、測っていません。** 目で見ると、道路の上を建物と判定した例があり、隣り合う建物が 1 つの大きな形にまとまることもあります。候補の件数は、建築の統計として読めません。別の検証用データで抽出モデルを比べた値は [ADR 0016](docs/decisions/0016-flair-hub-model.md) にあります（調整に使ったデータの値です）。
 
@@ -68,7 +68,7 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 
 - 画面: <http://127.0.0.1:3500>
 - `data/` は Git に入れていない（写真は再配布しない）ので、クローンしただけでは候補は空です。実行に必要なファイルは [docs/spec-prototype.md](docs/spec-prototype.md) §4.1 にあります。
-- 止める: `docker compose down`（DB ごと消すときは `-v`）。検査: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]`。実 Gemini のツール選択の評価は [evals/](evals/README.md) です。
+- 止める: `docker compose down`（DB ごと消すときは `-v`）。検査: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]`（Go のテストは別で、`scripts/test-go.sh`）。実 Gemini のツール選択の評価は [evals/](evals/README.md) です。
 - Gemini の API キー（`GEMINI_API_KEY`）は必須です（既定の設定では、無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。ログインは <http://localhost:3500> で試します（`127.0.0.1` では戻れません）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
 
 ## 文書
@@ -80,7 +80,7 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 | [docs/plan.md](docs/plan.md) | 計画・段階・出口条件・決定待ち |
 | [docs/spec-prototype.md](docs/spec-prototype.md) | 契約: データのファイル・DB・API・3 分類・評価・画面（[改訂の記録](docs/spec-history.md)） |
 | [docs/decisions/](docs/decisions/) | 決定とその理由: データと規約（0001）、方向（0002）、チャットの LLM（0003）、秘密の置き場（0004）、API を Go に（0005）、会話の履歴・画面・呼び名（0006〜0013）、新築の再現率（0014）、フランスへの移行（0015）、建物の抽出モデル（0016） |
-| [frontend/README.md](frontend/README.md) ・ [api/README.md](api/README.md) | 各部分の動かし方・検査・詳細 |
+| [frontend/README.md](frontend/README.md) ・ [api/README.md](api/README.md) ・ [contract/README.md](contract/README.md) ・ [evals/README.md](evals/README.md) | 各部分の動かし方・検査・詳細 |
 | [CLAUDE.md](CLAUDE.md) | 開発の規約（AI エージェント向け） |
 
 ## このリポジトリについて

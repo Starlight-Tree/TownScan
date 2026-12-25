@@ -2,20 +2,36 @@
 
 Next.js 16（App Router・TypeScript strict・Node 24）。仕様は [../docs/spec-prototype.md](../docs/spec-prototype.md) §7。
 
-- 画面: `/`（チャットの 1 列）・`/accuracy`（精度・既知の限界・出典と規約）・`/login`（任意のログイン）・`/healthz`（コンテナのヘルスチェック）
-  回答の本文の下に出る表示は 1 つ。順位は、地図の表示 ＞ 候補 1 件の写真 ＞ 地区の比較 ＞ 候補の一覧 ＞ 件数（`lib/answer-view.ts` の `planAnswer`。[ADR 0013](../docs/decisions/0013-one-view-per-answer.md)）。精度・お断り・使い方の表は、順位に関係なく出る。2 位以下の結果と、地図・グラフの見方は、最新の回答の下の「表示を切り替える」に 2 つまで出る。比較はグラフ、地図の表示は地図が、回答の中の**図**になる（`components/AnswerFigure.tsx`。地図は画面に近づくまでマウントしない）。件数と候補の一覧は、2014 年と 2024 年の写真のカード（件数のカードは、地図と同じ候補データから作る〔`lib/candidates-context.ts`〕）。
-  拡大ビュー（`components/ExpandedView.tsx`）が開くのは、回答の写真（写真のカード・候補 1 件の写真）、図の「拡大」、地図の図の「写真を比べる」、グラフの図の「地図で見る」（絞り込み中に出る）、「表示を切り替える」の「地図で見る」「グラフで見る」、最初の画面の「解析した地区を地図で見る」を押したときと、開いていないときにタブの「地図」「グラフ」「画像」を押したとき（回答を持たない、全地区の拡大ビュー）。回答が届いただけでは開かない。
-  拡大ビューはダイアログではなく、全幅のタブ「回答｜地図｜グラフ｜画像」の画面（ADR 0008）。タブの帯（`components/ResultArea.tsx` の `ResultTabs`）は、`components/HomeClient.tsx` がメインの枠の上端にいつも置く。閉じる手段は、右上の ✕ と Esc（拡大ビューの中か、地図・グラフ・画像のタブで）で、回答へ戻る。「回答」のタブを押すと、拡大ビューを開いたまま会話へ戻る。
-  3 つの画面の中身は `ResultArea`（候補の詳細は `components/CandidateDrawer.tsx`）。状態の単位は回答 1 件で、タブ・絞り込み・選んだ候補は回答ごとに保ち、回答の中の図と拡大ビューが共有する（`lib/answer-view.ts`・`components/HomeClient.tsx`）。
-- 枠: 幅 1024px 以上は左のサイドパネル（`AppSidebar`。JobNavi・DocuNavi と同じ。開いた表示と細い帯をボタンで切り替える。はじめは開いた状態で、保存しない）。1023px 以下は、はじめは閉じていて、上の細い 1 行のボタンで、サイドパネルを重ねて開く（背景・Esc・閉じるボタン・ページの移動で閉じる）。上の横帯は無い。状態の印（模擬モデルなど）も出さない。合成データ・API 不通のバナー（`AppBanners`）は、どちらの幅でも本文の上に出る。`/login` はサイドパネルも上の帯もなし。
-  `app/(site)/` が枠つきの 3 ページ、`app/(auth)/` がログイン。
+## 画面
+
+| パス | 中身 |
+|---|---|
+| `/` | チャットの 1 列。回答の本文の下に、表示を 1 つ出す（件数と候補の一覧は 2014 年と 2024 年の写真のカード、比較はグラフ、地図の表示は地図） |
+| `/accuracy` | 精度・既知の限界・出典と規約 |
+| `/login` | 任意のログイン（サイドパネルも上の帯もなし） |
+| `/healthz` | コンテナのヘルスチェック |
+
+回答に出す表示の順位、「表示を切り替える」、拡大ビュー（開く操作・閉じる手段）、幅ごとの枠（上の横帯と状態の印は出さない）の決まりは、[仕様](../docs/spec-prototype.md) §7 と [ADR 0013](../docs/decisions/0013-one-view-per-answer.md)・[ADR 0008](../docs/decisions/0008-full-width-tabs.md)。
+
+| 場所 | 役目 |
+|---|---|
+| `lib/answer-view.ts` | 回答に出す表示を 1 つ選ぶ（`planAnswer`）。回答ごとの状態（タブ・絞り込み・選んだ候補） |
+| `components/AnswerFigure.tsx` | 回答の中の図（グラフ・地図）。地図は画面に近づくまでマウントしない |
+| `lib/candidates-context.ts` | 件数のカードの写真を、地図と同じ候補データから作る |
+| `components/ExpandedView.tsx` | 拡大ビュー。ダイアログではなく、全幅のタブ「回答・地図・グラフ・画像」の画面 |
+| `components/ResultArea.tsx` | タブの帯（`ResultTabs`）と、地図・グラフ・画像の 3 つの画面の中身 |
+| `components/CandidateDrawer.tsx` | 候補の詳細 |
+| `components/HomeClient.tsx` | タブの帯を、メインの枠の上端にいつも置く。回答の中の図と拡大ビューが、回答ごとの状態を共有する |
+| `components/AppSidebar.tsx`・`components/AppBanners.tsx` | 左のサイドパネル（JobNavi・DocuNavi と同じ）と、本文の上の合成データ・API 不通のバナー |
+| `app/(site)/`・`app/(auth)/` | 枠つきの 2 ページ（`/`・`/accuracy`）・ログイン |
+
 - API: ブラウザからは同じオリジンの `/api/*` だけを呼ぶ。転送は `proxy.ts`（実行時の環境変数 `API_URL`。既定 `http://127.0.0.1:8500`）。ただし `/api/auth/*`（ログイン）は転送せず、この画面のサーバー（`app/api/auth/[...all]/route.ts`）が受ける。
   `next.config` の `rewrites` はビルド時に転送先が固定されるため使っていない（実測）。
 - 地図: Leaflet 1.9.4。IGN の公開タイル配信（標準地図 Plan IGN・2014 年と 2024 年の BD ORTHO）を直接読む。
 
 ## ログイン（任意。Better Auth・Google だけ）
 
-ログインは**任意**。しなくても、チャット・地図・精度は、今までどおり使える（ログインの有無で、機能や API の応答は変わらない）。ログインすると、サイドパネルの下のアカウントに、プロフィール画像（無い・読めないときは人型アイコン。`https://` の画像だけ表示）・メール・ログアウトが出る。
+ログインは**任意**。しなくても、チャット・地図・精度は、今までどおり使える（ログインの有無で、機能や API の応答は変わらない）。ログインすると、サイドパネルの下のアカウントが、プロフィール画像（無い・読めないときは人型アイコン。`https://` の画像だけ表示）になり、メニューに、メール・テーマ・「このアプリの精度」・「表示名を変更」・ログアウトが出る。`/accuracy` へは、このメニューの「このアプリの精度」（ログインしていなくても出る）か、精度の回答の中のリンクから行く。
 JobNavi・DocuNavi と同じ作り: Better Auth 1.7.18（版は固定）が、この画面のサーバーの中で動き、`pg` の接続プールで、TownScan の Postgres の `auth_` の表（`pipeline/sql/auth.sql`）に入れる。
 
 | 場所 | 役目 |
@@ -34,7 +50,7 @@ JobNavi・DocuNavi と同じ作り: Better Auth 1.7.18（版は固定）が、�
 - `DATABASE_URL`: Postgres への接続（`compose.yaml` が組む）
 - `JWT_AUDIENCE`（任意。既定 `townscan`）: JWT の `aud`。API の `AUTH_AUDIENCE` と同じ値
 
-**未設定のときの動き**: 上の必須の 5 つ（`JWT_AUDIENCE` を除く）のどれかが空、または `BETTER_AUTH_SECRET` が 32 文字未満・`BETTER_AUTH_URL` が http(s) の URL でないときは、`/login` が「Google でのログインは、まだ設定されていません」と出し（ボタンは出さない）、`/api/auth/*` は 503 を返す。サイドパネルのメニューは、ログインしていない人のもの（テーマとログインの入口）になる。ほかの画面・API は、今までどおり動く。環境変数を直したら、画面のコンテナを再起動する（設定は起動後に読み直さない）。
+**未設定のときの動き**: 上の必須の 5 つ（`JWT_AUDIENCE` を除く）のどれかが空、または `BETTER_AUTH_SECRET` が 32 文字未満・`BETTER_AUTH_URL` が http(s) の URL でないときは、`/login` が「Google でのログインは、まだ設定されていません」と出し（ボタンは出さない）、`/api/auth/*` は 503 を返す。サイドパネルのメニューは、テーマと「このアプリの精度」だけになる（ログインの入口は出さない）。ほかの画面・API は、今までどおり動く。環境変数を直したら、画面のコンテナを再起動する（設定は起動後に読み直さない）。
 
 ブラウザーで開く URL は、`BETTER_AUTH_URL` と同じホスト（`http://localhost:3500`）にする。Cookie はホストごとなので、`127.0.0.1` で開くと、Google から戻ったあとのログインの印が見えない（一般論からの注意）。
 
@@ -42,9 +58,9 @@ JobNavi・DocuNavi と同じ作り: Better Auth 1.7.18（版は固定）が、�
 
 テストは、Better Auth と Google をモックする（`lib/session.test.ts`・`actions/auth.test.ts`・`app/api/auth/[...all]/route.test.ts` ほか）。本物の Google との往復は、自動のテストでは確かめない（手で確かめる）。
 
-## 会話の履歴（ログイン中だけ。仕様 `docs/spec-prototype.md` §2.3・§7.1）
+## 会話の履歴（ログイン中だけ）
 
-ログインしている人だけ、会話を API（Go）に保存し、サイドパネルの「会話の履歴」から開き直し・削除できる。ログインしていなければ、今までどおり（会話は画面の中だけ。`conversation_id` も JWT も付けず、`/api/auth/token`・`/api/conversations` を一度も呼ばない）。
+仕様は [../docs/spec-prototype.md](../docs/spec-prototype.md) §2.3・§7.1。ログインしている人だけ、会話を API（Go）に保存し、サイドパネルの「会話の履歴」から開き直し・削除できる。ログインしていなければ、今までどおり（会話は画面の中だけ。`conversation_id` も JWT も付けず、`/api/auth/token`・`/api/conversations` を一度も呼ばない）。
 
 | 場所 | 役割 |
 |---|---|
@@ -75,9 +91,19 @@ npx -y -p node@24 -- sh -c 'npm ci && npm run verify'   # 型検査 → lint →
 ## 画面を確かめる（実 API）
 
 ```sh
-scripts/dev-up.sh                                                 # リポジトリの直下で（ホスト）。db・api（Go）・web を起動する
-npx -y -p node@24 -- sh -c 'API_URL=http://127.0.0.1:8500 PORT=3501 npm run dev'   # 開発サーバーを別に立てるとき（api は dev-up の Go）
-# 本番相当: npm run build のあと
+scripts/dev-up.sh    # リポジトリの直下で（ホスト）。db・api（Go）・web を起動する
+```
+
+開発サーバーを別に立てるとき（api は dev-up の Go）:
+
+```sh
+cd frontend
+npx -y -p node@24 -- sh -c 'API_URL=http://127.0.0.1:8500 PORT=3501 npm run dev'
+```
+
+本番相当（`frontend/` で、`npm run build` のあと）:
+
+```sh
 npx -y -p node@24 -- sh -c 'API_URL=http://127.0.0.1:8500 PORT=3501 HOSTNAME=127.0.0.1 npm start'
 ```
 
