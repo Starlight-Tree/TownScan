@@ -48,7 +48,7 @@ if fn != node: errors.append(f"Node の版が不一致: .node-version={node} dev
 json.loads((root / ".claude/settings.json").read_text(encoding="utf-8"))
 
 # 3. シェルスクリプトの構文
-for sh in sorted(root.glob("scripts/*.sh")):
+for sh in sorted([*root.glob("scripts/*.sh"), *root.glob("scripts/lib/*.sh")]):
     r = subprocess.run(["bash", "-n", str(sh)], capture_output=True, text=True)
     if r.returncode: errors.append(f"構文エラー {sh}: {r.stderr.strip()}")
 

@@ -16,11 +16,11 @@
 # townscan-db・townscan-api・townscan-web・townscan-devcontainer、ポート 8500・3500・5432 には触らない。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib/test-db.sh || { echo "scripts/lib/test-db.sh を読み込めません" >&2; exit 1; }
 ROOT="$PWD"
 
 GO_IMG=docunavi-dev          # Go 1.26.x（/usr/local/go）。gcc もある（-race に要る）
 UTIL_IMG=alpine:latest       # ボリュームの所有者の設定だけに使う
-PG_IMG=postgres:17
 MODCACHE=townscan-gomodcache
 BUILDCACHE=tsgo-gobuildcache
 # 同時に複数本流すときは、TSGO_TEST_PREFIX を変える（コンテナ・ネットワークの名前の頭。前回の残りの片付けも、この名前のものだけ）
@@ -30,7 +30,7 @@ NET="$TSGO_TEST_PREFIX-net"
 RUNNER="$TSGO_TEST_PREFIX-go"
 UIDGID="$(id -u):$(id -g)"
 
-for img in "$GO_IMG" "$UTIL_IMG" "$PG_IMG"; do
+for img in "$GO_IMG" "$UTIL_IMG" "$TEST_DB_IMAGE"; do
   docker image inspect "$img" >/dev/null 2>&1 || { echo "イメージ $img がありません（ローカルに無いと、この検査は流せません。pull はしません）" >&2; exit 1; }
 done
 
@@ -97,16 +97,7 @@ go_in_docker none off -- vet ./...
 
 echo "== 使い捨ての Postgres を起動する（${DB}・mem_limit 256m）"
 PW="$(openssl rand -hex 12)"  # 使い捨てのパスワード（DB と一緒に消える。表示しない）
-docker network create --internal "$NET" >/dev/null
-docker run -d --name "$DB" --network "$NET" --memory 256m --memory-swap 256m --tmpfs /var/lib/postgresql/data \
-  -e POSTGRES_USER=townscan -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=townscan_test \
-  "$PG_IMG" -c fsync=off -c shared_buffers=32MB -c max_connections=100 >/dev/null
-for i in $(seq 1 60); do
-  # -h 127.0.0.1: 初回の初期化中の一時サーバー（ソケットだけ待ち受ける）を、起動済みと見なさないため
-  if docker exec "$DB" pg_isready -h 127.0.0.1 -U townscan -d townscan_test >/dev/null 2>&1; then break; fi
-  if [ "$i" = 60 ]; then echo "Postgres が 60 秒以内に起動しませんでした" >&2; exit 1; fi
-  sleep 1
-done
+start_test_db "$DB" "$NET" townscan_test "$PW" 100
 
 echo "== go test -race -count=1 ${*:-./...}"
 LOG="$(mktemp)"

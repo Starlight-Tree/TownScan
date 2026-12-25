@@ -7,6 +7,7 @@
 # 他のコンテナ・ネットワークには触らない（名前が townscan-test-* のものだけ）。DB は公開しない。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib/test-db.sh || { echo "scripts/lib/test-db.sh を読み込めません" >&2; exit 1; }
 
 DB=townscan-test-db
 NET=townscan-test-net
@@ -26,18 +27,7 @@ echo "== テスト用イメージを作る"
 docker build --quiet --target test -f pipeline/loader.Dockerfile -t "$IMG" pipeline >/dev/null
 
 echo "== 使い捨ての Postgres を起動する（${DB}・mem_limit 256m）"
-docker network create --internal "$NET" >/dev/null
-docker run -d --name "$DB" --network "$NET" --memory 256m --memory-swap 256m \
-  --tmpfs /var/lib/postgresql/data \
-  -e POSTGRES_USER=townscan -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=townscan_test \
-  postgres:17 -c fsync=off -c shared_buffers=32MB -c max_connections=30 >/dev/null
-
-for i in $(seq 1 60); do
-  # -h 127.0.0.1: 初回の初期化中の一時サーバー（ソケットだけ待ち受ける）を、起動済みと見なさないため
-  if docker exec "$DB" pg_isready -h 127.0.0.1 -U townscan -d townscan_test >/dev/null 2>&1; then break; fi
-  if [ "$i" = 60 ]; then echo "Postgres が 60 秒以内に起動しませんでした" >&2; exit 1; fi
-  sleep 1
-done
+start_test_db "$DB" "$NET" townscan_test "$PW" 30
 
 echo "== テストを流す"
 set +e

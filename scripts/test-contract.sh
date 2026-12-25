@@ -28,6 +28,7 @@
 #   CONTRACT_HISTORY_USERS  検査用の利用者の人数（既定 200。検査の側の CONTRACT_USER_POOL に同じ値を渡す）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib/test-db.sh || { echo "scripts/lib/test-db.sh を読み込めません" >&2; exit 1; }
 
 # ---- 引数 ----
 usage() { echo "使い方: $0 [go] [pytest の引数...]" >&2; exit 2; }
@@ -131,18 +132,8 @@ docker build --quiet --target runtime -f pipeline/loader.Dockerfile -t "$LOADER_
 target_build
 
 echo "== 使い捨ての Postgres を起動する（${DB}・mem_limit 256m・外へ出られないネットワーク）"
-docker network create --internal "$NET" >/dev/null
 docker volume create "$VOL" >/dev/null
-docker run -d --name "$DB" --network "$NET" --memory 256m --memory-swap 256m \
-  --tmpfs /var/lib/postgresql/data \
-  -e POSTGRES_USER=townscan -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB="$DBNAME" \
-  postgres:17 -c fsync=off -c shared_buffers=32MB -c max_connections=30 >/dev/null
-for i in $(seq 1 60); do
-  # -h 127.0.0.1: 初回の初期化中の一時サーバー（ソケットだけ待ち受ける）を、起動済みと見なさないため
-  if docker exec "$DB" pg_isready -h 127.0.0.1 -U townscan -d "$DBNAME" >/dev/null 2>&1; then break; fi
-  if [ "$i" = 60 ]; then echo "Postgres が 60 秒以内に起動しませんでした" >&2; exit 1; fi
-  sleep 1
-done
+start_test_db "$DB" "$NET" "$DBNAME" "$PW" 30
 
 echo "== 合成データを書く（run と写真タイル。画像の 404 を確かめる故障つき）"
 runner_run --user 0:0 -v "$VOL:/work" -v "$PWD/$SYNTHETIC:/synthetic/synthetic.py:ro" "$RUNNER_IMAGE" \
