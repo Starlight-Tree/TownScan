@@ -36,7 +36,7 @@ flowchart LR
     B -->|"地図タイル"| G["IGN の公開タイル配信"]
 ```
 
-質問は API のチャットを通ります。Gemini がツール（件数・比較・一覧・検出画像）を選び、カードはツールの結果から作ります。返答の本文は、その結果をもとに Gemini が書きます（件数・一覧・写真・精度・お断りの結果 1 件だけの回答はコードが決めます）。数字の検査が、結果に無い数字を含む返答を、安全な文に差し替えます。
+質問は API のチャットを通ります。Gemini が 8 つのツール（件数・比較・一覧・写真・地図・精度・使い方・お断り）から選び、カードはツールの結果から作ります。本文の決め方と数字の検査は、上の「機能」のとおりです。
 
 `compose.yaml` は、Go の API を Gemini（既定が `LLM_PROVIDER=gemini`）で動かします。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
 
@@ -78,7 +78,7 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 | 文書 | 内容 |
 |---|---|
 | [docs/plan.md](docs/plan.md) | 計画・段階・出口条件・決定待ち |
-| [docs/spec-prototype.md](docs/spec-prototype.md) | 契約: データのファイル・DB・API・3 分類・評価・画面（[改訂の記録](docs/spec-history.md)） |
+| [docs/spec-prototype.md](docs/spec-prototype.md) | 契約: データのファイル・DB・API・分類・評価・画面（[改訂の記録](docs/spec-history.md)） |
 | [docs/decisions/](docs/decisions/) | 決定とその理由: データと規約（0001）、方向（0002）、チャットの LLM（0003）、秘密の置き場（0004）、API を Go に（0005）、会話の履歴・画面・呼び名（0006〜0013）、新築の再現率（0014）、フランスへの移行（0015）、建物の抽出モデル（0016） |
 | [frontend/README.md](frontend/README.md) ・ [api/README.md](api/README.md) ・ [contract/README.md](contract/README.md) ・ [evals/README.md](evals/README.md) | 各部分の動かし方・検査・詳細 |
 | [CLAUDE.md](CLAUDE.md) | 開発の規約（AI エージェント向け） |

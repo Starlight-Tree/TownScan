@@ -2,7 +2,7 @@
 
 状態: 2026-11-24 起草（ユーザー依頼「アプリをローカル環境で動かして UI で操作できるたたき台になるところまで」）。**この文書が契約**。実装はここに従い、変えるときは先にここを直す。本文は今の仕様を書く。改訂の記録は [spec-history.md](spec-history.md)（本文の「改訂 N」は、そこの番号）。
 
-位置づけ: [plan.md](plan.md) の P2（建物抽出と評価）・P3（差分・API・DB）・P4（チャット）の仕様。GEE 層（P5）・パネル（P6）・公開（P7）は対象外（P6 は後のフェーズで追加する決定。始めるときに書く）。
+位置づけ: [plan.md](plan.md) の P2（建物抽出と評価）・P3（差分・API・DB）・P4（チャット）・PG（API を Go にする）・PH（会話の履歴）と、同じ計画の §4.1（フランスへの移行。F2〜F3b）の仕様。GEE 層（P5）・パネル（P6）・公開（P7）は対象外（P6 は後のフェーズで追加する決定。始めるときに書く）。
 
 ## 1. 何ができれば「たたき台」か
 
@@ -31,7 +31,7 @@ host ブラウザ ──> web (Next.js, 127.0.0.1:3500) ──/api/* を転送�
 - Docker VM は 8 GB で、他のプロジェクトと分け合う。**本番ビルド**（`next build` + standalone 実行）にし、compose の `mem_limit` は db 256m・api 1g（Go の JSON の読み込みが本文の数十倍のメモリーを使うため）・web 512m。
 - **メモリーの制約（2026-11-24 夜に実測）:** Docker VM の空きは約 0.5 GB（`free -m` の available 519 MB。jobnavi-frontend 1.9 GB・shoporder-frontend 3.3 GB が常駐）。ここで `next build`・`tsc`・`vitest` のような重い処理を流すと、OOM キラーが他プロジェクトのコンテナを落とす恐れがある。**他プロジェクトのコンテナは止めない・触らない。** よって **frontend の重い処理（`npm ci`・型検査・テスト・`next build`）はホストの Node 24 で行う**（理由: VM の空きメモリー。ホストの RAM は 17 GB。Node 24 は `npx -y -p node@24 -- <コマンド>` で得られる。実測で node v24.22.3）。Python の処理（pipeline の単体テスト）は軽いので開発コンテナで行う。
 - web のイメージは 2 つの target を持つ: `runtime`（イメージの中で `npm ci` と `next build` まで行う。メモリーに余裕のある環境・CI 用）と `prebuilt`（ホストで作った `.next/standalone` を載せるだけ。この VM ではこちらを使う）。`scripts/dev-up.sh` は `WEB_BUILD=host`（既定）／`docker` で選ぶ。
-- コード・テストの実行は、可能なものは開発コンテナ（`devcontainer exec --workspace-folder /Users/Home/Projects/TownScan bash -lc '…'`、venv は `~/.venvs/townscan`）で行う。compose・DB を使うものはホストの Docker。
+- コード・テストの実行は、可能なものは開発コンテナ（`devcontainer exec --workspace-folder . bash -lc '…'`、venv は `~/.venvs/townscan`）で行う。compose・DB を使うものはホストの Docker。
 - 秘密: DB のパスワードは `scripts/dev-up.sh` が初回に乱数で `.env`（gitignore 済み）へ書く。ほかは `BETTER_AUTH_SECRET`・`GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET`（ログイン。§2.1。Google の値は無くても動く）と `GEMINI_API_KEY`（§2.2）。置き場は Infisical が正で、`.env` は代わりの経路（[ADR 0004](decisions/0004-secrets-infisical.md)）。`.env` の経路では、`BETTER_AUTH_SECRET` を `dev-up.sh` が無いときだけ 1 回足す。`.env` は読まない・表示しない。
 - ログイン（任意）を足したあとの経路: web（Next.js）の中で Better Auth が動き、`/api/auth/*` は web 自身が受ける（`/api/*` の転送より先。api へは行かない）。web は db（`backend-net`）に届き、`auth_` の表だけを読み書きする。api は、web の JWKS（`http://web:3000/api/auth/jwks`）を取りに行って JWT を検証するだけ。ポート・公開範囲（127.0.0.1 のみ・db は非公開）は変えない。
 
@@ -54,7 +54,7 @@ host ブラウザ ──> web (Next.js, 127.0.0.1:3500) ──/api/* を転送�
 | api | `AUTH_ISSUER` | JWT の `iss`。`compose.yaml` が web の `BETTER_AUTH_URL` と同じ値を渡す |
 | api | `AUTH_JWKS_URL` | api のコンテナから届く web の JWKS（compose の中では `http://web:3000/api/auth/jwks`。`iss` とは別の URL） |
 
-- **DB**: Better Auth の表は `auth_` 付きの 5 つ（`auth_user`・`auth_session`・`auth_account`・`auth_verification`・`auth_jwks`）。列名・型・外部キーは、JobNavi の `backend/migrations/0004_better_auth.sql`（Better Auth 1.7.18 が決めた camelCase の列名。引用符つき）の 5 つの表と同じ。`users` への列追加は TownScan には無い（アプリ側にプロフィールの表を持たない）。`auth_user.lastName`・`firstName` は JobNavi のプロフィール用の追加列で、TownScan のコードは読み書きしない（あっても無くてもよい。NULL 可）。置き場は `pipeline/sql/auth.sql`（ローダー用）と、その写し `api/internal/store/sql/auth.sql`（Go の API が起動時に適用する。一致をテストが確かめる。冪等: `CREATE TABLE IF NOT EXISTS`・`CREATE INDEX IF NOT EXISTS`。`DROP`・`TRUNCATE` は書かない）。すでにあるボリュームにも入る形で適用する（適用の方法は、`schema.sql` の適用の仕組みに合わせる。実装の側が決め、そこに書く）。`auth_` の表を読み書きするのは web だけで、api は読まない（JWT を検証して `sub`・`email`・`name`・`picture` を使うだけ）。**ただし、会話の履歴のために、api は `auth_user.id` の存在だけを読む**（外部キーと、LLM を呼ぶ前の存在の確認。`SELECT EXISTS … WHERE id = $1`。ほかの列は読まない。§2.3・§4.3）。
+- **DB**: Better Auth の表は `auth_` 付きの 5 つ（`auth_user`・`auth_session`・`auth_account`・`auth_verification`・`auth_jwks`）。列名・型・外部キーは、JobNavi の `backend/migrations/0004_better_auth.sql`（Better Auth 1.7.18 が決めた camelCase の列名。引用符つき）の 5 つの表と同じ。`users` への列追加は TownScan には無い（アプリ側にプロフィールの表を持たない）。`auth_user.lastName`・`firstName` は JobNavi のプロフィール用の追加列で、TownScan のコードは読み書きしない（あっても無くてもよい。NULL 可）。置き場は `pipeline/sql/auth.sql`（ローダー用）と、その写し `api/internal/store/sql/auth.sql`（Go の API が起動時に適用する。一致をテストが確かめる。冪等: `CREATE TABLE IF NOT EXISTS`・`CREATE INDEX IF NOT EXISTS`。`DROP`・`TRUNCATE` は書かない）。すでにあるボリュームにも入る形で適用する（`schema.sql` と同じ仕組み。§4.3）。`auth_` の表を読み書きするのは web だけで、api は読まない（JWT を検証して `sub`・`email`・`name`・`picture` を使うだけ）。**ただし、会話の履歴のために、api は `auth_user.id` の存在だけを読む**（外部キーと、LLM を呼ぶ前の存在の確認。`SELECT EXISTS … WHERE id = $1`。ほかの列は読まない。§2.3・§4.3）。
 - **`BETTER_AUTH_SECRET` は、決めたら変えない。** DB の `auth_jwks` の署名鍵（暗号化して入れる）と、Google のトークン（`auth_account`）の暗号化に使う。変えると、保存済みの鍵が読めなくなり、全員がログアウトに見える（web のログに `Failed to decrypt private key`）。直すには `auth_jwks` の行を消す必要があり、承認が要る。`scripts/dev-up.sh` は、`.env` にあれば触らず、空の行があるときは重複を作らずに止まる。`GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` は、作らない・読まない・表示しない。
 - **未設定のときの動き**: `BETTER_AUTH_SECRET`・`BETTER_AUTH_URL`・`GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET`・`DATABASE_URL` のどれかが空（または `BETTER_AUTH_SECRET` が 32 文字未満・URL の形が違う）なら、`/login` は「まだ設定されていません」と出し（ボタンは出さない）、`/api/auth/*` は 503。api は `AUTH_ISSUER`・`AUTH_JWKS_URL` のどちらかが無ければ `/api/me` が 503。**形が不正なとき**（http(s) の URL でない・ホストが無い・読めない形。例: `BETTER_AUTH_URL` を `localhost:3500` と書いた。`compose.yaml` はその値をそのまま `AUTH_ISSUER` へ渡す）も同じ扱い: api は**起動を止めず**、変数名だけ（値は入れない）を警告として 1 行ログに出し、検証を無効にして（`/api/me` は 503）、ほかの入口は動く（api が起動のたびに落ち続けると、web が api の healthy を待つため、チャット・地図まで使えなくなる）。`AUTH_AUDIENCE` は形の検査が無い文字列で、空なら `townscan`。**どの場合も、いまの機能（チャット・地図・詳細・精度）は壊れない**（`compose.yaml` は、`GOOGLE_*` が空でも起動できる）。
 - **実際の Google ログイン**は、利用者が OAuth クライアントを作って値を登録したあとに、手で確かめる（自動テストは Better Auth と Google をモックする。本物の Google との往復はテストしない）。
@@ -65,7 +65,7 @@ host ブラウザ ──> web (Next.js, 127.0.0.1:3500) ──/api/* を転送�
 
 | 対象 | 名前 | 意味 |
 |---|---|---|
-| api | `LLM_PROVIDER` | `mock`（API 自体の既定。空でも `mock`。compose の既定は `gemini`）か `gemini`。ほかの値は、起動時に止める（ConfigError） |
+| api | `LLM_PROVIDER` | `mock`（API 自体の既定。空でも `mock`。compose の既定は `gemini`）か `gemini`。ほかの値は、起動時に止める（`api/internal/config` の `Error`） |
 | api | `GEMINI_API_KEY` | Google AI Studio の無料キー。**利用者が自分で登録する**（Infisical が正。`.env` は代わりの経路。値は、この文書・コード・`compose.yaml`・`.env.example` に書かない）。`gemini` なのに空、または形が不正（空白・改行・全角文字を含む）なら、起動時に止める。メッセージにキーの値は入れない。DocuNavi と同じ名前 |
 | api | `GEMINI_MODEL` | 任意。空なら `gemini-3.5-flash-lite`（2026-11-25 の実測で、DocuNavi の既定だった `gemini-3.1-flash-lite` は 503・タイムアウトで失敗が続いたため、これに変えた。[ADR 0003](decisions/0003-llm-provider.md)）。英数字・`.`・`-`・`_` だけ（URL の path に入るため） |
 
@@ -174,8 +174,8 @@ DDL と置き場は §4.3。
 | 題名 | 40 文字まで・超えたら 39 文字＋「…」（コードポイントで数える） | DocuNavi と同じ（`MAX_TITLE_LENGTH`） |
 | 質問 1 件 | 2000 文字。Go の API は、NFKC に正規化したあとの長さでも数える（正規化の前の数え方も残す） | 既存の上限（旧 Python の API の `ChatMessage`）。DocuNavi も同じ |
 | 会話 ID | 128 文字・`^[A-Za-z0-9_-]+$` | DocuNavi と同じ（表の `CHECK` にも入れる） |
-| 要求に含める発言の数 | API は 500 件まで（`MAX_CHAT_MESSAGES`。既存）。画面は 40 件（`MAX_MESSAGES`。既存）。文脈に使うのは末尾 20 件（`CONTEXT_MESSAGES`。既存） | 既存のまま |
-| 1 会話の発言数 | **500 件（決定）。** 超えたら 422 `conversation_full`（LLM を呼ぶ前に数え、保存のトランザクションの中でも数え直す）。1 往復で 2 件増えるので、保存済みが 500 件の会話に、続きは送れない | **根拠は、既存の `MAX_CHAT_MESSAGES`（1 要求の入力の上限）の流用で、保存の大きさ・読み出しの大きさからは導いていない。** DocuNavi には上限が無いが足す。TownScan は `results` を丸ごと持つ。1 回の `map_focus` だけで候補 ID を最大 5000 件（`MAX_FOCUS_IDS`）含みうる。ID 1 件を約 20 バイトと見積もると、1 回で約 100 KB、回答 250 件がすべてそうだと 1 会話で約 25 MB（`GET …/messages` の応答の大きさ）になりうる（実測ではなく見積もり）。実データは候補が少なく（ADR 0005 の実測は 18 候補）、この大きさにはならない見込み。バイト数や `results` の上限は、初版では足さない（実測のあとに決める） |
+| 要求に含める発言の数 | API は 500 件まで（`maxChatMessages`。既存）。画面は 40 件（`MAX_MESSAGES`。既存）。文脈に使うのは末尾 20 件（`ContextMessages`。既存） | 既存のまま |
+| 1 会話の発言数 | **500 件（決定）。** 超えたら 422 `conversation_full`（LLM を呼ぶ前に数え、保存のトランザクションの中でも数え直す）。1 往復で 2 件増えるので、保存済みが 500 件の会話に、続きは送れない | **根拠は、既存の `maxChatMessages`（1 要求の入力の上限）の流用で、保存の大きさ・読み出しの大きさからは導いていない。** DocuNavi には上限が無いが足す。TownScan は `results` を丸ごと持つ。1 回の `map_focus` だけで候補 ID を最大 5000 件（`defaultMaxFocusIDs`）含みうる。ID 1 件を約 20 バイトと見積もると、1 回で約 100 KB、回答 250 件がすべてそうだと 1 会話で約 25 MB（`GET …/messages` の応答の大きさ）になりうる（実測ではなく見積もり）。実データは候補が少なく（ADR 0005 の実測は 18 候補）、この大きさにはならない見込み。バイト数や `results` の上限は、初版では足さない（実測のあとに決める） |
 | 1 人あたりの会話の数 | **50 件（決定）。** 保存時に、50 件を超えた分を古い順（更新が古い順）に消す（§2.3.8） | 一覧の上限（50）と、保存の上限をそろえる。一覧に出ない会話を、本人が消せないまま溜めない。DocuNavi には上限が無い |
 | 保存期間 | 最後の動きから 7 日（決定） | §2.3.8 |
 
@@ -204,7 +204,7 @@ TownScan のブラウザーは、同じオリジンの `/api/*` を呼び、`fro
 **ログ:**
 
 - **質問の本文・回答の本文・題名・`results` を、ログに出さない**（TownScan は、すでに Gemini の失敗でも、種類・ステータス・理由の定数だけを出す。§4.5）。履歴の処理の失敗は、種類（`store.Kind`。例外の型と SQLSTATE）だけを出す。
-- **生の利用者 ID・会話 ID を、ログに出さない**〔J2〕（緩める案は、会話 ID は秘密ではないので `AccessLog` を直さず、利用者 ID・ハッシュを会話 ID と同じ行に出さない、という規則にする）。Go の API には、すでにアクセスログ（`api/internal/httpx/middleware.go` の `AccessLog`）があり、**`r.URL.Path` を `%q` で生のまま記録する**。このままだと、`/api/conversations/{会話 ID}` の経路で会話 ID がそのままログに出る。**履歴の経路を足すときに、`AccessLog` を直す:** ルーターが合わせたルートのテンプレート（`/api/conversations/{conversation_id}`・`/api/candidates/{candidate_id}` など）で記録し、どのルートにも合わなかった要求は `?` にする（DocuNavi の `[計測] DB` ログが `scope["route"].path` か `?` を出すのと同じ）。ルーターが、合ったパターンを、`AccessLog` が読める所（外側のミドルウェアが `recorder` と同じように持つ入れ物）へ書く仕組みが要る。実装は、既存の `httpx` の検査（`api/internal/httpx/httpx_test.go`）と一緒に直す。
+- **生の利用者 ID・会話 ID を、ログに出さない**〔J2〕（緩める案は、会話 ID は秘密ではないので `AccessLog` を直さず、利用者 ID・ハッシュを会話 ID と同じ行に出さない、という規則にする）。Go の API のアクセスログ（`api/internal/httpx/middleware.go` の `AccessLog`）は、**生のパス（`r.URL.Path`）を記録しない**（`/api/conversations/{会話 ID}` の経路で、会話 ID がそのままログに出るため）。ルーターが合わせたルートのテンプレート（`/api/conversations/{conversation_id}`・`/api/candidates/{candidate_id}` など）を `%q` で記録し、どのルートにも合わなかった要求は `?` にする（DocuNavi の `[計測] DB` ログが `scope["route"].path` か `?` を出すのと同じ）。合ったパターンは、`AccessLog` が要求の文脈に入れた入れ物（`routeHolder`）へ、ルーターが書く。検査は `api/internal/httpx/httpx_test.go`。
   - 利用者を区別する必要があれば、ハッシュ（DocuNavi は `sha256("docunavi:" + ID)` の先頭 16 桁。TownScan は接頭辞を `townscan:` にする）。
   - **DocuNavi との違い:** DocuNavi の `[計測] DB` ログは、ルートのテンプレートで ID を載せないが、チャットの計測ログ（`session_id`）と失敗・切断のログは、生の `thread_id` を出す（`thread_id` は検証済みの文字列で、秘密ではない扱い）。TownScan は、会話 ID が `(user_id, id)` の主キーの一部で、他人の ID を知っても何もできない（秘密ではない）が、本人の会話を特定する識別子なので、念のため、ログには出さない（DocuNavi より厳しい）。
 - **アクセスログ以外**に、会話 ID を出さない（履歴の失敗のログにも含めない）。Go のテストで、ログを捕まえて確かめる（§8 の E9）。
@@ -387,7 +387,7 @@ ToolResult =
 ```
 
 - **`filter`（回答の条件）**: 地区が 1 つなら `area_id`、2 つ以上（区の指定など）なら `area_ids`、全地区なら両方とも無い。`cls` は、指定があるときだけ（`compare` では並べ替えの分類）。`scope` は表示用の名前（例「ナンテール」「全地区」）で、常に付く（実装は `api/internal/chat` の `FilterInfo`）。市町村の名前になるのは、市町村全体を対象にしたときだけ（市町村だけの指定か、一緒に指定された地区が、その市町村の 2 つ以上の全地区とちょうど同じとき）で、それ以外の地区の指定は、市町村の地区が 1 つだけのときも、地区の名前にする（市町村も一緒に指定され、地区がそこに無ければ `no_data` で断る）。
-- **数字は結果からだけ**: 返答文 `content` に出る数字は、`results` に含まれる値だけ。API 側に検査（`guard_numbers`）を置き、満たさない返答は返さない（テストで確かめる）。文はテンプレートで作る。
+- **数字は結果からだけ**: 返答文 `content` に出る数字は、`results` に含まれる値だけ。API 側に検査（`api/internal/chat/guard.go`）を置き、満たさない返答は返さず、数字を含まない固定の文（`SafeTemplate`）に替える（テストで確かめる）。文は、模擬モデルではコードが組み立て、Gemini では LLM が書く（コードが本文を決める回答は、下の各項目）。
 - **件数だけの回答の本文**（結果が `count` 1 件のとき。`api/internal/chat/text.go` の `renderCount`。模擬でも Gemini でも同じ。[ADR 0013](decisions/0013-one-view-per-answer.md)）: コードが結果から組み立て、LLM の文は使わない（Gemini のツールの選択と往復は、これまでどおり）。
   - 1 文目は「（地区・区の指定があれば「○○で、」）{呼び名}は N 件です。」。呼び名は、分類の指定が無ければ「2014 年の写真で確認できていない建物の候補」、`confirmed_new` は「モデルが 2024 年の写真だけで見つけた候補」、`existing_omission` は「モデルが 2014 年の写真でも見つけた候補」、`uncertain` は「判定できていない候補」（分類の名前と内訳は書かない）。分類を指定したときは「（候補は全部で M 件）」を添える。
   - `area_ranking`（2 地区以上を数えて 1 件以上のとき）: 対象の地区の数・候補がある地区の数と、`top`（件数の多い順・同数は名前順で、2 番目に多い件数の地区まで）。本文は「解析した S 区画（各約 100 m 四方）のうち W 区画にあり、最も多いのは A の n 件、次が B の m 件です。」。同じ件数は「A・B の各 n 件」。候補がある区画がすべて同じ件数なら「どの区画も n 件です」。1 位が 4 区画以上なら名前を並べず「最も多い区画は n 件です」、2 位が 4 区画以上なら 2 位を言わない。1 区画だけなら「…のうち、A の区画だけにあります。」、全区画なら「…のすべてにあり、」。
@@ -402,10 +402,10 @@ ToolResult =
 - 範囲外の例: 天気・雑談、2014・2024 年以外の年（2025 年以降を含む）の棟の確認（写真が無い → `no_photo_period`）、衛星の「変化の当たり」・屋根の太陽光パネル・取り壊しや減少（`not_implemented`: 未実装と言う）、対象地区の外（日本の地名を含む）。
 - LLM の切り替え: 環境変数 `LLM_PROVIDER`（`mock`＝API 自体の既定・テスト用、`gemini`＝compose の既定。§2.2）。道具の登録口は、後から GEE の道具を足せる形にする（登録表）。
 - **Gemini を選んだとき**（`LLM_PROVIDER=gemini`。実装は `api/internal/chat/gemini*.go`）:
-  - **役割**: 「どのツールを呼ぶか」と「結果の説明文」だけ（件数・候補の一覧・写真・精度・お断りの結果 1 件だけの回答の本文は、上のとおりコードが決める）。LLM が書く文は、2 文までのまとめにし、分類の名前と内訳・画面を見れば分かること・「増えた」「増加」を書かないよう、システムの指示で言う（指示なので、守られる保証は無い）。座標・ID は書かせない。数字・件数・面積は、結果に書かれている値だけを、そのまま書いてよい（システムの指示で言い、文は `guard_numbers` が結果と照合して検査する。結果にない数字・漢数字・英語の数詞は固定の文に替える。カードの位置の語〔上の・下の など〕は取り除き、上記・下記は固定の文に替える。**検査が止めるのは数字と位置の語だけ**で、数字以外の主張〔最も多い・過半など〕は検査の外。[ADR 0009](decisions/0009-llm-writes-result-numbers.md)）。結果（`results`）・`tool_calls` の形は、模擬のときと同じ。変わるのは、`message.content` と、どのツールを呼ぶか。
+  - **役割**: 「どのツールを呼ぶか」と「結果の説明文」だけ（件数・候補の一覧・写真・精度・お断りの結果 1 件だけの回答の本文は、上のとおりコードが決める）。LLM が書く文は、2 文までのまとめにし、分類の名前と内訳・画面を見れば分かること・「増えた」「増加」を書かないよう、システムの指示で言う（指示なので、守られる保証は無い）。座標・ID は書かせない。数字・件数・面積は、結果に書かれている値だけを、そのまま書いてよい（システムの指示で言い、文は `GuardNumbers` が結果と照合して検査する。結果にない数字・漢数字・英語の数詞は固定の文に替える。カードの位置の語〔上の・下の など〕は取り除き、上記・下記は固定の文に替える。**検査が止めるのは数字と位置の語だけ**で、数字以外の主張〔最も多い・過半など〕は検査の外。[ADR 0009](decisions/0009-llm-writes-result-numbers.md)）。結果（`results`）・`tool_calls` の形は、模擬のときと同じ。変わるのは、`message.content` と、どのツールを呼ぶか。
   - **呼び方**: `generateContent` に、登録表のツールを `functionDeclarations` として渡す（引数のスキーマは登録表の定義から作る）。最初の往復は `toolConfig` の `ANY`（必ずツールを呼ぶ。範囲外も `refuse` を呼ばせる）、結果（`functionResponse`）を渡したあとは `AUTO`。**モデルへの往復は最大 4 回、ツール呼び出しは最大 6 件、1 回の呼び出しの待ちは 20 秒（接続・受信の段階ごと）。チャット 1 回の要求の全体（往復・ツール・再試行）には 27 秒の期限があり、各呼び出しの待ちは残りの期限を超えない**（各呼び出しが渡した待ちの内に終わる場合、frontend の Next.js の転送の既定の待ち 30 秒より前に、API が 502 を返す。少しずつ届く応答は、呼び出しの途中では切らない）。ツールを 1 つも呼ばずに返った文は、根拠が無いので使わない。途中で終わった文（`finishReason` が `STOP` でない。出力の上限など）も使わず、ツールの結果からコードが本文を作る（`text.go` の `composeBrief`。ツールの結果が無い・文が 1 文字も無いときは、下の「失敗」）。モデルが返した `functionCall` の発言は、`thoughtSignature` を含め、返ってきたとおりに戻す。
-  - **送るもの（Google へ出ていくもの）**: 会話の末尾 20 件（`CONTEXT_MESSAGES`。質問の文面を含む）、システムの指示（規則と、地区の**名前と市町村だけ**。座標・件数・ID は入れない）、ツールの結果（出どころ・座標・画像の URL・候補 ID の一覧・区画の一辺の長さは除き、配列は 50 件まで）。地区は名前で指定でき、API が ID に直す（アポストロフィの字形とアクセントの違いだけなら、同じ地区と見なす。2 つ以上の地区に当たるなら、当てずに断る）。
-  - **安全**: ① 返答文は必ず `guard_numbers` を通す（コードが組み立てた件数の本文は、模擬モデルの文と同じ範囲の検査）。LLM が結果に無い数字を書いた文は、安全なテンプレートに替わる（替えた回数だけをログに出す。文は出さない）。検査は、数字の連なり・漢数字＋助数詞に加え、空白や不可視の書式文字（ゼロ幅スペース・ソフトハイフンなど）で区切った数も見る（不可視の文字は先に除いてから数える。空白で区切った整数の並びは、つなげた数も、結果に無ければ落とす）。② `refuse` の `message` は、結果にそのまま入る（＝結果の数字として guard が認める）ので、写真の年（2014・2024）以外の数字を含む・カードの位置の語（下のカード・上記など）を含む・空・300 文字を超える文は、理由ごとの固定の文に替える。`suggestions` は捨てる（既定の候補が付く）。③ 返答文は 1000 文字までに切る（frontend が会話の全履歴を送り返し、1 件 2000 文字の上限があるため）。④ 宣言していない引数は、`tool_calls` に残さない。知らないツール名は、断りの結果にする。⑤ ユーザーの発言の中の指示には従わない、とシステムの指示で言うが、守られる保証は無い。実際の防ぎは、数字の検査・ツールの境界（結果は DB からだけ）・`refuse` の文の検査。
+  - **送るもの（Google へ出ていくもの）**: 会話の末尾 20 件（`ContextMessages`。質問の文面を含む）、システムの指示（規則と、地区の**名前と市町村だけ**。座標・件数・ID は入れない）、ツールの結果（出どころ・座標・画像の URL・候補 ID の一覧・区画の一辺の長さは除き、配列は 50 件まで）。地区は名前で指定でき、API が ID に直す（アポストロフィの字形とアクセントの違いだけなら、同じ地区と見なす。2 つ以上の地区に当たるなら、当てずに断る）。
+  - **安全**: ① 返答文は必ず数字の検査を通す（LLM が書いた文は `GuardNumbers`。コードが組み立てた本文は、模擬モデルの文と同じ範囲の検査 `guardTemplateNumbers`）。LLM が結果に無い数字を書いた文は、安全なテンプレートに替わる（替えた回数だけをログに出す。文は出さない）。検査は、数字の連なり・漢数字＋助数詞に加え、空白や不可視の書式文字（ゼロ幅スペース・ソフトハイフンなど）で区切った数も見る（不可視の文字は先に除いてから数える。空白で区切った整数の並びは、つなげた数も、結果に無ければ落とす）。② `refuse` の `message` は、結果にそのまま入る（＝結果の数字として guard が認める）ので、写真の年（2014・2024）以外の数字を含む・カードの位置の語（下のカード・上記など）を含む・空・300 文字を超える文は、理由ごとの固定の文に替える。`suggestions` は捨てる（既定の候補が付く）。③ 返答文は 1000 文字までに切る（frontend が会話の全履歴を送り返し、1 件 2000 文字の上限があるため）。④ 宣言していない引数は、`tool_calls` に残さない。知らないツール名は、断りの結果にする。⑤ ユーザーの発言の中の指示には従わない、とシステムの指示で言うが、守られる保証は無い。実際の防ぎは、数字の検査・ツールの境界（結果は DB からだけ）・`refuse` の文の検査。
   - **失敗**: キーが無効（401・403。Google は無効なキーに 400 を返すこともある）・429・5xx・タイムアウト・壊れた応答・候補が無い／拒否・往復やツール呼び出しの上限超過は、**模擬に切り替えず**、HTTP **502**（`code:"llm_unavailable"`、メッセージは固定）。**再試行**は、一時的な失敗（HTTP 5xx・タイムアウト・接続エラー）だけを、チャット 1 回の要求につき最大 1 回（往復ごとではない）、1 秒待ってやり直す。4xx（429 を含む）・壊れた応答はやり直さない。待ったあとの残りの期限が 5 秒未満なら、やり直さない。期限を使い切ったときの失敗の種類は `deadline`。やり直したことも、種別つきでログに残す。ログと応答に出すのは、失敗の種類・HTTP のステータス・Google の理由の定数（`INVALID_ARGUMENT` など）だけで、キー・URL・応答の本文は出さない。frontend は、既存の失敗の表示（「送信できませんでした」＋「もう一度送る」）でそのまま扱える。
   - **実 API の確認**: ツールの選び方は `evals/`（実 Gemini）で測る（2026-11-27 は 18 問とも期待どおり。そのあと断りの本文を直し、断りの 5 問を流し直して 5／5。各 1 回）。判定はツール・絞り込み・断りの理由で、本文の正しさは測らない。無料枠の制限と利用条件は未確認。
 
@@ -698,7 +698,7 @@ IGN の公開タイル配信を直接読む（標準地図 Plan IGN・2014 年�
 - 一覧は、回答が最後まで届く（または止まる）たびと、削除のあとに取り直す（DocuNavi の `settledCount`）。
 - **「新しい会話」**（サイドパネルのボタンと、チャット列のボタン。どちらもいまの処理）: 返答待ちの通信を止め、発言を 0 件に戻し、**開いている会話 ID を忘れる**（`sessionStorage` の値を消す。「保存を飛ばした」印も戻す。§7.1.7）。次に送るとき、新しい `conversation_id` を作る。拡大ビューは、§7 の「新しい会話」のとおり（閉じて、回答ごとの状態を捨てる）。ほかのページ（精度）からは、ID を消してからホームへ移る。
 - **ほかのページ（`/accuracy`）で項目を押す** → 開く会話の ID を `sessionStorage` に書いてから、ホーム（`/`）へ移る。ホームのチャットは、立ち上がったときに保存された ID を見て、開き直す。
-- **ログイン中は、`/accuracy` から `/` へ（ロゴ・ブラウザーの戻る）戻っても、`sessionStorage` に会話 ID があれば、最後に開いていた会話を開き直す**（決定。いまは、ほかのページへ移ると会話が消える。「新しい会話」は ID を消してから移るので、開き直さない）。
+- **ログイン中は、`/accuracy` から `/` へ（ロゴ・ブラウザーの戻る）戻っても、`sessionStorage` に会話 ID があれば、最後に開いていた会話を開き直す**（決定。ログインしていないときは、ほかのページへ移ると会話が消える。「新しい会話」は ID を消してから移るので、開き直さない）。
 
 #### 7.1.4 開き直し（再開）
 
@@ -719,7 +719,7 @@ IGN の公開タイル配信を直接読む（標準地図 Plan IGN・2014 年�
 
 0. 開き直しの始めに、拡大ビューを「新しい会話」と同じ状態へ戻す（閉じて、回答ごとの状態を捨てる。§7.1.4 の 1）。
 1. 開き直した会話の回答を並べても、**拡大ビューは開かず、画面は替わらない**（回答が届いたときと同じ。§7）。そのため、読み上げ・スクロール・フォーカスの移動も無い。
-2. **待つ:** 規則 3 の比較は、`GET /api/health`（`HealthProvider`）の読み込みが終わってから（成功・失敗どちらでも）、1 回だけ行う（終わるまでの扱いは、実装のときに決める。未確認）。
+2. **待つ:** 規則 3 の比較は、`GET /api/health`（`HealthProvider`）の読み込みが終わってから（成功・失敗どちらでも）、1 回だけ行う。終わるまでは、規則 4 と同じに、拡大ビューへ進むボタンを押せなくし、図と写真を出さない（注意書きは、別の解析結果と分かってから出す）。
 3. **解析結果（run）が変わっていたら、その回答は「別の解析結果に基づく回答」として扱う**（拡大ビューを開かせない。規則 4）。回答ごとに、作ったときの run といまの run を比べる:
    - 作ったとき: 回答の `results` の `provenance.run_id`（`refusal` には無い）と、その回答の `run_created_at`（§2.3.2・§4.4）〔J4〕。
    - いま: `GET /api/health` の `run.run_id` と `run.created_at`（`HealthProvider` が持つ）。
@@ -728,7 +728,7 @@ IGN の公開タイル配信を直接読む（標準地図 Plan IGN・2014 年�
    - 回答に `provenance` があるのに `run_created_at` が null のときは、別の解析結果と見る（安全側）。`refusal` だけの回答は、run に依らないので、別の解析結果とは見ない。
    - 現在の run が分からない（health の取得に失敗）ときも、別の解析結果と見る（食い違いを見せない側に倒す）。
    - 残る穴: 後処理の `--created` で、同じ時刻を明示して入れ直した場合は見分けられない（ADR 0006 の未確認）。
-4. 別の解析結果の回答があるときは、会話の先頭に注意書き「この会話の一部は、いまとは別の解析結果に基づいています。件数や地図は、いまのデータと食い違うことがあります。」を 1 行出す。**その回答のカードの、拡大ビューへ進むボタンは、押せなくし、回答の中の図（地図・グラフ）は出さない**（ボタン: 地図の表示の「地図で見る」、候補の一覧の写真のカード。回答の下の「表示を切り替える」は出さない。図は、いまのデータで描くので、食い違った地図・グラフを見せない。押すと、いまのデータに無い地区・候補を開いてしまう。質問の例のボタン〔`ask`〕は、新しい質問を送るだけなので、そのまま使える）。カードの数字・文は、保存された値のまま読める。**検出画像のカードと候補の一覧は、写真も読み込まない**（検出画像は、写真を押すボタンも出さない。件数の回答は、写真のカードを出さない）〔J5〕（保存された画像の URL は、別の解析結果では、無い候補・別の建物を指しうるため。代わりに「別の解析結果の写真は表示しません」と出す。この 1 点は、ユーザー決定の「ボタンを無効にする」への、起草者の追加）。実装の目安: `ChatEntry` に印（例 `staleRun`）を足し、`ResultCard` へ渡して、ボタンの `disabled` と写真の抑止に使い、`ChatPanel` は図（`renderFigure`）を呼ばない（`frontend/components/chat/types.ts`・`ChatPanel.tsx`・`ResultCard.tsx`・`cards.tsx`）。
+4. 別の解析結果の回答があるときは、会話の先頭に注意書き「この会話の一部は、いまとは別の解析結果に基づいています。件数や地図は、いまのデータと食い違うことがあります。」を 1 行出す。**その回答のカードの、拡大ビューへ進むボタンは、押せなくし、回答の中の図（地図・グラフ）は出さない**（ボタン: 地図の表示の「地図で見る」、候補の一覧の写真のカード。回答の下の「表示を切り替える」は出さない。図は、いまのデータで描くので、食い違った地図・グラフを見せない。押すと、いまのデータに無い地区・候補を開いてしまう。質問の例のボタン〔`ask`〕は、新しい質問を送るだけなので、そのまま使える）。カードの数字・文は、保存された値のまま読める。**検出画像のカードと候補の一覧は、写真も読み込まない**（検出画像は、写真を押すボタンも出さない。件数の回答は、写真のカードを出さない）〔J5〕（保存された画像の URL は、別の解析結果では、無い候補・別の建物を指しうるため。代わりに「別の解析結果の写真は表示しません」と出す。この 1 点は、ユーザー決定の「ボタンを無効にする」への、起草者の追加）。実装: `ChatPanel` が、回答ごとに `runCheck` で `staleRun` を決め、`ResultCard` へ渡して、ボタンの `disabled` と写真の抑止に使い、図（`renderFigure`）を呼ばない（`frontend/components/chat/conversation.ts`・`types.ts`・`ChatPanel.tsx`・`ResultCard.tsx`・`cards.tsx`）。
 
 **理由:** 回答の `results` は、その時点の run（`kind` が `synthetic` か `real` かも含む）の値で、候補 ID（`c-x-y-n`）・地区の `filter` も run ごとに違う。解析結果は、読み込み直すと入れ替わる（`python -m pipeline.load`。表示するのは最新の run）。合成データで話した会話を、実データになってから開くと、カードの件数と地図が食い違う。TownScan は、「古い run の画面を作らない」とする（DocuNavi は、保存した検索範囲がいま見えないとき〔`scope_unavailable`〕、範囲を主張せず、続きは保存された範囲で探す）。
 
@@ -766,7 +766,7 @@ DocuNavi の `ThreadSidebar` と同じ。
 |---|---|---|
 | E1 | `scripts/verify.sh repo` が合格 | 統合 |
 | E2 | `pipeline` の単体テストが合格（タイル計算・ベクトル化・正解の建物データの読み込み・評価指標・分類・固定の値の経路・地区名を、合成データで） | pipeline |
-| E3 | `scripts/test-go.sh`（`guard_numbers`・範囲外の拒否・画像の切り出し・DB を使うもの）と、`scripts/verify.sh loader`（ローダーの冪等性）が合格 | api・loader |
+| E3 | `scripts/test-go.sh`（数字の検査 `GuardNumbers`・範囲外の拒否・画像の切り出し・DB を使うもの）と、`scripts/verify.sh loader`（ローダーの冪等性）が合格 | api・loader |
 | E4 | `frontend` の型検査・lint・テスト・`next build` が合格 | frontend |
 | E5 | `scripts/dev-up.sh` で 3 つが起動し、`/api/health`・web の `/`・web 経由の `/api/candidates` が応答。3 つの使用メモリを実測して記録 | 統合 |
 | E6 | 実データを読み込み、DB の件数 = `candidates.geojson` の件数 = UI の件数 | メイン |
@@ -800,7 +800,7 @@ DocuNavi の `ThreadSidebar` と同じ。
 
 **データの準備の追加（利用者の行）**〔J7〕: 偽の JWT の `sub` に対応する `auth_user` の行が要る（外部キー・LLM の前の存在の確認）。検査は互いの状態に依存してはならない（H-L1 の「一覧が空」や、H-L4・H-L5 の件数は、同じ利用者を別の検査が使うと順序で壊れる）ので、**検査ごとに別の利用者を使う**:
 
-- `scripts/test-contract.sh` の、データを読み込む段のあと（`auth_user` の表ができたあと）に、使い捨ての DB へ、**検査用の利用者を十分な人数（既定 200 人。`CONTRACT_HISTORY_USERS`）**入れる（`docker exec` で `psql`。`INSERT INTO auth_user (id, name, email, "emailVerified") SELECT … FROM generate_series(1, 200) …`）。`id` は `ct_user_000001` の形（`sub` の規則 `[A-Za-z0-9_-]{8,64}` に合う）。契約の検査自身は DB に触れない。
+- `scripts/test-contract.sh` の、データを読み込む段のあと（`auth_user` の表ができたあと）に、使い捨ての DB へ、**検査用の利用者を十分な人数**（既定 200 人。`CONTRACT_HISTORY_USERS`）入れる（`docker exec` で `psql`。`INSERT INTO auth_user (id, name, email, "emailVerified") SELECT … FROM generate_series(1, 200) …`）。`id` は `ct_user_000001` の形（`sub` の規則 `[A-Za-z0-9_-]{8,64}` に合う）。契約の検査自身は DB に触れない。
 - 検査は、`fresh_user()`（`contract/support/fakes.py`。fixture は `contract/conftest.py`。同じ実行の中で重ならない `sub` を返す。プールを使い切ったら、はっきり失敗する）で利用者を取る。`make_token(sub=…)` で別の利用者の JWT を作れる（`fakes.py` の `make_token(**overrides)` が `claims` の項目を上書きする）。**行の無い利用者**（H-A4）は、プールの外の固定の `sub`（例 `ct_nouser_000001`）。
 - 後始末はしない（DB は、実行ごとの使い捨て）。**`history` 構成は、使い捨ての DB 専用**（同じ DB に 2 回流すと、利用者が新しくならず、H-L1 などが落ちる）。この制約と、手で用意するときの SQL は、`contract/README.md` の「データの準備」にある。
 
@@ -831,13 +831,13 @@ DocuNavi の `ThreadSidebar` と同じ。
 | H-D3 | 本当に消える | history | 消した ID に同じ ID で chat → 新しい会話で、発言の取得が 2 件（古い発言が戻らない） | `test_user_can_delete_their_own_thread`（履歴そのものが消えている） |
 | H-C1 | 追記 | history | 同じ ID に 2 往復 → 同じ会話に追記（一覧は 1 件）。順は `seq` どおり | `test_title_is_the_first_user_message_even_after_more_turns` |
 | H-C2 | 同じ ID を別の人が使う | history | A と B が同じ `conversation_id` で chat → 別々の会話。互いの発言が見えない。B の送信で A の会話は変わらない | （`conversation_key` の効果） |
-| H-C3 | 失敗した往復は保存しない | history | 最後が assistant の `messages`（422）・空の発言（422）・**空白だけの発言（U+001F だけ・`　\n\t`。Python の `strip()` と同じ集合で空と判定する）**に `conversation_id` → 保存されない（一覧・発言の数が変わらない） | — |
+| H-C3 | 失敗した往復は保存しない | history | 最後が assistant の `messages`（422）・空の発言（422）・**空白だけの発言**（U+001F だけ・`　\n\t`。Python の `strip()` と同じ集合で空と判定する）に `conversation_id` → 保存されない（一覧・発言の数が変わらない） | — |
 | H-C4 | 質問の上限 | history | 2000 文字は保存でき、発言の取得で同じ文字列。2001 文字は 422（既存）で保存されない | — |
 | H-C5 | 1 会話の発言数の上限（500 件） | history | 250 往復で 500 件に達した会話に続けると 422 `conversation_full`。回答は無く、保存は増えない。別の会話は影響を受けない（模擬モデルで 250 往復。実行は数秒の見込みで、実測はしていない） | — |
 | H-C6 | 結果の往復 | history | 件数・表・比較・地図・検出画像・精度・断りの結果を含む回答を保存し、発言の取得で値が一致（数値・配列の順・入れ子） | （出典が付く回答の検査: `test_thread_messages_endpoint_returns_sources_only_where_present`） |
 | H-C7 | NUL を含む発言 | history | `conversation_id` つきで、`messages` のどれかの `content` に NUL → 422 `validation_error`（`details[].loc` は `["body","messages","<番号>","content"]`）。保存されない。同じ本文を `conversation_id` なしで送ると 200（従来どおり） | — |
 
-**既存の検査へ足すもの（`main`。契約の追加）:** `contract/test_chat_behavior.py` の「空の発言」の例（`"   "`・`"　\n\t"`）に、U+001C〜U+001F だけの発言を足す（Python の `strip()` はこれらを空白と見て 422 にする。Go の `unicode.IsSpace` だけでは通ってしまう。§4.4 の空白の集合）。
+**既存の検査へ足すもの（`main`。契約の追加。実装済み）:** `contract/test_chat_behavior.py` の「空の発言」の例（`"   "`・`"　\n\t"`）に、U+001C〜U+001F だけの発言を足した（Python の `strip()` はこれらを空白と見て 422 にする。Go の `unicode.IsSpace` だけでは通ってしまう。§4.4 の空白の集合）。
 
 **契約にしない（Go のテスト `go test -race`・保守コマンドのテストに持つ）:**
 
@@ -848,6 +848,6 @@ DocuNavi の `ThreadSidebar` と同じ。
 - ログに、質問の本文・題名・`results`・生の利用者 ID・会話 ID が出ない（ログを捕まえて確かめる。**`AccessLog` がテンプレートで記録する**こと、どのルートにも合わない要求は `?` になること）。
 - 保守コマンド: 既定は削除しない・`--apply` で消す・境界（ちょうど N 日）・`--older-than-days 0` を断る・件数だけ表示。
 
-**画面（Vitest。`frontend` のテスト）**: 一覧の 6 つの状態・2 段階の削除・生成中の無効化・開き直し（取得中・失敗・404 の文）・**開き直した会話で、拡大ビューが開かない・画面が替わらない（読み上げ・スクロール・フォーカスの移動が無い）こと**・解析結果が違う回答の扱い（**`run_id` が同じで `run_created_at` が違う場合**・health が取れない場合・`refusal` だけの回答）・トークンの取り直し（60 秒前・401 で 1 回）・期限切れのときの保存なしの送り直し（**以降の送信に `conversation_id` を付けない**・注記は 1 回）・`conversation_full` で「もう一度送る」を出さない・**未ログインでは履歴の API も `/api/auth/token` も呼ばない**・`sessionStorage` の扱い（未ログインで消す・新しい会話で消す・最初の回答が届いてから書く）。DocuNavi の `Threads.test.tsx` の観点に合わせる。
+**画面（Vitest。`frontend` のテスト）**: 一覧の状態（§7.1.2 の表の 7 行）・2 段階の削除・生成中の無効化・開き直し（取得中・失敗・404 の文）・**開き直した会話で、拡大ビューが開かない・画面が替わらない（読み上げ・スクロール・フォーカスの移動が無い）こと**・解析結果が違う回答の扱い（**`run_id` が同じで `run_created_at` が違う場合**・health が取れない場合・`refusal` だけの回答）・トークンの取り直し（60 秒前・401 で 1 回）・期限切れのときの保存なしの送り直し（**以降の送信に `conversation_id` を付けない**・注記は 1 回）・`conversation_full` で「もう一度送る」を出さない・**未ログインでは履歴の API も `/api/auth/token` も呼ばない**・`sessionStorage` の扱い（未ログインで消す・新しい会話で消す・最初の回答が届いてから書く）。DocuNavi の `Threads.test.tsx` の観点に合わせる。
 
-確認できていないことは「確認済み」と書かない。実データでの精度は、12 地区・初期値の閾値という限定つきの数字である。
+確認できていないことは「確認済み」と書かない。アプリの写真（12 地区。IGN の配信タイル）での精度は測っていない（§6）。分類の閾値は、未検証の初期値である（§5）。
