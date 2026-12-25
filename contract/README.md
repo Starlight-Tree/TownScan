@@ -35,6 +35,8 @@ CONTRACT_PHASES=history scripts/test-contract.sh -k h_l5   # 開発用: 履歴�
 API_BASE_URL=http://127.0.0.1:8600 CONTRACT_VARIANT=main python -m pytest contract   # contract/ の依存（requirements.txt）が要る
 ```
 
+**同じ API に続けて流すと、API が前の実行の鍵を覚えているので（10 分。未知の鍵 ID の取り直しは 60 秒に 1 回まで）、`/api/me` の検査が落ちることがある**（API を起動し直す。`scripts/test-contract.sh` は毎回起動し直す）。
+
 | 環境変数 | 意味 |
 |---|---|
 | `API_BASE_URL` | 叩く API（既定 `http://127.0.0.1:8500`）。合成データの run（`synthetic-test`）が入っていなければ、検査を始めずに止まる（開発用の API に流して、大量の失敗を出さないため） |
@@ -127,7 +129,7 @@ FROM generate_series(1, 200) AS n;
 - API は、環境変数（`compose.yaml` の api と同じ名前: `DATABASE_URL`・`TILES_DIR`・`LLM_PROVIDER`〔`mock`〕・`AUTH_ISSUER`・`AUTH_JWKS_URL`・`AUTH_AUDIENCE`）だけで構成され、引数なしの起動（イメージの CMD）で 8000 番の `/api/*` を待ち受ける。非 root で、読み取り専用のルートファイルシステムと、書き込めない `/work` でも起動すること。
 - **スキーマの適用**: 構成 `empty` は、表を先に作ってから（`pipeline.db.apply_schema`）API を起動する。Go の API は起動時にも `schema.sql`・`auth.sql`・`history.sql` を適用する（`auth_` の表は画面のサーバーが使う）。
 
-偽の JWKS サーバー（`support/fakes.py`）は検査のプロセスの中で動き、API はコンテナの名前（`townscan-contract-runner`）で取りに来る。鍵は実行ごとに作る（EC P-256 を 2 つ。使えない鍵: EdDSA・RSA・P-384・kid 無し・暗号化用）。**同じ API に続けて流すと、API が前の実行の鍵を覚えているので（10 分。未知の鍵 ID の取り直しは 60 秒に 1 回まで）、`/api/me` の検査が落ちることがある**（API を起動し直す。`scripts/test-contract.sh` は毎回起動し直す）。
+偽の JWKS サーバー（`support/fakes.py`）は検査のプロセスの中で動き、API はコンテナの名前（`townscan-contract-runner`）で取りに来る。鍵は実行ごとに作る（EC P-256 を 2 つ。使えない鍵: EdDSA・RSA・P-384・kid 無し・暗号化用）。
 
 ## 実装の内部の検査
 

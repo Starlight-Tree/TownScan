@@ -25,6 +25,8 @@ Next.js 16（App Router・TypeScript strict・Node 24）。仕様は [../docs/sp
 | `components/AppSidebar.tsx`・`components/AppBanners.tsx` | 左のサイドパネル（JobNavi・DocuNavi と同じ）と、本文の上の合成データ・API 不通のバナー |
 | `app/(site)/`・`app/(auth)/` | 枠つきの 2 ページ（`/`・`/accuracy`）・ログイン |
 
+## API の転送と地図
+
 - API: ブラウザからは同じオリジンの `/api/*` だけを呼ぶ。転送は `proxy.ts`（実行時の環境変数 `API_URL`。既定 `http://127.0.0.1:8500`）。ただし `/api/auth/*`（ログイン）は転送せず、この画面のサーバー（`app/api/auth/[...all]/route.ts`）が受ける。
   `next.config` の `rewrites` はビルド時に転送先が固定されるため使っていない（実測）。
 - 地図: Leaflet 1.9.4。IGN の公開タイル配信（標準地図 Plan IGN・2014 年と 2024 年の BD ORTHO）を直接読む。
@@ -54,7 +56,7 @@ JobNavi・DocuNavi と同じ作り: Better Auth 1.7.18（版は固定）が、�
 
 ブラウザーで開く URL は、`BETTER_AUTH_URL` と同じホスト（`http://localhost:3500`）にする。Cookie はホストごとなので、`127.0.0.1` で開くと、Google から戻ったあとのログインの印が見えない（一般論からの注意）。
 
-ブラウザーから API を呼ぶ（同じオリジンの `/api/*`）。API へ JWT を渡すのは、会話の履歴（下）だけ。API の `GET /api/me` は、JWT を JWKS（`/api/auth/jwks`）で検証して `{sub, email, name, picture}` を返す入口で、アカウントのロジックの確認用。
+API へ JWT を渡すのは、会話の履歴（下）だけ。API の `GET /api/me` は、JWT を JWKS（`/api/auth/jwks`）で検証して `{sub, email, name, picture}` を返す入口で、アカウントのロジックの確認用。
 
 テストは、Better Auth と Google をモックする（`lib/session.test.ts`・`actions/auth.test.ts`・`app/api/auth/[...all]/route.test.ts` ほか）。本物の Google との往復は、自動のテストでは確かめない（手で確かめる）。
 

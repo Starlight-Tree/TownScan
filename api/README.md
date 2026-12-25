@@ -2,11 +2,17 @@
 
 TownScan の API（[ADR 0005](../docs/decisions/0005-api-in-go.md)）。土台・読み取り API・認証・検出画像・チャット（模擬モデルと Gemini）・会話の履歴があり、`compose.yaml` の api は、この Go の API。最初は Python（FastAPI）で作ったが、Go へ置き換え、Python の API は 2026-11-25 に消した（最後の版は、コミット `e9a6614` の `backend/`。コードのコメントの `backend/app/…` は、そこを指す）。
 
-- 作ってある: `GET /api/health`・`/api/areas`・`/api/candidates`・`/api/candidates.geojson`・`/api/candidates/{id}`・`/api/metrics`・`POST /api/chat`（模擬モデルと Gemini。下の「チャット」）
-- 認証: `GET /api/me`（JWT を JWKS の公開鍵で検証。下の「認証」）
-- 検出画像: `GET /api/candidates/{id}/image`（写真タイルの切り出しと輪郭の描画。`internal/imaging`。消した Python の API の Pillow と構造が同じで、画素は平均絶対差 1.07 ほどだった）
-- 会話の履歴（ログイン中だけ）: `GET /api/conversations`・`GET /api/conversations/{id}/messages`・`DELETE /api/conversations/{id}`（どれも `Authorization: Bearer`・`Cache-Control: no-store`）と、`POST /api/chat` の任意の `conversation_id`（付けたときだけ、回答と一緒に保存する）。表は `internal/store/sql/history.sql`（API の起動のたびに流れる）。仕様は `docs/spec-prototype.md` §2.3・ADR 0006。保存期間の掃除は `history-cleanup`（下）
-- 作らない: `/api/docs`・OpenAPI（契約は `docs/spec-prototype.md` §4.4 と `contract/` が持つ）
+| 入口 | 中身 |
+|---|---|
+| `GET /api/health`・`/api/areas`・`/api/candidates`・`/api/candidates.geojson`・`/api/candidates/{id}`・`/api/metrics` | 読み取り |
+| `GET /api/candidates/{id}/image` | 検出画像（写真タイルの切り出しと輪郭の描画。`internal/imaging`） |
+| `POST /api/chat` | チャット（模擬モデルと Gemini。下の「チャット」）。任意の `conversation_id` を付けたときだけ、回答と一緒に保存する |
+| `GET /api/conversations`・`GET /api/conversations/{id}/messages`・`DELETE /api/conversations/{id}` | 会話の履歴（ログイン中だけ。どれも `Authorization: Bearer`・`Cache-Control: no-store`） |
+| `GET /api/me` | 認証（JWT を JWKS の公開鍵で検証。下の「認証」） |
+
+- `/api/docs`・OpenAPI は作らない（契約は `docs/spec-prototype.md` §4.4 と `contract/` が持つ）。
+- 検出画像は、消した Python の API の Pillow と構造が同じで、画素は平均絶対差 1.07 ほどだった。
+- 会話の履歴の表は `internal/store/sql/history.sql`（API の起動のたびに流れる）。仕様は `docs/spec-prototype.md` §2.3・ADR 0006。保存期間の掃除は `history-cleanup`（下）。
 
 振る舞いの正本は `docs/spec-prototype.md` と `contract/`（HTTP から見える振る舞い）。JSON のキー・型・並び順・数の書式（Python の `100.0`・`1e-05`）・検証エラーの文言・307 の Location・405 の本文は、置き換え前の Python の API と**バイト列が同じ**になるように作った（差分検査は、Python の API を消したので無い。形は `contract/` と Go のテストが守る）。
 
@@ -72,7 +78,9 @@ Python との意図した違い（応答の外から見える規則は同じ。�
 
 - **Gemini（`LLM_PROVIDER=gemini`）**: `GEMINI_API_KEY`（必須。`LLM_PROVIDER=gemini` のときだけ読む）・`GEMINI_MODEL`（既定 `gemini-3.5-flash-lite`）。キーが無い・形が不正なときは、黙って模擬に落とさず、`config.Validate` と `chat.New` が起動を止める（DB を待つ前。キーは文に入れない）。Go の API 自体は、環境変数が無いときは模擬（契約の検査・テストはこれ）。開発の既定の gemini は `compose.yaml` が `LLM_PROVIDER` を渡して選ぶ（2026-11-25）。`mock` のときは Gemini の設定を読みもしない。
   - 役割は「どのツールを呼ぶか」と「結果の説明文」だけ（`gemini_model.go`）。ただし、件数・候補の一覧・写真・精度・お断りの結果 1 件だけの回答は、本文をコードが作る（仕様 §4.5）。座標・ID は書かせない。数字は結果に書かれている値だけ書いてよく、返答文は `GuardNumbers` が結果と照合して検査する（止めるのは数字とカードの位置の語だけ。数字以外の主張は検査の外。ADR 0009）。結果（`results`）は、模擬と同じく `Registry` が DB から作る。モデルへの往復は最大 4 回・ツール呼び出しは最大 6 件・返答文は 1000 文字まで。
-  - 失敗（キーが無効・429・5xx・タイムアウト・壊れた応答・候補が無い／拒否・往復やツール呼び出しの上限超過）は、`*chat.LLMError` になり、`POST /api/chat` は **502** `{"error":{"code":"llm_unavailable","message":"いまは LLM が応答できません。少し待ってからもう一度お試しください"}}`（模擬には切り替えない。本文は Python と同じ）。**再試行は 1 回**（要求ごと。HTTP 5xx・タイムアウト・接続エラーだけを、1 秒待ってやり直す。4xx〔429 を含む〕・壊れた応答は、やり直さない。残りの期限が 5 秒を切るときも、やり直さない）。**1 回の呼び出しの待ちは 20 秒、チャット 1 回の要求の全体の期限は 27 秒**（`chat.RequestDeadline`）。frontend の Next.js が `/api/*` を転送するときの待ち（既定 30 秒）より前に、502 を返せる。
+  - **失敗と 502**: 失敗（キーが無効・429・5xx・タイムアウト・壊れた応答・候補が無い／拒否・往復やツール呼び出しの上限超過）は、`*chat.LLMError` になり、`POST /api/chat` は **502** `{"error":{"code":"llm_unavailable","message":"いまは LLM が応答できません。少し待ってからもう一度お試しください"}}`（模擬には切り替えない。本文は Python と同じ）。
+  - **再試行は 1 回**（要求ごと。HTTP 5xx・タイムアウト・接続エラーだけを、1 秒待ってやり直す。4xx〔429 を含む〕・壊れた応答は、やり直さない。残りの期限が 5 秒を切るときも、やり直さない）。
+  - **期限**: 1 回の呼び出しの待ちは 20 秒、チャット 1 回の要求の全体の期限は 27 秒（`chat.RequestDeadline`）。frontend の Next.js が `/api/*` を転送するときの待ち（既定 30 秒）より前に、502 を返せる。
   - **キー・URL・質問や返答の本文・Google のエラー本文は、ログにも応答にも出さない。** ログと 502 に出すのは、失敗の種類（`rate_limit`・`server`・`timeout` など）・HTTP の状態・Google の理由の定数（`INVALID_ARGUMENT` など。定数の形のものだけ）まで。キーは URL に付けず、ヘッダー `x-goog-api-key` で送る（Python と同じ）。リダイレクト（3xx）は追わない（キーを別のホストへ送らないため。失敗 `http_error`）。`GeminiConfig`・`geminiClient` は、`%v`・`%+v`・`%#v`・JSON のどれで書いても、キーを出さない。
   - エンドポイント（`chat.GeminiConfig.BaseURL`）・待ち・期限は、テストが偽のサーバーへ向け、短い値に差し替えるための設定で、**環境変数では変えられない**（キーを別の宛先へ送る設定を、環境に持たせないため）。テストは `net/http/httptest` の偽サーバーだけを使い、実 Gemini には、つながない。
 - `Deps.Chat` が nil なら、`/api/chat` のルートは作らない（404）。
