@@ -368,7 +368,7 @@ describe('サイドパネルの一覧（ConversationList）', () => {
       const [shown, setShown] = useState(true);
       return shown ? <ConversationList onPick={closesOnPick ? () => setShown(false) : undefined} /> : null;
     }
-    let finish = (_response: Response) => {};
+    let finish: (response: Response) => void = () => {};
     router.on('DELETE /api/conversations/c1', () => new Promise<Response>((resolve) => (finish = resolve)));
     writeConversationId('c1');
     render(
