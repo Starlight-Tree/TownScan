@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"townscan/api/internal/store"
 )
 
 // 返答文の文面。数字は、文章のテンプレートに直接は書かない（固定の年を除く）。ツールの結果の値だけを入れる（さらに GuardNumbers が検査する）。
@@ -110,9 +112,9 @@ const maxNamedAreas = 3
 
 // countSubjects は、分類を指定した件数の呼び名。分類の名前は本文に出さず、何の条件かは分かるように、モデルが確認した事実で言う。
 var countSubjects = map[string]string{
-	"confirmed_new":     "モデルが 2024 年の写真だけで見つけた候補",
-	"existing_omission": "モデルが 2014 年の写真でも見つけた候補",
-	"uncertain":         "判定できていない候補",
+	store.ClassConfirmedNew:     "モデルが 2024 年の写真だけで見つけた候補",
+	store.ClassExistingOmission: "モデルが 2014 年の写真でも見つけた候補",
+	store.ClassUncertain:        "判定できていない候補",
 }
 
 // candidateSubject は、件数と一覧の本文の主語（分類の指定と、範囲）。

@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"time"
 
@@ -103,7 +104,7 @@ func (f *fakeData) ListAreas(context.Context, string) ([]store.Area, error) {
 func (f *fakeData) matching(flt store.Filter) []store.Candidate {
 	var out []store.Candidate
 	for _, c := range f.cands {
-		if flt.AreaIDs != nil && !contains(flt.AreaIDs, c.AreaID) {
+		if flt.AreaIDs != nil && !slices.Contains(flt.AreaIDs, c.AreaID) {
 			continue
 		}
 		if flt.Class != "" && c.Class != flt.Class {
@@ -180,7 +181,7 @@ func (f *fakeData) AreaUnionBBox(_ context.Context, _ string, areaIDs []string) 
 	f.note("AreaUnionBBox")
 	var out *[4]pyjson.Float
 	for _, a := range f.areas {
-		if areaIDs != nil && !contains(areaIDs, a.ID) {
+		if areaIDs != nil && !slices.Contains(areaIDs, a.ID) {
 			continue
 		}
 		if out == nil {

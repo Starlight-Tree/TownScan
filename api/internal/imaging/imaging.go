@@ -65,6 +65,21 @@ var pngEncoder = png.Encoder{CompressionLevel: png.BestSpeed}
 // Years は、写真の年の許可リスト。
 var Years = []int{2014, 2024}
 
+// Ref は、候補の写真 1 枚の URL（詳細 API の images と、チャットの写真の結果）。
+type Ref struct {
+	Year int    `json:"year"`
+	URL  string `json:"url"`
+}
+
+// Refs は、候補の写真の URL を、年（Years）の順に並べたもの。大きさは DefaultSize。
+func Refs(candidateID string) []Ref {
+	refs := make([]Ref, 0, len(Years))
+	for _, y := range Years {
+		refs = append(refs, Ref{Year: y, URL: fmt.Sprintf("/api/candidates/%s/image?year=%d&size=%d", candidateID, y, DefaultSize)})
+	}
+	return refs
+}
+
 // 上限（Python には無い。巨大・壊れた入力でメモリー・時間を食わないための、Go 側の守り）
 const (
 	// 写真ファイルの大きさ。z18 の 256x256 の PNG は数十 KB

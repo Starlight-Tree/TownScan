@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -243,7 +244,7 @@ func checkResultShape(t *testing.T, q string, r Result) {
 	}
 	str := func(k string) string { s, _ := m[k].(string); return s }
 	if m["type"] == "refusal" {
-		if !contains(refusalReasons, str("reason")) || str("message") == "" {
+		if !slices.Contains(refusalReasons, str("reason")) || str("message") == "" {
 			t.Errorf("%q: 断りの形 %v", q, m)
 		}
 		if _, ok := m["suggestions"].([]any); !ok {

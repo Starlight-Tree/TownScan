@@ -17,9 +17,6 @@ var (
 	sizeRange   = httpx.IntRange{Ge: imaging.MinSize, Le: imaging.MaxSize}
 )
 
-// msgFieldRequired は、必須の引数が無いときの文（Pydantic v2 の "Field required"）
-const msgFieldRequired = "Field required"
-
 // imageAPI は、GET /api/candidates/{id}/image。写真は TILES_DIR から読む。
 type imageAPI struct {
 	*api
@@ -43,7 +40,7 @@ func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 	q := httpx.ParseQuery(r.URL.RawQuery)
 	year := 0
 	if v, ok := q.Get("year"); !ok {
-		errs.Add("query", "year", msgFieldRequired)
+		errs.Add("query", "year", pdFieldRequired)
 	} else if msg := yearLiteral.Check(v); msg != "" {
 		errs.Add("query", "year", msg)
 	} else {
@@ -67,13 +64,8 @@ func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 	if run == nil {
 		return
 	}
-	cand, err := h.d.Store.GetCandidate(r.Context(), run.RunID, id)
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
+	cand := h.requireCandidate(w, r, run, id)
 	if cand == nil {
-		httpx.WriteError(w, apierr.CandidateNotFound())
 		return
 	}
 

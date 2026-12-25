@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"townscan/api/internal/imaging"
 	"townscan/api/internal/pyjson"
 	"townscan/api/internal/store"
 )
@@ -125,10 +126,7 @@ type CompareResult struct {
 }
 
 // ImageRef は、検出画像の URL（年ごと）。
-type ImageRef struct {
-	Year int    `json:"year"`
-	URL  string `json:"url"`
-}
+type ImageRef = imaging.Ref
 
 // DetectionImageResult は、候補 1 棟の 2014・2024 年の写真（type: detection_image）。
 type DetectionImageResult struct {
@@ -195,9 +193,9 @@ func newRefusal(reason, message string, suggestions []string) RefusalResult {
 
 // 分類の表示名（candidates.class → 画面・返答文に出す名前）。backend/app/queries.py の CLASS_LABELS と同じ
 var classLabels = map[string]string{
-	"confirmed_new":     "2014 年は未検出",
-	"existing_omission": "2014 年も検出",
-	"uncertain":         "未判定",
+	store.ClassConfirmedNew:     "2014 年は未検出",
+	store.ClassExistingOmission: "2014 年も検出",
+	store.ClassUncertain:        "未判定",
 }
 
 // 未判定の候補は、理由（candidates.reason）で呼び分ける
@@ -208,7 +206,7 @@ var heldLabels = map[string]string{
 
 // candidateLabel は、候補 1 件の呼び名。未判定で理由が分かるときは、理由の呼び名。
 func candidateLabel(class, reason string) string {
-	if class == "uncertain" {
+	if class == store.ClassUncertain {
 		if label, ok := heldLabels[reason]; ok {
 			return label
 		}

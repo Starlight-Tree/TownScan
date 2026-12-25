@@ -10,11 +10,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"townscan/api/internal/apierr"
 	"townscan/api/internal/httpx"
+	"townscan/api/internal/imaging"
 	"townscan/api/internal/pyjson"
 	"townscan/api/internal/store"
 )
@@ -59,13 +59,7 @@ var (
 	offsetRange        = httpx.IntRange{Ge: 0, Le: 1_000_000}
 )
 
-const (
-	defaultLimit = 50
-	// 詳細の images の URL に入る大きさ（backend/app/chat/tools.py の IMAGE_SIZE）と、写真の年（imaging.py の YEARS）
-	imageSize = 512
-)
-
-var imageYears = []int{2014, 2024}
+const defaultLimit = 50
 
 // New は、読み取りのルートを持つルーターを返す。
 func New(d Deps) *httpx.Router {
@@ -119,6 +113,20 @@ func (a *api) requireRun(w http.ResponseWriter, r *http.Request) *store.Run {
 		return nil
 	}
 	return run
+}
+
+// requireCandidate は、run の候補 1 件。無ければ 404（candidate_not_found）を書いて nil。エラーのときも書いて nil。
+func (a *api) requireCandidate(w http.ResponseWriter, r *http.Request, run *store.Run, id string) *store.Candidate {
+	cand, err := a.d.Store.GetCandidate(r.Context(), run.RunID, id)
+	if err != nil {
+		a.fail(w, err)
+		return nil
+	}
+	if cand == nil {
+		httpx.WriteError(w, apierr.CandidateNotFound())
+		return nil
+	}
+	return cand
 }
 
 // writeJSON は、JSON を書く。本文を作れなかったら 500。
@@ -289,11 +297,6 @@ func (a *api) candidatesGeoJSON(w http.ResponseWriter, r *http.Request, _ httpx.
 
 // ---- GET /api/candidates/{candidate_id} ----
 
-type imageRef struct {
-	Year int    `json:"year"`
-	URL  string `json:"url"`
-}
-
 // candidateDetail は、詳細。Summary の項目のあとに、根拠・形・説明・画像の URL・出どころ（Python の dict の並びと同じ）。
 // 写真の切り出しに要る地区のタイル番号（tile_x・tile_y）は、応答に含めない。
 type candidateDetail struct {
@@ -302,7 +305,7 @@ type candidateDetail struct {
 	Geometry       json.RawMessage  `json:"geometry"`
 	ExplanationKey string           `json:"explanation_key"`
 	Explanation    string           `json:"explanation"`
-	Images         []imageRef       `json:"images"`
+	Images         []imaging.Ref    `json:"images"`
 	Provenance     store.Provenance `json:"provenance"`
 }
 
@@ -320,18 +323,9 @@ func (a *api) candidateDetail(w http.ResponseWriter, r *http.Request, p httpx.Pa
 	if run == nil {
 		return
 	}
-	cand, err := a.d.Store.GetCandidate(r.Context(), run.RunID, id)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
+	cand := a.requireCandidate(w, r, run, id)
 	if cand == nil {
-		httpx.WriteError(w, apierr.CandidateNotFound())
 		return
-	}
-	images := make([]imageRef, 0, len(imageYears))
-	for _, y := range imageYears {
-		images = append(images, imageRef{Year: y, URL: fmt.Sprintf("/api/candidates/%s/image?year=%d&size=%d", cand.ID, y, imageSize)})
 	}
 	a.writeJSON(w, httpx.ContentTypeJSON, candidateDetail{
 		Summary:        cand.Summary,
@@ -339,7 +333,7 @@ func (a *api) candidateDetail(w http.ResponseWriter, r *http.Request, p httpx.Pa
 		Geometry:       cand.Geometry,
 		ExplanationKey: cand.Reason,
 		Explanation:    store.Explanation(cand.Reason),
-		Images:         images,
+		Images:         imaging.Refs(cand.ID),
 		Provenance:     store.CandidateProvenance(*run),
 	})
 }

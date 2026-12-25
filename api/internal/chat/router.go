@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -97,7 +98,7 @@ func (m *MockModel) slots(text string) slots {
 	// Python は、matched に足す一覧を先に作ってから足す（同じ ID が 2 回書かれていれば、2 回入る）
 	var extra []string
 	for _, id := range explicitIDs {
-		if known[id] && !contains(matched, id) {
+		if known[id] && !slices.Contains(matched, id) {
 			extra = append(extra, id)
 		}
 	}
@@ -114,7 +115,7 @@ func (m *MockModel) slots(text string) slots {
 	for _, c := range []struct {
 		key string
 		r   rule
-	}{{"confirmed_new", ruleClsNew}, {"existing_omission", ruleClsOmit}, {"uncertain", ruleClsUnc}} {
+	}{{store.ClassConfirmedNew, ruleClsNew}, {store.ClassExistingOmission, ruleClsOmit}, {store.ClassUncertain, ruleClsUnc}} {
 		if c.r.matches(text) {
 			foundCls = append(foundCls, c.key)
 		}
@@ -133,15 +134,6 @@ func (m *MockModel) slots(text string) slots {
 func clampLimit(digits string) int {
 	n, _ := decimalInt(digits)
 	return min(max(n, 1), maxListLimit)
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 // refuse は、断りのツール呼び出し。

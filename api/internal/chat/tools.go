@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"townscan/api/internal/imaging"
 	"townscan/api/internal/pyjson"
 	"townscan/api/internal/store"
 )
@@ -27,8 +28,6 @@ const (
 	maxListLimit = 50
 	// 地図に渡す候補 ID の上限（応答の大きさの保険。超えたら、件数は実数のまま「上位 N 件」と明示する）
 	defaultMaxFocusIDs = 5000
-	// 検出画像の URL に入る大きさ（検出画像の API の既定と同じ）
-	imageSize = 512
 )
 
 // Data は、ツールが DB に求めること。*store.Store が満たす。テストは偽の実装を差し込む。
@@ -144,18 +143,10 @@ func wardNames(args Args) ([]string, error) {
 		raw = append(raw, args.Ward)
 	}
 	raw = append(raw, args.Wards...)
-	seen := map[string]bool{}
-	var out []string
-	for _, w := range raw {
-		if w == "" {
-			return nil, toolErr("out_of_scope", "市町村の指定が正しくありません。")
-		}
-		if !seen[w] {
-			seen[w] = true
-			out = append(out, w)
-		}
+	if slices.Contains(raw, "") {
+		return nil, toolErr("out_of_scope", "市町村の指定が正しくありません。")
 	}
-	return out, nil
+	return dedupe(raw), nil
 }
 
 // resolveAreas は、引数（area_ids / area_id / ward / wards）から、地区の id の一覧（nil = 全地区）と、表示用の名前を作る。
@@ -199,7 +190,8 @@ func resolveAreas(tc *ToolContext, args Args) ([]string, string, error) {
 			return nil, "", toolErr("no_data", "指定の地区が見つかりません。")
 		}
 	}
-	ids = sortedUnique(ids)
+	ids = dedupe(ids) // ここの ids は、空にならない
+	sort.Strings(ids)
 	if len(wards) > 0 {
 		return ids, strings.Join(wards, "・"), nil
 	}
@@ -213,19 +205,6 @@ func resolveAreas(tc *ToolContext, args Args) ([]string, string, error) {
 	return ids, strings.Join(names, "・"), nil
 }
 
-func sortedUnique(in []string) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // cleanCls は、分類の引数。空なら指定なし。知らない分類は不正な引数。
 func cleanCls(args Args) (string, error) {
 	if args.Cls == "" {
@@ -237,30 +216,76 @@ func cleanCls(args Args) (string, error) {
 	return args.Cls, nil
 }
 
-func filterInfo(ids []string, cls, scope string) FilterInfo {
-	info := FilterInfo{Cls: cls, Scope: scope} // scope は、表示用の名前（仕様の filter に足した項目）
+// target は、ツールの対象（地区と分類の条件）。
+type target struct {
+	ids   []string // 地区の id。nil なら全地区
+	scope string   // 地区の表示用の名前
+	cls   string   // 分類。"" なら指定なし
+}
+
+// resolveTarget は、引数から対象を決める。地区 → 分類の順に確かめる。
+func resolveTarget(tc *ToolContext, args Args) (target, error) {
+	ids, scope, err := resolveAreas(tc, args)
+	if err != nil {
+		return target{}, err
+	}
+	cls, err := cleanCls(args)
+	if err != nil {
+		return target{}, err
+	}
+	return target{ids: ids, scope: scope, cls: cls}, nil
+}
+
+func (t target) filter() store.Filter { return store.Filter{AreaIDs: t.ids, Class: t.cls} }
+
+func (t target) info() FilterInfo {
+	info := FilterInfo{Cls: t.cls, Scope: t.scope} // scope は、表示用の名前（仕様の filter に足した項目）
 	switch {
-	case len(ids) == 1:
-		info.AreaID = ids[0]
-	case len(ids) > 1:
-		info.AreaIDs = ids
+	case len(t.ids) == 1:
+		info.AreaID = t.ids[0]
+	case len(t.ids) > 1:
+		info.AreaIDs = t.ids
 	}
 	return info
 }
 
-func imageURL(candidateID string, year int) string {
-	return "/api/candidates/" + candidateID + "/image?year=" + strconv.Itoa(year) + "&size=" + strconv.Itoa(imageSize)
+// clsText は、題に出す分類の呼び名（「…」つき）。分類の指定が無ければ all。
+func (t target) clsText(all string) string {
+	if t.cls == "" {
+		return all
+	}
+	return "「" + classLabels[t.cls] + "」"
+}
+
+// areaNameOf は、候補の地区の名前。無ければ地区の id。
+func areaNameOf(c store.Summary) string {
+	if c.AreaName != nil && *c.AreaName != "" {
+		return *c.AreaName
+	}
+	return c.AreaID
+}
+
+// candidateByID は、id の候補。無ければ断り。
+func candidateByID(ctx context.Context, tc *ToolContext, id string) (*store.Candidate, error) {
+	cand, err := tc.Data.GetCandidate(ctx, tc.Run.RunID, id)
+	if err != nil {
+		return nil, err
+	}
+	if cand == nil {
+		return nil, toolErr("no_data", "その候補は見つかりません。")
+	}
+	return cand, nil
 }
 
 func provenance(tc *ToolContext) store.Provenance { return store.CandidateProvenance(tc.Run) }
 
 func countOf(c store.AreaCounts, key string) int64 {
 	switch key {
-	case "confirmed_new":
+	case store.ClassConfirmedNew:
 		return c.ConfirmedNew
-	case "existing_omission":
+	case store.ClassExistingOmission:
 		return c.ExistingOmission
-	case "uncertain":
+	case store.ClassUncertain:
 		return c.Uncertain
 	}
 	return c.Total
@@ -269,21 +294,17 @@ func countOf(c store.AreaCounts, key string) int64 {
 // ---- ツール ----
 
 func countCandidates(ctx context.Context, tc *ToolContext, args Args) (Result, error) {
-	ids, scope, err := resolveAreas(tc, args)
+	t, err := resolveTarget(tc, args)
 	if err != nil {
 		return nil, err
 	}
-	cls, err := cleanCls(args)
-	if err != nil {
-		return nil, err
-	}
-	counts, err := tc.Data.CountByClass(ctx, tc.Run.RunID, store.Filter{AreaIDs: ids, Class: cls})
+	counts, err := tc.Data.CountByClass(ctx, tc.Run.RunID, t.filter())
 	if err != nil {
 		return nil, err
 	}
 	keys := store.ClassKeys
-	if cls != "" {
-		keys = []string{cls}
+	if t.cls != "" {
+		keys = []string{t.cls}
 	}
 	breakdown := make([]Breakdown, 0, len(keys))
 	var total int64
@@ -292,22 +313,20 @@ func countCandidates(ctx context.Context, tc *ToolContext, args Args) (Result, e
 		total += counts.Of(k)
 	}
 	var held []Breakdown
-	if cls == "" || cls == "uncertain" {
+	if t.cls == "" || t.cls == store.ClassUncertain {
 		held = heldBreakdown(counts)
 	}
-	title := "候補の件数（" + scope + "）"
 	var overall *Overall
-	if cls != "" {
-		title = "「" + classLabels[cls] + "」の件数（" + scope + "）"
-		all, err := tc.Data.CountByClass(ctx, tc.Run.RunID, store.Filter{AreaIDs: ids})
+	if t.cls != "" {
+		all, err := tc.Data.CountByClass(ctx, tc.Run.RunID, store.Filter{AreaIDs: t.ids})
 		if err != nil {
 			return nil, err
 		}
 		overall = &Overall{Total: all.Sum(), Uncertain: all.Uncertain}
 	}
 	return CountResult{
-		Type: "count", Title: title, Total: total, Breakdown: breakdown, Held: held, Overall: overall,
-		Filter: filterInfo(ids, cls, scope), Provenance: provenance(tc), Ranking: rankAreas(tc.Areas, ids, cls), TileSideM: tileSideM,
+		Type: "count", Title: t.clsText("候補") + "の件数（" + t.scope + "）", Total: total, Breakdown: breakdown, Held: held, Overall: overall,
+		Filter: t.info(), Provenance: provenance(tc), Ranking: rankAreas(tc.Areas, t.ids, t.cls), TileSideM: tileSideM,
 	}, nil
 }
 
@@ -355,54 +374,38 @@ func listLimit(args Args) int {
 }
 
 func listCandidates(ctx context.Context, tc *ToolContext, args Args) (Result, error) {
-	ids, scope, err := resolveAreas(tc, args)
+	t, err := resolveTarget(tc, args)
 	if err != nil {
 		return nil, err
 	}
-	cls, err := cleanCls(args)
-	if err != nil {
-		return nil, err
-	}
-	total, items, err := tc.Data.ListCandidates(ctx, tc.Run.RunID, store.Filter{AreaIDs: ids, Class: cls}, store.SortAreaDesc, listLimit(args), 0)
+	total, items, err := tc.Data.ListCandidates(ctx, tc.Run.RunID, t.filter(), store.SortAreaDesc, listLimit(args), 0)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]CandidateRow, 0, len(items))
 	for _, c := range items {
-		area := c.AreaID
-		if c.AreaName != nil && *c.AreaName != "" {
-			area = *c.AreaName
-		}
-		rows = append(rows, CandidateRow{ID: c.ID, Area: area, Class: candidateLabel(c.Class, c.Reason), AreaM2: c.AreaM2})
+		rows = append(rows, CandidateRow{ID: c.ID, Area: areaNameOf(c), Class: candidateLabel(c.Class, c.Reason), AreaM2: c.AreaM2})
 	}
-	what := "候補"
-	if cls != "" {
-		what = "「" + classLabels[cls] + "」"
-	}
-	info := filterInfo(ids, cls, scope)
+	info := t.info()
 	return TableResult{
-		Type: "table", Title: what + "の一覧（" + scope + "・面積の大きい順）",
+		Type: "table", Title: t.clsText("候補") + "の一覧（" + t.scope + "・面積の大きい順）",
 		Columns: []Column{{"id", "候補 ID"}, {"area", "地区"}, {"class", "分類"}, {"area_m2", "面積（m²）"}},
 		Rows:    rows, Total: total, Shown: len(rows), Provenance: provenance(tc), Filter: &info,
 	}, nil
 }
 
 func compareAreas(_ context.Context, tc *ToolContext, args Args) (Result, error) {
-	ids, scope, err := resolveAreas(tc, args)
-	if err != nil {
-		return nil, err
-	}
-	cls, err := cleanCls(args)
+	t, err := resolveTarget(tc, args)
 	if err != nil {
 		return nil, err
 	}
 	var areas []store.Area // 地区の並び（タイルの行・列の順）のまま、絞り込む
 	for _, a := range tc.Areas {
-		if ids == nil || contains(ids, a.ID) {
+		if t.ids == nil || slices.Contains(t.ids, a.ID) {
 			areas = append(areas, a)
 		}
 	}
-	key := cls
+	key := t.cls
 	if key == "" {
 		key = "total"
 	}
@@ -418,13 +421,9 @@ func compareAreas(_ context.Context, tc *ToolContext, args Args) (Result, error)
 	for _, a := range areas {
 		items = append(items, CompareItem{AreaID: a.ID, Name: a.Name, Ward: a.Ward, Counts: a.Counts})
 	}
-	by := "候補の合計"
-	if cls != "" {
-		by = "「" + classLabels[cls] + "」"
-	}
 	return CompareResult{
-		Type: "compare", Title: "地区ごとの比較（" + scope + "・" + by + "の多い順）", Items: items, SortKey: key,
-		Provenance: provenance(tc), Filter: filterInfo(ids, cls, scope),
+		Type: "compare", Title: "地区ごとの比較（" + t.scope + "・" + t.clsText("候補の合計") + "の多い順）", Items: items, SortKey: key,
+		Provenance: provenance(tc), Filter: t.info(),
 	}, nil
 }
 
@@ -432,24 +431,13 @@ func compareAreas(_ context.Context, tc *ToolContext, args Args) (Result, error)
 // 分類の指定が無ければ、全分類で最大（言葉どおりに選ぶ。誤検出が出ることもある。ADR 0013）。
 func pickCandidate(ctx context.Context, tc *ToolContext, args Args) (*store.Candidate, error) {
 	if args.CandidateID != "" {
-		cand, err := tc.Data.GetCandidate(ctx, tc.Run.RunID, args.CandidateID)
-		if err != nil {
-			return nil, err
-		}
-		if cand == nil {
-			return nil, toolErr("no_data", "その候補は見つかりません。")
-		}
-		return cand, nil
+		return candidateByID(ctx, tc, args.CandidateID)
 	}
-	ids, _, err := resolveAreas(tc, args)
+	t, err := resolveTarget(tc, args)
 	if err != nil {
 		return nil, err
 	}
-	cls, err := cleanCls(args)
-	if err != nil {
-		return nil, err
-	}
-	_, items, err := tc.Data.ListCandidates(ctx, tc.Run.RunID, store.Filter{AreaIDs: ids, Class: cls}, store.SortAreaDesc, 1, 0)
+	_, items, err := tc.Data.ListCandidates(ctx, tc.Run.RunID, t.filter(), store.SortAreaDesc, 1, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -470,15 +458,11 @@ func showCandidate(ctx context.Context, tc *ToolContext, args Args) (Result, err
 	if err != nil {
 		return nil, err
 	}
-	areaName := cand.AreaID
-	if cand.AreaName != nil && *cand.AreaName != "" {
-		areaName = *cand.AreaName
-	}
-	caption := fmt.Sprintf("%s・面積 約 %s m²。", areaName, pyFixed(float64(cand.AreaM2), 0)) +
+	caption := fmt.Sprintf("%s・面積 約 %s m²。", areaNameOf(cand.Summary), pyFixed(float64(cand.AreaM2), 0)) +
 		"輪郭は機械が抽出した範囲で、確定ではありません。"
 	return DetectionImageResult{
 		Type: "detection_image", Title: "候補 " + cand.ID + " の写真（2014 年と 2024 年）", CandidateID: cand.ID, Class: cand.Class,
-		Images:  []ImageRef{{2014, imageURL(cand.ID, 2014)}, {2024, imageURL(cand.ID, 2024)}},
+		Images:  imaging.Refs(cand.ID),
 		Caption: caption, Provenance: provenance(tc),
 	}, nil
 }
@@ -487,32 +471,25 @@ func showCandidate(ctx context.Context, tc *ToolContext, args Args) (Result, err
 func focusMap(maxIDs int) Handler {
 	return func(ctx context.Context, tc *ToolContext, args Args) (Result, error) {
 		if args.CandidateID != "" {
-			cand, err := tc.Data.GetCandidate(ctx, tc.Run.RunID, args.CandidateID)
+			cand, err := candidateByID(ctx, tc, args.CandidateID)
 			if err != nil {
 				return nil, err
-			}
-			if cand == nil {
-				return nil, toolErr("no_data", "その候補は見つかりません。")
 			}
 			return MapFocusResult{
 				Type: "map_focus", Title: "候補 " + cand.ID + " を地図で表示", BBox: cand.BBox,
 				CandidateIDs: []string{cand.ID}, Provenance: provenance(tc),
 			}, nil
 		}
-		ids, scope, err := resolveAreas(tc, args)
+		t, err := resolveTarget(tc, args)
 		if err != nil {
 			return nil, err
 		}
-		cls, err := cleanCls(args)
-		if err != nil {
-			return nil, err
-		}
-		f := store.Filter{AreaIDs: ids, Class: cls}
+		f := t.filter()
 		candIDs, err := tc.Data.CandidateIDs(ctx, tc.Run.RunID, f, maxIDs)
 		if err != nil {
 			return nil, err
 		}
-		bbox, err := tc.Data.AreaUnionBBox(ctx, tc.Run.RunID, ids)
+		bbox, err := tc.Data.AreaUnionBBox(ctx, tc.Run.RunID, t.ids)
 		if err != nil {
 			return nil, err
 		}
@@ -525,16 +502,13 @@ func focusMap(maxIDs int) Handler {
 			return nil, err
 		}
 		total := counts.Sum()
-		if cls != "" {
-			total = counts.Of(cls)
+		if t.cls != "" {
+			total = counts.Of(t.cls)
 		}
-		what := "候補"
-		if cls != "" {
-			what = "「" + classLabels[cls] + "」"
-		}
-		title := fmt.Sprintf("%sの%s %d 件を地図で表示", scope, what, total)
+		what := t.clsText("候補")
+		title := fmt.Sprintf("%sの%s %d 件を地図で表示", t.scope, what, total)
 		if int64(len(candIDs)) < total {
-			title = fmt.Sprintf("%sの%s %d 件のうち、面積の大きい上位 %d 件を地図で表示", scope, what, total, len(candIDs))
+			title = fmt.Sprintf("%sの%s %d 件のうち、面積の大きい上位 %d 件を地図で表示", t.scope, what, total, len(candIDs))
 		}
 		return MapFocusResult{Type: "map_focus", Title: title, BBox: *bbox, CandidateIDs: candIDs, Provenance: provenance(tc)}, nil
 	}
@@ -701,7 +675,7 @@ func showHelp(_ context.Context, tc *ToolContext, _ Args) (Result, error) {
 // refuseTool は、範囲外の質問を断る。reason が表に無ければ out_of_scope にする。
 func refuseTool(_ context.Context, _ *ToolContext, args Args) (Result, error) {
 	reason := args.Reason
-	if !contains(refusalReasons, reason) {
+	if !slices.Contains(refusalReasons, reason) {
 		reason = "out_of_scope"
 	}
 	message := args.Message

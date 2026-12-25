@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -343,7 +344,7 @@ var refusalYears = []any{"2014", "2024"}
 // suggestions は捨てる（既定の候補が付く）。known は、数として見ない地区名・区名（漢数字を含む名前を、断りの文は書いてよい）。
 func sanitizeRefusalArgs(args map[string]any, known []string) Args {
 	reason := "out_of_scope"
-	if r, ok := args["reason"].(string); ok && contains(refusalReasons, r) {
+	if r, ok := args["reason"].(string); ok && slices.Contains(refusalReasons, r) {
 		reason = r
 	}
 	message := refusalFixed[reason]
@@ -501,6 +502,7 @@ func resolveAreaNames(value any, areas []store.Area) []string {
 	return dedupe(ids)
 }
 
+// dedupe は、重複を除いた写し（最初に出た順）。空なら nil。
 func dedupe(in []string) []string {
 	seen := map[string]bool{}
 	var out []string
