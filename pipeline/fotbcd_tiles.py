@@ -2,12 +2,14 @@
 
 入力はタイルごとの推論の出力（colabio の形・倍率 2.0）、出力は evaluate_fotbcd の --probs に渡せるフォルダ。
 組の画素（Lambert-93・0.2 m）の中心があるタイルの画素の値を、そのまま使う（まわりの値と混ぜない）。
+推論の前に、要るタイルの一覧（年・x・y）だけを書くこともできる（--list）。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from collections.abc import Callable, Iterable
 from functools import lru_cache
 from pathlib import Path
@@ -60,6 +62,28 @@ def _years(pair: fotbcd.Pair) -> dict[str, int]:
     return {"before": int(pair.before_year), "after": int(pair.after_year)}
 
 
+def needed_tiles(pairs: Iterable[fotbcd.Pair]) -> list[tuple[int, int, int]]:
+    """組の全部を覆うタイル (年, x, y)。同じタイルは 1 回だけ。場所・年の順。"""
+    found = {(year, x, y) for p in pairs for x, y in pair_tiles(p) for year in _years(p).values()}
+    return sorted(found, key=lambda t: (t[1], t[2], t[0]))
+
+
+def list_tiles(tar_path, *, dep: str | None = None, exclude: Iterable[tuple[str, str]] = ()) -> dict:
+    """選んだ組を覆うタイルの一覧。正解の枠は使わない。"""
+    tar_path, exclude = Path(tar_path), list(exclude)
+    pairs = fotbcd.select_pairs(fotbcd.read_pairs(tar_path), dep=dep, exclude=exclude)
+    tiles = needed_tiles(pairs)
+    return {
+        "dataset": {"file": tar_path.name, "sha256": ev._sha256(tar_path)},
+        "dep": dep,
+        "excluded_keys": sorted(key for _, key in exclude),
+        "pairs": len(pairs),
+        "z": Z,
+        "places": len({(x, y) for _, x, y in tiles}),
+        "tiles": [{"year": year, "x": x, "y": y} for year, x, y in tiles],
+    }
+
+
 def convert(
     tar_path,
     colab_dir,
@@ -77,9 +101,9 @@ def convert(
     if not inference:
         raise FileNotFoundError(f"推論の記録（meta.json）が無い: {colab_dir}")
     pairs = fotbcd.select_pairs(fotbcd.read_pairs(tar_path), dep=dep, exclude=exclude)
-    needed = {(year, x, y) for p in pairs for x, y in pair_tiles(p) for year in _years(p).values()}
+    needed = needed_tiles(pairs)
     missing = [
-        path.name for year, x, y in sorted(needed) if not (path := colabio.prob_path(colab_dir, year, x, y, SCALE)).is_file()
+        path.name for year, x, y in needed if not (path := colabio.prob_path(colab_dir, year, x, y, SCALE)).is_file()
     ]
     if missing:
         raise FileNotFoundError(f"タイルの推論の出力が {len(missing)} 個足りない（例: {', '.join(missing[:3])}）: {colab_dir}")
@@ -109,10 +133,20 @@ def convert(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--tar", required=True, help="FOTBCD の tar")
-    ap.add_argument("--colab", required=True, help="タイルごとの推論の出力のフォルダ（例: data/townscan/fr2/colab）")
-    ap.add_argument("--out", required=True, help="書き出すフォルダ（空か、まだ無いもの）")
+    ap.add_argument("--colab", help="タイルごとの推論の出力のフォルダ（例: data/townscan/fr2/colab）")
+    ap.add_argument("--out", help="書き出すフォルダ（空か、まだ無いもの）")
+    ap.add_argument("--list", metavar="JSON", help="並べ直さずに、要るタイルの一覧（年・x・y）だけをこのファイルに書く")
     ev.add_pair_options(ap)
     a = ap.parse_args(argv)
+    if bool(a.list) == bool(a.colab or a.out) or (not a.list and not (a.colab and a.out)):
+        ap.error("--colab と --out の両方か、--list だけを渡す")
+    if a.list:
+        listed = list_tiles(a.tar, dep=a.dep, exclude=a.exclude)
+        Path(a.list).write_text(json.dumps(listed, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        years = Counter(t["year"] for t in listed["tiles"])
+        per_year = "・".join(f"{year} 年 {n}" for year, n in sorted(years.items()))
+        print(f"{listed['pairs']} 組・{listed['places']} か所・{len(listed['tiles'])} 枚（{per_year}）→ {a.list}")
+        return 0
     meta = convert(a.tar, a.colab, a.out, dep=a.dep, exclude=a.exclude)
     print(f"書き出し: {a.out}（{meta['arrays']} 個）")
     return 0

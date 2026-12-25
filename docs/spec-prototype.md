@@ -463,6 +463,7 @@ python -m pipeline.evaluate_fotbcd --split val --tar data/fr/download/val-000000
   python -m pipeline.evaluate_fotbcd --split val --tar <val の tar> --probs <並べ直した出力> --fixed 1.0,0.6 --dep 92 --out <結果の JSON>
   ```
 
+  - 推論の前に、要るタイルの一覧だけを出せる: `python -m pipeline.fotbcd_tiles --tar <val の tar> --dep 92 --exclude 92:000000439 92:000000529 --list <一覧の JSON>`。`tiles` は `[{year, x, y}]`（同じタイルは 1 回だけ。場所・年の順）で、`pairs`・`places`（場所の数）も入る。
   - 入力は、`prob_{year}_{x}_{y}_s200.npy` と `meta.json`（§4.1 の `fr2/colab/` と同じ形）。`year` は、組の前後の撮影年。`--dep`・`--exclude` は、評価と同じ値を渡す。FLAIR-HUB を測るときは、学習と重なる組（val は、上の `OVERLAP_KEYS`）を `--exclude` で外す。
   - 組の画素の中心を、Lambert-93 から Web メルカトルに直し、その点があるタイルの画素の値を、そのまま使う（まわりの値と混ぜない）。
   - 要るタイルが 1 枚でも無いか、`meta.json` が無いか、`--out` のフォルダに中身があれば、書く前に止める。

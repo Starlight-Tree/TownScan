@@ -152,6 +152,42 @@ def test_missing_meta_or_used_output_folder_stops(inputs, tmp_path):
         _convert(inputs, tmp_path / "probs", dep="92")
 
 
+# ---- 要るタイルの一覧 ----
+
+def test_list_covers_the_pairs_once_for_each_year(tmp_path):
+    """原点の組が 3 つ。0 と 1 は同じ場所で 2014・2024 年、2 は県 13 で 2014・2023 年。"""
+    docs = {}
+    for key, dep, after in (("000000000", "92", "2024"), ("000000001", "92", "2024"), ("000000002", "13", "2023")):
+        docs[key] = doc([], dep=dep, years=("2014", after))
+        docs[key]["image"]["patch_bounds"] = ORIGIN_BOUNDS
+    tar = write_tar(tmp_path / "val-000000.tar", docs)
+    places = [(133256, 92733), (133256, 92734), (133257, 92733), (133257, 92734)]  # 上の test_tiles_of_the_origin_pair_by_hand
+
+    out = tmp_path / "tiles.json"
+    assert fotbcd_tiles.main(["--tar", str(tar), "--dep", "92", "--exclude", "92:000000001", "--list", str(out)]) == 0
+    listed = json.loads(out.read_text(encoding="utf-8"))
+    assert [(t["x"], t["y"], t["year"]) for t in listed["tiles"]] == [(x, y, year) for x, y in places for year in (2014, 2024)]
+    assert (listed["pairs"], listed["places"], listed["z"]) == (1, 4, 18)
+    assert (listed["dep"], listed["excluded_keys"]) == ("92", ["000000001"])
+
+    everything = fotbcd_tiles.list_tiles(tar)
+    assert (everything["pairs"], everything["places"], len(everything["tiles"])) == (3, 4, 12)  # 4 か所 × 2014・2023・2024 年
+
+
+def test_listed_tiles_are_exactly_what_the_conversion_needs(inputs, tmp_path):
+    tar, colab, _ = inputs
+    listed = fotbcd_tiles.list_tiles(tar, dep="92")["tiles"]
+    names = {colabio.prob_path(colab, t["year"], t["x"], t["y"], 2.0).name for t in listed}
+    assert names == {f.name for f in colab.glob("prob_*.npy")}
+
+
+@pytest.mark.parametrize("extra", [[], ["--colab", "c"], ["--out", "o"], ["--colab", "c", "--out", "o", "--list", "l.json"]])
+def test_list_and_conversion_are_separate_commands(tmp_path, extra, capsys):
+    with pytest.raises(SystemExit):
+        fotbcd_tiles.main(["--tar", str(tmp_path / "val-x.tar"), *extra])
+    assert "--list だけ" in capsys.readouterr().err
+
+
 # ---- 組を絞る指定 ----
 
 def _three():
