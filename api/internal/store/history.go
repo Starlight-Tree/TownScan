@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -150,27 +151,15 @@ func (s *Store) SaveTurn(ctx context.Context, t Turn) error {
 
 // ListConversations は、本人の会話を、更新が新しい順（同時刻は id の昇順）に、MaxConversationsPerUser 件まで。無ければ空。
 func (s *Store) ListConversations(ctx context.Context, userID string) ([]ConversationSummary, error) {
-	c, err := s.conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Release()
-	rows, err := c.Query(ctx,
+	return queryRows(ctx, s, scanConversation,
 		"SELECT id, title, created_at, updated_at FROM conversations WHERE user_id = $1 ORDER BY updated_at DESC, id ASC LIMIT $2",
 		userID, MaxConversationsPerUser)
-	if err != nil {
-		return nil, classify(err)
-	}
-	defer rows.Close()
-	out := []ConversationSummary{}
-	for rows.Next() {
-		var v ConversationSummary
-		if err := rows.Scan(&v.ID, &v.Title, &v.CreatedAt, &v.UpdatedAt); err != nil {
-			return nil, classify(err)
-		}
-		out = append(out, v)
-	}
-	return out, classify(rows.Err())
+}
+
+func scanConversation(rows pgx.Rows) (ConversationSummary, error) {
+	var v ConversationSummary
+	err := rows.Scan(&v.ID, &v.Title, &v.CreatedAt, &v.UpdatedAt)
+	return v, classify(err)
 }
 
 // ConversationMessages は、本人の会話の発言を、古い順（seq の昇順）に返す。会話が無い（他人の会話を含む）ときは found=false。

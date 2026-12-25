@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 	"math"
+
+	"townscan/api/internal/store"
 )
 
 // 輪郭の色と線種（色だけに頼らない）。backend/app/imaging.py の CLASS_STYLE と同じ。
@@ -27,9 +29,9 @@ const maxOutlineCoordinate = 1e6
 // styleFor は、分類の見た目。知らない分類は uncertain（Python の CLASS_STYLE.get(cls, CLASS_STYLE["uncertain"]) と同じ）。
 func styleFor(class string) style {
 	switch class {
-	case "confirmed_new":
+	case store.ClassConfirmedNew:
 		return styleConfirmedNew
-	case "existing_omission":
+	case store.ClassExistingOmission:
 		return styleExistingOmission
 	default:
 		return styleUncertain

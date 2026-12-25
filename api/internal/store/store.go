@@ -20,7 +20,14 @@ import (
 )
 
 // 候補の分類（candidates.class の CHECK 制約と同じ 3 つ）
-var ClassKeys = []string{"confirmed_new", "existing_omission", "uncertain"}
+const (
+	ClassConfirmedNew     = "confirmed_new"
+	ClassExistingOmission = "existing_omission"
+	ClassUncertain        = "uncertain"
+)
+
+// ClassKeys は、分類の一覧（内訳・検証の文に出す順）。
+var ClassKeys = []string{ClassConfirmedNew, ClassExistingOmission, ClassUncertain}
 
 // Sort は、候補一覧の並び順。許可リストにある値だけ（利用者の値を SQL に入れない）。
 type Sort string
@@ -106,6 +113,30 @@ func (s *Store) conn(ctx context.Context) (*pgxpool.Conn, error) {
 		return nil, classify(err)
 	}
 	return c, nil
+}
+
+// queryRows は、一覧の問い合わせ 1 本を流し、1 行ずつ scan で読む。無ければ空の一覧（nil ではない）。
+// scan のエラーは、そのまま返す（DB のエラーは scan の側で classify を通す。値の書き直しの失敗は DB の不調ではないので、通さない）。
+func queryRows[T any](ctx context.Context, s *Store, scan func(pgx.Rows) (T, error), sql string, args ...any) ([]T, error) {
+	c, err := s.conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Release()
+	rows, err := c.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer rows.Close()
+	out := []T{}
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, classify(rows.Err())
 }
 
 // ---- 型。JSON の名前・並びは、Python の API の応答と同じ ----
@@ -245,46 +276,36 @@ func (s *Store) RunCounts(ctx context.Context, runID string) (Counts, error) {
 
 // ListAreas は、run の地区を、タイルの行・列の順に返す（候補数つき）。
 func (s *Store) ListAreas(ctx context.Context, runID string) ([]Area, error) {
-	c, err := s.conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Release()
-	rows, err := c.Query(ctx,
+	return queryRows(ctx, s, scanArea,
 		"SELECT a.id, a.name, a.ward, a.municipality, a.west, a.south, a.east, a.north,"+
 			" a.centroid_lon, a.centroid_lat,"+
-			" count(c.id) FILTER (WHERE c.class = 'confirmed_new'),"+
-			" count(c.id) FILTER (WHERE c.class = 'existing_omission'),"+
-			" count(c.id) FILTER (WHERE c.class = 'uncertain'),"+
+			" count(c.id) FILTER (WHERE c.class = '"+ClassConfirmedNew+"'),"+
+			" count(c.id) FILTER (WHERE c.class = '"+ClassExistingOmission+"'),"+
+			" count(c.id) FILTER (WHERE c.class = '"+ClassUncertain+"'),"+
 			" count(c.id)"+
 			" FROM areas a LEFT JOIN candidates c ON c.run_id = a.run_id AND c.area_id = a.id"+
 			" WHERE a.run_id = $1 GROUP BY a.run_id, a.id ORDER BY a.y, a.x", runID)
-	if err != nil {
-		return nil, classify(err)
+}
+
+func scanArea(rows pgx.Rows) (Area, error) {
+	var a Area
+	var name, ward *string
+	var w, so, e, n, clon, clat float64
+	if err := rows.Scan(&a.ID, &name, &ward, &a.Municipality, &w, &so, &e, &n, &clon, &clat,
+		&a.Counts.ConfirmedNew, &a.Counts.ExistingOmission, &a.Counts.Uncertain, &a.Counts.Total); err != nil {
+		return Area{}, classify(err)
 	}
-	defer rows.Close()
-	out := []Area{}
-	for rows.Next() {
-		var a Area
-		var name, ward *string
-		var w, so, e, n, clon, clat float64
-		if err := rows.Scan(&a.ID, &name, &ward, &a.Municipality, &w, &so, &e, &n, &clon, &clat,
-			&a.Counts.ConfirmedNew, &a.Counts.ExistingOmission, &a.Counts.Uncertain, &a.Counts.Total); err != nil {
-			return nil, classify(err)
-		}
-		// 地区名の取得に失敗した地区でも、画面が文字列として扱えるように埋める（名前→id、区→空）
-		a.Name = a.ID
-		if name != nil && *name != "" {
-			a.Name = *name
-		}
-		if ward != nil {
-			a.Ward = *ward
-		}
-		a.BBox = [4]pyjson.Float{pyjson.Float(w), pyjson.Float(so), pyjson.Float(e), pyjson.Float(n)}
-		a.Centroid = [2]pyjson.Float{pyjson.Float(clon), pyjson.Float(clat)}
-		out = append(out, a)
+	// 地区名の取得に失敗した地区でも、画面が文字列として扱えるように埋める（名前→id、区→空）
+	a.Name = a.ID
+	if name != nil && *name != "" {
+		a.Name = *name
 	}
-	return out, classify(rows.Err())
+	if ward != nil {
+		a.Ward = *ward
+	}
+	a.BBox = [4]pyjson.Float{pyjson.Float(w), pyjson.Float(so), pyjson.Float(e), pyjson.Float(n)}
+	a.Centroid = [2]pyjson.Float{pyjson.Float(clon), pyjson.Float(clat)}
+	return a, nil
 }
 
 // filterSQL は、WHERE の断片と、その引数（$1 は run_id）。断片は固定で、値は引数で渡す。
@@ -368,36 +389,26 @@ func (s *Store) ListCandidates(ctx context.Context, runID string, f Filter, sort
 
 // CandidateFeatures は、地図用の候補（面積の大きい順）。
 func (s *Store) CandidateFeatures(ctx context.Context, runID string, f Filter) ([]Feature, error) {
-	c, err := s.conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Release()
 	where, args := filterSQL(runID, f)
-	rows, err := c.Query(ctx,
+	return queryRows(ctx, s, scanFeature,
 		"SELECT c.id, c.area_id, c.class, c.area_m2, c.geom, c.reason FROM candidates c WHERE "+where+" ORDER BY c.area_m2 DESC, c.id ASC", args...)
+}
+
+func scanFeature(rows pgx.Rows) (Feature, error) {
+	var id, areaID, class, reason string
+	var area float64
+	var geom json.RawMessage
+	if err := rows.Scan(&id, &areaID, &class, &area, &geom, &reason); err != nil {
+		return Feature{}, classify(err)
+	}
+	g, err := pyjson.Normalize(geom)
 	if err != nil {
-		return nil, classify(err)
+		return Feature{}, err // DB の不調ではないので、classify を通さない
 	}
-	defer rows.Close()
-	out := []Feature{}
-	for rows.Next() {
-		var id, areaID, class, reason string
-		var area float64
-		var geom json.RawMessage
-		if err := rows.Scan(&id, &areaID, &class, &area, &geom, &reason); err != nil {
-			return nil, classify(err)
-		}
-		g, err := pyjson.Normalize(geom)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, Feature{
-			Type: "Feature", ID: id, Geometry: g,
-			Properties: FeatureProps{ID: id, Class: class, AreaM2: pyjson.Float(area), AreaID: areaID, Reason: reason},
-		})
-	}
-	return out, classify(rows.Err())
+	return Feature{
+		Type: "Feature", ID: id, Geometry: g,
+		Properties: FeatureProps{ID: id, Class: class, AreaM2: pyjson.Float(area), AreaID: areaID, Reason: reason},
+	}, nil
 }
 
 // GetCandidate は、候補 1 件（詳細用）。無ければ nil。

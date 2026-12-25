@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/jackc/pgx/v5"
+
 	"townscan/api/internal/pyjson"
 )
 
@@ -23,11 +25,11 @@ type ClassCounts struct {
 // Of は、分類（candidates.class の値）の件数。知らない分類は 0。
 func (c ClassCounts) Of(class string) int64 {
 	switch class {
-	case "confirmed_new":
+	case ClassConfirmedNew:
 		return c.ConfirmedNew
-	case "existing_omission":
+	case ClassExistingOmission:
 		return c.ExistingOmission
-	case "uncertain":
+	case ClassUncertain:
 		return c.Uncertain
 	}
 	return 0
@@ -58,11 +60,11 @@ func (s *Store) CountByClass(ctx context.Context, runID string, f Filter) (Class
 			return ClassCounts{}, classify(err)
 		}
 		switch class {
-		case "confirmed_new":
+		case ClassConfirmedNew:
 			out.ConfirmedNew = n
-		case "existing_omission":
+		case ClassExistingOmission:
 			out.ExistingOmission = n
-		case "uncertain":
+		case ClassUncertain:
 			out.Uncertain, out.UncertainEdge, out.UncertainReview = n, edge, review
 		}
 	}
@@ -71,28 +73,16 @@ func (s *Store) CountByClass(ctx context.Context, runID string, f Filter) (Class
 
 // CandidateIDs は、絞り込みに合う候補の id を、面積の大きい順（同じなら id の昇順）に、limit 件まで返す。
 func (s *Store) CandidateIDs(ctx context.Context, runID string, f Filter, limit int) ([]string, error) {
-	c, err := s.conn(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Release()
 	where, args := filterSQL(runID, f)
 	args = append(args, limit)
-	rows, err := c.Query(ctx,
+	return queryRows(ctx, s, scanID,
 		"SELECT c.id FROM candidates c WHERE "+where+" ORDER BY c.area_m2 DESC, c.id ASC LIMIT $"+strconv.Itoa(len(args)), args...)
-	if err != nil {
-		return nil, classify(err)
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, classify(err)
-		}
-		ids = append(ids, id)
-	}
-	return ids, classify(rows.Err())
+}
+
+func scanID(rows pgx.Rows) (string, error) {
+	var id string
+	err := rows.Scan(&id)
+	return id, classify(err)
 }
 
 // AreaUnionBBox は、地区（areaIDs。nil なら run の全地区）をすべて含む箱（西・南・東・北）。地区が 1 つも無ければ nil。
