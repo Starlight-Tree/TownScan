@@ -2,6 +2,8 @@
 
 状態: **承認（2026-11-26。案にユーザーが「y」、直した実画面にも「y」）**。[ADR 0010](0010-candidate-wording-and-count-card.md) の「件数の回答は表で見せる」を改める。呼び名の決まり（[ADR 0010](0010-candidate-wording-and-count-card.md)・[ADR 0011](0011-class-labels-by-observation.md)）は変えない。
 
+**今と違う点（2026-12-26）**: 写真は 2014 年と 2024 年になった（[ADR 0015](0015-move-to-france.md)）。回答の中では、分類も「根拠を見る」も出さない（[ADR 0013](0013-one-view-per-answer.md)）。
+
 ## 背景
 
 - このアプリの主題は画像の検出なのに、件数の回答は本文の次が文字の表で、写真は「詳細」を押すまで見えなかった（ユーザー指摘）。

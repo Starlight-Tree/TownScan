@@ -2,6 +2,8 @@
 
 状態: **承認済み**（ユーザー、2026-11-25「全て承認」。登録のしかたの 2 案のうち、Infisical 案）。スクリプトと起動の分岐は実装済み。**実際の Infisical への登録と、`infisical run` での起動は、ユーザーが `townscan` プロジェクトを作ったあとに行う（この文書の時点では未実行・未確認）。**
 
+**今と違う点（2026-12-26）**: 登録と起動は、Infisical で行っている。手順 4 の `LLM_PROVIDER=gemini` は要らない（既定が Gemini）。`backend/app/config.py` は `api/internal/config/config.go`、`backend/tests/test_login_secrets.py` は `scripts/tests/test_login_secrets.py` に替わった。
+
 ## 決めたこと
 
 - 秘密は、JobNavi・DocuNavi と同じく、**Infisical（プロジェクト `townscan`・環境 `dev`・パス `/`）に置く**。対象は次の 4 つ（名前は、`compose.yaml`・`frontend/lib/auth.ts`・`backend/app/config.py` が実際に読むもの）。
