@@ -2,7 +2,7 @@
 """チャットが、質問ごとに期待したツールを呼ぶかを測る（docs/plan.md の P4 の出口条件）。
 
 手元で動いている API（実データを読み込んだもの）に、1 問ずつ送る。判定するのは、呼んだツールの名前と、
-結果の絞り込み（範囲・分類）か断りの理由と話題（topic）だけ。返答の本文は判定しない（人が読むときは --show-replies）。
+結果の絞り込み（範囲・分類・パネルがある候補だけか）か断りの理由と話題（topic）だけ。返答の本文は判定しない（人が読むときは --show-replies）。
 
 何も付けないと、送らずに件数だけを出す。送るのは --run。API の LLM が実 Gemini のときは、
 質問文とツールの結果が Google へ送られるので、--real も要る。標準ライブラリだけで動く。
@@ -45,7 +45,8 @@ def judge(case: dict, reply: dict) -> list[str]:
         got = (calls[0].get("args") or {}).get("topic")
         if got != case["topic"]:
             problems.append(f"topic: 期待 {case['topic']} / 実際 {got or 'なし'}")
-    for key, want in (case.get("filter") or {}).items():
+    # with_panels は、期待に無いのに付いていたら不合格
+    for key, want in {"with_panels": "", **(case.get("filter") or {})}.items():
         got = (result.get("filter") or {}).get(key, "")
         if got != want:
             problems.append(f"{key}: 期待 {want or '指定なし'} / 実際 {got or '指定なし'}")

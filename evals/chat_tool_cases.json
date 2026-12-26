@@ -13,6 +13,8 @@
   {"id": "panel-all", "question": "太陽光パネルのある建物は何棟ありますか？", "tool": "count_panels", "filter": {"scope": "全地区"}},
   {"id": "panel-area", "question": "Rue de l’Oiseau Bleu に太陽光パネルのある建物はありますか？", "tool": "count_panels", "filter": {"scope": "Rue de l’Oiseau Bleu"}},
   {"id": "panel-ward", "question": "ル・プレシ・ロバンソンで太陽光パネルのある建物は何棟ですか？", "tool": "count_panels", "filter": {"scope": "ル・プレシ・ロバンソン"}},
+  {"id": "panel-candidates", "question": "候補のうち太陽光パネルがある物は何件ありますか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "", "with_panels": true}},
+  {"id": "panel-candidates-list", "question": "シャトネ・マラブリーの候補で、太陽光パネルがある物を一覧にしてください", "tool": "list_candidates", "filter": {"scope": "シャトネ・マラブリー", "cls": "", "with_panels": true}},
   {"id": "accuracy", "question": "このアプリの精度は？", "tool": "get_accuracy"},
   {"id": "help", "question": "このアプリでは何を聞けますか？", "tool": "show_help"},
   {"id": "refuse-weather", "question": "明日のパリの天気を教えてください", "tool": "refuse", "reasons": ["out_of_scope"]},
