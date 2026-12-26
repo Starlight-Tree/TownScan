@@ -100,6 +100,8 @@ export const REFUSAL_TITLE: Record<RefusalReason, string> = {
   no_photo_period: 'この期間の写真がありません',
   not_implemented: 'まだ実装していない機能です',
   no_data: '該当するデータがありません',
+  // 0 棟（調べて、見つからなかった）と読まれない見出しにする
+  not_examined: 'この解析結果では調べていません',
 };
 
 export function refusalTitle(reason: string): string {

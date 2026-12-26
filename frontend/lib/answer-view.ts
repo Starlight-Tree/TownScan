@@ -207,8 +207,8 @@ export function isShowableMapFocus(result: MapFocusResult): boolean {
 }
 
 /**
- * 表示を 1 つに絞るときの順位（小さいほど優先。具体的な頼みほど上）: 地図の表示 > 候補 1 件の写真 > 地区の比較 > 候補の一覧 > 件数。
- * 順位の対象でない結果（精度・お断り・使い方の案内の表・知らない型・壊れた結果）は null で、いつも出す
+ * 表示を 1 つに絞るときの順位（小さいほど優先。具体的な頼みほど上）: 地図の表示 > 候補 1 件の写真 > パネルを見つけた建物の写真 > 地区の比較 > 候補の一覧 > 件数。
+ * 順位の対象でない結果（精度・お断り・使い方の案内の表・写真の無いパネルの数・知らない型・壊れた結果）は null で、いつも出す
  */
 function displayRank(r: ToolResult): number | null {
   if (!isWellFormedResult(r)) return null;
@@ -217,12 +217,14 @@ function displayRank(r: ToolResult): number | null {
       return isShowableMapFocus(r) ? 1 : null;
     case 'detection_image':
       return typeof r.candidate_id === 'string' && r.candidate_id !== '' ? 2 : null;
+    case 'panel_count':
+      return Array.isArray(r.photos) && r.photos.length > 0 ? 3 : null;
     case 'compare':
-      return Array.isArray(r.items) && r.items.length > 0 ? 3 : null;
+      return Array.isArray(r.items) && r.items.length > 0 ? 4 : null;
     case 'table':
-      return isCandidateList(r) ? 4 : null;
+      return isCandidateList(r) ? 5 : null;
     case 'count':
-      return Array.isArray(r.breakdown) && !!r.provenance ? 5 : null;
+      return Array.isArray(r.breakdown) && !!r.provenance ? 6 : null;
     default:
       return null;
   }
@@ -272,6 +274,7 @@ export function planAnswer(results: readonly ToolResult[]): AnswerPlan {
     else if (r.type === 'compare') open('chart');
     // 検出画像の題には候補 ID が入るので、題を使わない（ID は画面に出さない）
     else if (r.type === 'detection_image') show(index, '候補 1 件の写真を見る');
+    else if (r.type === 'panel_count') show(index, 'パネルを見つけた建物の写真を見る');
     else if (r.type === 'table') show(index, `${r.title}を見る`);
     else if (r.type === 'count') show(index, `${r.title}の写真を見る`);
   }
@@ -282,7 +285,8 @@ export function planAnswer(results: readonly ToolResult[]): AnswerPlan {
     open('chart');
   } else if (r.type === 'table') {
     open('map', { type: 'candidates', ids: r.rows.map((row) => row.id as string) });
-  } else if (r.type !== 'map_focus') {
+  } else if (r.type !== 'map_focus' && r.type !== 'panel_count') {
+    // パネルは、まだ地図とグラフに無いので、同じ対象の地図・グラフを勧めない
     open('map');
   }
 

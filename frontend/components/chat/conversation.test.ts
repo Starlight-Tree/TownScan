@@ -50,6 +50,15 @@ describe('解析結果（run）の食い違い（仕様 §7.1.5）', () => {
     expect(runCheck(answer([refusal, count], null), current)).toBe('stale');
   });
 
+  it('「調べていない」（not_examined）の断りは、作ったときの解析結果についての答えなので、run_created_at が違えば別の解析結果', () => {
+    const notExamined: ToolResult = { ...refusal, reason: 'not_examined' };
+    expect(runCheck(answer([notExamined], RUN.created), current)).toBe('fresh');
+    expect(runCheck(answer([notExamined], '2026-11-23T12:00:00+09:00'), current)).toBe('stale');
+    expect(runCheck(answer([notExamined], null), current)).toBe('stale');
+    expect(runCheck(answer([notExamined], RUN.created), { status: 'unknown' })).toBe('stale');
+    expect(runCheck(answer([notExamined], RUN.created), { status: 'pending' })).toBe('pending');
+  });
+
   it('いまの run が分からない（health の取得に失敗・run が無い）ときも、別の解析結果と見る。読み込み中は、まだ決めない（pending）', () => {
     expect(runCheck(answer([count], RUN.created), { status: 'unknown' })).toBe('stale');
     expect(runCheck(answer([count], RUN.created), { status: 'pending' })).toBe('pending');

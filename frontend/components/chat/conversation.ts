@@ -66,6 +66,11 @@ function provenanceRunId(result: unknown): string | null {
   return typeof runId === 'string' ? runId : '';
 }
 
+/** 「調べていない」の断り。作ったときの解析結果についての答えなので、provenance が無くても run に依る（ほかの断りは依らない） */
+function isNotExamined(result: unknown): boolean {
+  return !!result && typeof result === 'object' && (result as { reason?: unknown }).reason === 'not_examined';
+}
+
 /** 開き直した回答が、いまの解析結果に基づくか。fresh=基づく（または run に依らない）・stale=食い違う・pending=health の読み込み待ち */
 export type RunCheck = 'fresh' | 'stale' | 'pending';
 
@@ -74,13 +79,15 @@ export type RunCheck = 'fresh' | 'stale' | 'pending';
  * - 作ったとき: 結果の provenance.run_id と、その回答の run_created_at。
  * - run_id が同じでも、run_created_at が違えば別の解析結果（ローダーは同じ run_id の行を消して入れ直す）。時刻は文字列でなく Date.parse のミリ秒で比べる。
  * - provenance があるのに run_created_at が null なら、別の解析結果（安全側）。refusal だけ（provenance が無い）の回答は、run に依らないので別とは見ない。
+ *   ただし「調べていない」（not_examined）は run に依るので、run_created_at だけで比べる。
  * - いまの run が分からない（health の取得に失敗・run が無い）ときも別の解析結果と見る。
  * 開き直した回答（restored）だけを調べる。この画面で届いた回答は、いまの API が作ったものなので調べない
  */
 export function runCheck(entry: ChatEntry, current: CurrentRun): RunCheck {
   if (entry.role !== 'assistant' || !entry.restored) return 'fresh';
-  const ids = (entry.results ?? []).map(provenanceRunId).filter((id): id is string => id !== null);
-  if (ids.length === 0) return 'fresh';
+  const results = entry.results ?? [];
+  const ids = results.map(provenanceRunId).filter((id): id is string => id !== null);
+  if (ids.length === 0 && !results.some(isNotExamined)) return 'fresh';
   if (current.status === 'pending') return 'pending';
   if (current.status === 'unknown') return 'stale';
   const createdAt = entry.restored.runCreatedAt === null ? Number.NaN : Date.parse(entry.restored.runCreatedAt);

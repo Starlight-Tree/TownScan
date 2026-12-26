@@ -248,7 +248,26 @@ export interface AccuracyResult {
   provenance: Provenance;
 }
 
-export const REFUSAL_REASONS = ['out_of_scope', 'no_photo_period', 'not_implemented', 'no_data'] as const;
+/** 太陽光パネルを見つけた建物の数（2024 年の写真だけ） */
+export interface PanelCountResult {
+  type: 'panel_count';
+  title: string;
+  total: number;
+  photo_year: number;
+  areas_searched: number;
+  areas_with_panels: number;
+  /** 区画の境で切れて、対象の中で 2 回数えている建物の数 */
+  split_buildings: number;
+  tile_side_m: number;
+  /** パネルの面積の合計（参考値。整数に丸めてある） */
+  panel_area_m2: number;
+  /** パネルを見つけた地区の、枠つきの写真（多い順）。1 地区だけの質問では、0 棟でもその地区が入る */
+  photos: Array<{ area_id: string; name: string; buildings: number; url: string }>;
+  filter: ResultFilter;
+  provenance: Provenance;
+}
+
+export const REFUSAL_REASONS = ['out_of_scope', 'no_photo_period', 'not_implemented', 'no_data', 'not_examined'] as const;
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 
 export interface RefusalResult {
@@ -265,6 +284,7 @@ export type ToolResult =
   | MapFocusResult
   | DetectionImageResult
   | AccuracyResult
+  | PanelCountResult
   | RefusalResult;
 
 export type ToolResultType = ToolResult['type'];

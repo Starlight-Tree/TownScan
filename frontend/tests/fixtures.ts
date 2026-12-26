@@ -8,6 +8,7 @@ import type {
   HealthResponse,
   MapFocusResult,
   MetricsResponse,
+  PanelCountResult,
   Provenance,
   RefusalResult,
   TableResult,
@@ -105,6 +106,25 @@ export const accuracy: AccuracyResult = {
   provenance,
 };
 
+/** 太陽光パネルを見つけた建物。2 地区で 3 棟（境で切れた 1 棟つき） */
+export const panelCount: PanelCountResult = {
+  type: 'panel_count',
+  title: '太陽光パネルを見つけた建物（全地区）',
+  total: 3,
+  photo_year: 2024,
+  areas_searched: 12,
+  areas_with_panels: 2,
+  split_buildings: 1,
+  tile_side_m: 100,
+  panel_area_m2: 1316,
+  photos: [
+    { area_id: 'z18-1-2', name: 'テスト地区 01', buildings: 2, url: '/api/areas/z18-1-2/panels/image?size=512' },
+    { area_id: 'z18-2-2', name: 'テスト地区 02', buildings: 1, url: '/api/areas/z18-2-2/panels/image?size=512' },
+  ],
+  filter: { scope: '全地区' },
+  provenance: { ...provenance, photo_years: [2024] },
+};
+
 export const refusal: RefusalResult = {
   type: 'refusal',
   reason: 'out_of_scope',
@@ -112,7 +132,7 @@ export const refusal: RefusalResult = {
   suggestions: ['2014 年は未検出の候補は何件ありますか？', 'このアプリの精度は？'],
 };
 
-export const ALL_RESULTS: ToolResult[] = [count, table, compare, mapFocus, detectionImage, accuracy, refusal];
+export const ALL_RESULTS: ToolResult[] = [count, table, compare, mapFocus, detectionImage, accuracy, panelCount, refusal];
 
 export const areas: AreaSummary[] = [
   {

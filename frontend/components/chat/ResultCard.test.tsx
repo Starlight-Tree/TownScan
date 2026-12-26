@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { AccuracyResult, CandidateClass, CandidateFeature, CandidateReason, CompareResult, CountResult, TableResult, ToolResult } from '../../lib/api-types';
+import type { AccuracyResult, CandidateClass, CandidateFeature, CandidateReason, CompareResult, CountResult, PanelCountResult, TableResult, ToolResult } from '../../lib/api-types';
 import { CandidateFeaturesContext } from '../../lib/candidates-context';
-import { ALL_RESULTS, accuracy, compare, count, countWards, detectionImage, mapFocus, refusal, table } from '../../tests/fixtures';
+import { ALL_RESULTS, accuracy, compare, count, countWards, detectionImage, mapFocus, panelCount, refusal, table } from '../../tests/fixtures';
 import { ResultCard } from './ResultCard';
 import type { ResultActions } from './types';
 
@@ -339,6 +339,7 @@ describe('結果カード: 型ごとの描画', () => {
       ['no_photo_period', 'この期間の写真がありません'],
       ['not_implemented', 'まだ実装していない機能です'],
       ['no_data', '該当するデータがありません'],
+      ['not_examined', 'この解析結果では調べていません'],
     ] as const;
     for (const [reason, heading] of cases) {
       const { unmount } = render(<ResultCard result={{ ...refusal, reason }} actions={makeActions()} />);
@@ -353,7 +354,7 @@ describe('結果カード: 型ごとの描画', () => {
     expect(screen.getAllByText('合成データ').length).toBeGreaterThan(0);
   });
 
-  it('7 種類すべて、描画で例外を出さない', () => {
+  it('どの種類も、描画で例外を出さない', () => {
     for (const result of ALL_RESULTS) {
       const { container, unmount } = render(<ResultCard result={result} actions={makeActions()} />);
       expect(container.textContent).not.toContain('この結果は表示できません');
@@ -405,6 +406,99 @@ describe('結果カード: 想定外の入力', () => {
 // ---- チャットの狭い幅（340px 前後）に収める表・分類の意味・精度・同じ文の重複 ----
 
 /** backend の list_candidates が返す形そのまま（分類は表示名。候補 ID・地区・分類・面積の 4 列） */
+describe('太陽光パネルを見つけた建物の数（panel_count）', () => {
+  const photo = (n: number, buildings = 1) => ({ area_id: `z18-${n}-2`, name: `地区 ${n}`, buildings, url: `/api/areas/z18-${n}-2/panels/image?size=512` });
+  const show = (change: Partial<PanelCountResult> = {}, staleRun = false) => {
+    const actions = makeActions();
+    return { actions, ...render(<ResultCard result={{ ...panelCount, ...change }} actions={actions} staleRun={staleRun} />) };
+  };
+  const cards = () => [...document.querySelectorAll<HTMLElement>('.photo-card')];
+
+  it('2 区画以上: 区画ごとの写真のカード（名前と棟数）、枠の色の説明、参考の面積、出典。枠と見出しは見せない（見出しは読み上げだけ）', () => {
+    show();
+    const card = screen.getByRole('region', { name: panelCount.title });
+    expect(card).toHaveClass('result-card--plain');
+    expect(within(card).getByRole('heading', { name: panelCount.title })).toHaveClass('visually-hidden');
+    expect(cards().map((c) => c.querySelector('button')!.textContent)).toEqual(['テスト地区 012 棟（写真を大きくする）', 'テスト地区 021 棟（写真を大きくする）']);
+    const images = within(card).getAllByRole('img');
+    expect(images.map((i) => i.getAttribute('src'))).toEqual(panelCount.photos.map((p) => p.url));
+    expect(images[0]).toHaveAccessibleName('テスト地区 01の 2024 年の写真。パネルを見つけた建物 2 棟と、パネルの形に枠を描いています');
+    expect(card).toHaveTextContent('パネルを見つけた建物モデルが見つけたパネル');
+    expect(card).toHaveTextContent('パネルの面積は合わせて約 1,316 m²（参考値。正しさは未測定）');
+    expect(card).toHaveTextContent('出典：IGN');
+    // 数の内訳・境の注記は、本文（API が作る）が言う
+    expect(card).not.toHaveTextContent('区画の境');
+  });
+
+  it('写真を押すと、その場で大きくなり、もう一度押すと戻る。質問は送らず、拡大ビューも開かない', async () => {
+    const { actions } = show();
+    const [first, second] = cards();
+    const button = within(first!).getByRole('button');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect([first!.dataset.large, second!.dataset.large]).toEqual(['true', 'false']);
+    await userEvent.click(button);
+    expect([button.getAttribute('aria-expanded'), first!.dataset.large]).toEqual(['false', 'false']);
+    for (const f of Object.values(actions)) expect(f).not.toHaveBeenCalled();
+  });
+
+  it('はじめは 6 区画まで。7 区画からは「全 N 区画を表示」で開く', async () => {
+    const { unmount } = show({ photos: [1, 2, 3, 4, 5, 6].map((n) => photo(n)) });
+    expect(cards()).toHaveLength(6);
+    expect(screen.queryByRole('button', { name: /区画を表示/ })).not.toBeInTheDocument();
+    unmount();
+    show({ photos: [1, 2, 3, 4, 5, 6, 7].map((n) => photo(n)) });
+    expect(cards()).toHaveLength(6);
+    await userEvent.click(screen.getByRole('button', { name: '全 7 区画を表示' }));
+    expect(cards()).toHaveLength(7);
+    await userEvent.click(screen.getByRole('button', { name: '先頭の 6 区画だけ表示' }));
+    expect(cards()).toHaveLength(6);
+  });
+
+  it('1 区画: 写真 1 枚だけ（押すボタンは無い）。0 棟なら、枠の説明と面積を出さず、出典だけ', () => {
+    const { unmount } = show({ photos: [photo(1, 2)] });
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(document.querySelector('.area-photo--single')).not.toBeNull();
+    expect(screen.getByText('モデルが見つけたパネル')).toBeInTheDocument();
+    unmount();
+    show({ total: 0, areas_with_panels: 0, panel_area_m2: 0, photos: [photo(1, 0)] });
+    expect(screen.getByRole('img')).toHaveAccessibleName('地区 1の 2024 年の写真。パネルを見つけた建物は無いので、枠はありません');
+    expect(document.querySelector('.area-notes')!.textContent).toBe('出典：IGN');
+  });
+
+  it('2 区画以上で 0 棟: 写真も説明も出さない（本文だけ）。合成データの印は残す', () => {
+    const none = { total: 0, areas_with_panels: 0, panel_area_m2: 0, photos: [] };
+    const { container, unmount } = show(none);
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    show({ ...none, provenance: { ...panelCount.provenance, run_kind: 'synthetic' } });
+    expect(screen.getByText('合成データ')).toBeInTheDocument();
+  });
+
+  it('別の解析結果の回答: 写真を読み込まず、理由を出す。区画の名前と棟数は読める', () => {
+    const { unmount } = show({}, true);
+    expect(screen.getByText('別の解析結果の写真は表示しません')).toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(cards().map((c) => c.textContent)).toEqual(['テスト地区 012 棟', 'テスト地区 021 棟']);
+    expect(screen.queryByText('出典：IGN')).not.toBeInTheDocument();
+    unmount();
+    show({ photos: [photo(1, 2)] }, true);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('写真を取得できないときは、理由を文字で出す。写真の一覧が無い結果は、壊れた結果として出す', () => {
+    const { unmount } = show({ photos: [photo(1)] });
+    fireEvent.error(screen.getByRole('img'));
+    expect(screen.getByRole('status')).toHaveTextContent('2024 年の写真を取得できませんでした');
+    unmount();
+    show({ photos: undefined });
+    expect(screen.getByText('この結果は表示できません')).toBeInTheDocument();
+  });
+});
+
 const realTable: TableResult = {
   ...table,
   title: '2014 年は未検出候補の一覧（全地区・面積の大きい順）',

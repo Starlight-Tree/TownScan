@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AreaSummary, CandidateFeature, ToolResult } from './api-types';
-import { ALL_RESULTS, accuracy, areas, compare, count, countWards, detail, detectionImage, mapFocus, refusal, table } from '../tests/fixtures';
+import { ALL_RESULTS, accuracy, areas, compare, count, countWards, detail, detectionImage, mapFocus, panelCount, refusal, table } from '../tests/fixtures';
 import {
   answerKey,
   applyExpandRequest,
@@ -291,11 +291,11 @@ describe('拡大ビューの中の操作', () => {
   });
 });
 
-describe('planAnswer（回答の本文の下に出す表示は 1 つ。順位は 地図の表示 > 検出画像 > 比較 > 候補の一覧 > 件数）', () => {
+describe('planAnswer（回答の本文の下に出す表示は 1 つ。順位は 地図の表示 > 検出画像 > パネルの写真 > 比較 > 候補の一覧 > 件数）', () => {
   const labels = (results: ToolResult[]) => planAnswer(results).switches.map((sw) => sw.label);
 
   it('結果が 1 件: その結果が 1 位。図は、比較ならグラフ、地図の表示なら地図。写真と件数は図を出さない', () => {
-    for (const [r, figure] of [[count, null], [countWards, null], [table, null], [detectionImage, null], [compare, 'chart'], [mapFocus, 'map']] as const) {
+    for (const [r, figure] of [[count, null], [countWards, null], [table, null], [detectionImage, null], [panelCount, null], [compare, 'chart'], [mapFocus, 'map']] as const) {
       const plan = planAnswer([r]);
       expect([plan.primary, plan.figure, [...plan.hidden]], r.type).toEqual([0, figure, []]);
     }
@@ -326,6 +326,21 @@ describe('planAnswer（回答の本文の下に出す表示は 1 つ。順位は
     // 検出画像の題には候補 ID が入るので、ボタンには出さない
     expect(labels([mapFocus, detectionImage])).toEqual(['候補 1 件の写真を見る']);
     expect(labels(ALL_RESULTS).length).toBeLessThanOrEqual(2);
+  });
+
+  it('パネルの写真: 検出画像の次で、比較・一覧・件数より先。同じ対象の「地図で見る」「グラフで見る」は出さない（まだ地図とグラフにパネルが無い）', () => {
+    expect(labels([panelCount])).toEqual([]);
+    for (const other of [compare, table, count]) expect(planAnswer([other, panelCount]).primary, other.type).toBe(1);
+    for (const other of [mapFocus, detectionImage]) {
+      const plan = planAnswer([panelCount, other]);
+      expect([plan.primary, [...plan.hidden]], other.type).toEqual([1, [0]]);
+      expect(plan.switches[0], other.type).toEqual({ key: 'show-0', kind: 'show', label: 'パネルを見つけた建物の写真を見る', index: 0 });
+    }
+    // 2 位以下の比較は、グラフを開くボタンで見られる（パネルとは別の結果）
+    expect(labels([panelCount, compare])).toEqual(['グラフで見る']);
+    // 写真の無い 0 棟の結果は、順位に入れない（一緒に出た件数を隠さない）
+    const none = { ...panelCount, total: 0, photos: [] };
+    expect([planAnswer([none]).primary, planAnswer([none, count]).primary]).toEqual([null, 1]);
   });
 
   it('順位の対象でない結果（精度・お断り・使い方の表・壊れた結果）は、いつも出す（隠さない）', () => {

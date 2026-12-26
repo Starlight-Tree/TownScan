@@ -559,6 +559,9 @@ function Sources() {
           <b>建物抽出モデル</b>: IGN の <a href="https://huggingface.co/IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet" target="_blank" rel="noopener noreferrer"><code>IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet</code></a>（Licence Ouverte 2.0〔Etalab 2.0〕。最終更新 2026-04-28）。土地の種類を分けるモデルの、建物の出力を使っています。
         </li>
         <li>
+          <b>太陽光パネルのモデル</b>: <a href="https://huggingface.co/gabrielkasmi/bdappv-models" target="_blank" rel="noopener noreferrer"><code>gabrielkasmi/bdappv-models</code></a>（CC BY 4.0）。学習データは <a href="https://zenodo.org/records/7358126" target="_blank" rel="noopener noreferrer">BDAPPV</a>（作者: Gabriel Kasmi ら。CC BY 4.0。写真は IGN）。基にした重みは Mayer ら 2022「<a href="https://github.com/kdmayer/3D-PV-Locator" target="_blank" rel="noopener noreferrer">3D-PV-Locator</a>」（MIT）で、その学習に使われた写真の提供元は Geobasis NRW（openNRW）です。
+        </li>
+        <li>
           <b>地区の選び方</b>: 公開データ <a href="https://huggingface.co/datasets/abdevd/FOTBCD" target="_blank" rel="noopener noreferrer">FOTBCD</a>（作者: Abdelrrahman Moubane。<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>。IGN の BD ORTHO・BD TOPO が元）の検証用データを使い、新築の多い場所を選びました。FOTBCD の画像と建物の枠は、このアプリに入れていません。
         </li>
         <li>写真を機械学習に使うことは、利用規約に記載がありません。公開する前に、規約を確かめます。</li>
@@ -612,7 +615,7 @@ function Limits({ m }: { m?: MetricsResponse }) {
         <div>
           <b>未実装のもの</b>
           <br />
-          衛星の「変化の当たり」（Google Earth Engine）、屋根の太陽光パネル、人による確認・確定、公開は、まだありません。
+          衛星の「変化の当たり」（Google Earth Engine）、新築の候補と太陽光パネルの掛け合わせ、人による確認・確定、公開は、まだありません。
         </div>
         {m?.holdout && <AbsentLimit m={m} />}
         {m?.reference && <ReferenceLimit />}

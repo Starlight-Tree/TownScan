@@ -66,6 +66,10 @@
   --map-frame: #111827;
   --map-select: #facc15;
   --map-highlight: #fde047;
+  /* 太陽光パネルの写真の枠（建物・パネル・縁）。枠は API が写真に描く（api/internal/imaging/panels.go と同じ値）。候補の分類の色と重ならない組で、写真の上なのでライトとダークで同じ */
+  --frame-building: #ffffff;
+  --frame-panel: #00e5ff;
+  --frame-casing: #10151c;
 }
 
 /* ダークの値は、OS 追従（手動でライトを選んでいない間）と、手動でダークを選んだとき（data-theme）の 2 か所に、同じ内容を書く。CSS では共有できないので、変えるときは両方（theme.test.ts が一致を確かめる）。
@@ -117,6 +121,9 @@
     --map-frame: #e6e8eb;
     --map-select: #facc15;
     --map-highlight: #fde047;
+    --frame-building: #ffffff;
+    --frame-panel: #00e5ff;
+    --frame-casing: #10151c;
   }
 }
 
@@ -166,6 +173,9 @@
   --map-frame: #e6e8eb;
   --map-select: #facc15;
   --map-highlight: #fde047;
+  --frame-building: #ffffff;
+  --frame-panel: #00e5ff;
+  --frame-casing: #10151c;
 }
 
 /* ブラウザー側の部品（スクロールバー・フォーム）の配色も、選んだテーマに合わせる */
@@ -1939,6 +1949,89 @@ p.banner {
 .photo-card:has(.photo-card__open:enabled:hover) .image-pair,
 .photo-open:has(.photo-open__hit:hover) .image-pair {
   filter: brightness(1.12);
+}
+
+/* ---- 太陽光パネルを見つけた区画の写真 ----
+   1 区画 1 枚なので、候補の写真（2 枚組）より細かく、3 列で並べる。押すと、その場で列の幅まで（写真の大きさの 512px まで）広がる */
+.photo-grid--areas {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: 14px 12px;
+}
+
+@media (max-width: 600px) {
+  .photo-grid--areas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.photo-grid--areas .photo-card__open {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 2px;
+  line-height: 1.45;
+}
+
+.photo-grid--areas .photo-card__area {
+  flex: none;
+  font-weight: 700;
+}
+
+.photo-grid--areas .photo-card[data-large='true'] {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 32rem;
+}
+
+.photo-card--text {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.photo-card:has(.photo-card__open:enabled:hover) .area-photo {
+  filter: brightness(1.08);
+}
+
+.area-photo--single {
+  max-width: 32rem;
+}
+
+.area-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 枠の色の説明 */
+.frame-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+.frame-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.frame-key i {
+  width: 16px;
+  height: 12px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--frame-casing), inset 0 0 0 1px var(--frame-casing);
+}
+
+.frame-key .key-building {
+  border: 2.5px solid var(--frame-building);
+}
+
+.frame-key .key-panel {
+  border: 2.5px solid var(--frame-panel);
 }
 
 /* ---- 地図 ----
