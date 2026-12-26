@@ -35,9 +35,14 @@ DATASET = {
     "bytes": 815_923_200,
     "sha256": "83d92ac1bd5b7a32f23dd2c997bb509c615a9383509acb1227a19238065307e0",
 }
-# test は、取得した tar を配布ページの大きさ・ハッシュと照合してからここに書き込み、推論の前にコミットする（仕様 §6.1）。
-# file は val の名前からの見込みで、配布ページでは確かめていない
-TEST_DATASET = {**DATASET, "split": "test", "file": "data/test/test-000000.tar", "bytes": None, "sha256": None}
+# test の大きさとハッシュは、取得した tar と配布ページで一致した値（2026-12-27）。外す組（pipeline/flairhub_overlap_test.json）と一緒に、推論の前に決めた（仕様 §6.1）
+TEST_DATASET = {
+    **DATASET,
+    "split": "test",
+    "file": "data/test/test-000000.tar",
+    "bytes": 808_806_400,
+    "sha256": "c5f90eef1a5393c122bffd572460c437ea28150af93858d210d8e0226c5e76d5",
+}
 MODEL = {
     "repo": "giswqs/whu-building-unetplusplus-efficientnet-b4",
     "revision": "09df9efd323bbd3d56b98b4857129eb9b5baa2d3",  # アプリの推論で使った版

@@ -1,0 +1,221 @@
+{
+  "dataset": {
+    "name": "FOTBCD",
+    "split": "test",
+    "file": "test-000000.tar",
+    "sha256": "c5f90eef1a5393c122bffd572460c437ea28150af93858d210d8e0226c5e76d5",
+    "pairs": 979
+  },
+  "flairhub": {
+    "files": [
+      {
+        "file": "GLOBAL_ALL_MTD_SPLIT.gpkg",
+        "sha256": "6849b60a1f1da7b3c2f47aa0fb359a8ed6d1ae76698ff2974048ed79c42bb296"
+      },
+      {
+        "file": "GLOBAL_ALL_MTD_GEOM.gpkg",
+        "sha256": "deaff5d3c1ac12d7512be0531b55efd3a0d99329b4f7df5486ef28b75323ad5f"
+      }
+    ],
+    "split_column": "split_flairhub",
+    "splits": {
+      "train": {
+        "value": "train",
+        "patches": 152225
+      },
+      "val": {
+        "value": "valid",
+        "patches": 38175
+      },
+      "test": {
+        "value": "test",
+        "patches": 50700
+      }
+    }
+  },
+  "rule": "学習・検証のパッチと、縦横とも 0.001 m を超えて重なる組を外す",
+  "exclude": [
+    "13:000000159",
+    "13:000000199",
+    "13:000000299",
+    "92:000000357",
+    "13:000000424",
+    "13:000000544",
+    "92:000000550",
+    "92:000000730",
+    "13:000000742",
+    "29:000000804",
+    "13:000000853",
+    "92:000000970"
+  ],
+  "overlaps": [
+    {
+      "pair": "92:000000055",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.02
+    },
+    {
+      "pair": "92:000000088",
+      "patches": {
+        "test": 4
+      },
+      "largest_share": 0.9044
+    },
+    {
+      "pair": "13:000000159",
+      "patches": {
+        "train": 2
+      },
+      "largest_share": 0.8147
+    },
+    {
+      "pair": "13:000000199",
+      "patches": {
+        "train": 4
+      },
+      "largest_share": 0.5535
+    },
+    {
+      "pair": "92:000000256",
+      "patches": {
+        "test": 4
+      },
+      "largest_share": 0.7871
+    },
+    {
+      "pair": "13:000000299",
+      "patches": {
+        "train": 2
+      },
+      "largest_share": 0.8195
+    },
+    {
+      "pair": "92:000000357",
+      "patches": {
+        "train": 4
+      },
+      "largest_share": 0.5505
+    },
+    {
+      "pair": "92:000000359",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.0125
+    },
+    {
+      "pair": "92:000000406",
+      "patches": {
+        "test": 4
+      },
+      "largest_share": 0.7871
+    },
+    {
+      "pair": "13:000000424",
+      "patches": {
+        "train": 4
+      },
+      "largest_share": 0.52
+    },
+    {
+      "pair": "13:000000544",
+      "patches": {
+        "train": 2
+      },
+      "largest_share": 0.6942
+    },
+    {
+      "pair": "92:000000550",
+      "patches": {
+        "train": 4
+      },
+      "largest_share": 0.5505
+    },
+    {
+      "pair": "92:000000578",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.0292
+    },
+    {
+      "pair": "92:000000663",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.2246
+    },
+    {
+      "pair": "92:000000677",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.6206
+    },
+    {
+      "pair": "92:000000730",
+      "patches": {
+        "train": 2
+      },
+      "largest_share": 0.0264
+    },
+    {
+      "pair": "13:000000742",
+      "patches": {
+        "train": 4
+      },
+      "largest_share": 0.6942
+    },
+    {
+      "pair": "29:000000804",
+      "patches": {
+        "train": 2
+      },
+      "largest_share": 0.6614
+    },
+    {
+      "pair": "92:000000841",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.3481
+    },
+    {
+      "pair": "13:000000853",
+      "patches": {
+        "train": 4
+      },
+      "largest_share": 0.5268
+    },
+    {
+      "pair": "92:000000891",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.6475
+    },
+    {
+      "pair": "92:000000913",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.0125
+    },
+    {
+      "pair": "92:000000956",
+      "patches": {
+        "test": 2
+      },
+      "largest_share": 0.0292
+    },
+    {
+      "pair": "92:000000970",
+      "patches": {
+        "train": 2
+      },
+      "largest_share": 0.8174
+    }
+  ]
+}
