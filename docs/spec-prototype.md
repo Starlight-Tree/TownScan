@@ -485,9 +485,22 @@ python -m pipeline.evaluate_fotbcd --split val --tar data/fr/download/val-000000
 
 - **正解（tar。展開せずに読む）:** 1 組 = `{番号 9 桁}.before.png`・`.after.png`・`.json`。JSON は `image`（`dep`・`before_year`・`after_year`・`width`・`height`＝512・`epsg`＝2154・`patch_bounds`＝102.4 m 四方）、`categories`（`id` と `name`。`name` は `UNCHANGED`・`DEMOLISHED`・`NEW`）、`annotations`（`category_id` と `segmentation`＝画素座標の輪 1 本）。**形が違えば、組の番号を示して止める**（読み飛ばさない）。座標は 0〜512 の外を認めない（誤差 1e-6）。画像の中身は読まない。
 - **推論の出力（`--probs` のフォルダ）:** `{番号}_{before|after}_{256|320|512}.npy`（建物の確率。float16、一辺は名前の数）。倍率 0.5・0.625・1.0 が、順に 256・320・512。`meta.json` があれば、出力の `inference` にそのまま写す。`meta.json` の `dataset.sha256` が `--tar` と違えば止める（組の番号は分割ごとに 0 から始まり、別の tar の出力でもファイル名がそろうため）。**必要なファイルが 1 つでも無ければ、計算を始めずに止める。**
-- **推論（`pipeline/colab/infer_fotbcd.py`。Colab の T4。val だけ）:** モデル・重み・正規化（÷255 のみ）はアプリの推論と同じで、重みと val の tar は、版を固定して大きさとハッシュを照合する。512 px の画像を、そのままと、PIL の双三次で縮小した 256・320 px にする。実行役が先頭に `PART="setup"`・`"data"`・`"infer"`・`"pack"` を差し込む。`infer` は、1 回の実行の時間の上限で区切るので、`remaining` が 0 になるまで繰り返す（0 になったときに `meta.json` を書く）。`pack` は、出力を 400 MB ごとの tar と、大きさ・ハッシュの一覧（`manifest.json`）にする。手元では `python -I pipeline/colab/infer_fotbcd.py unpack <取り出したフォルダ> data/fr/val/probs` で展開する。全部の tar を照合してから書き、想定しない名前があるか、前の出力があれば止める。
+- **推論（`pipeline/colab/infer_fotbcd.py`。Colab の T4。既定は val）:** モデル・重み・正規化（÷255 のみ）はアプリの推論と同じで、重みと val の tar は、版を固定して大きさとハッシュを照合する。512 px の画像を、そのままと、PIL の双三次で縮小した 256・320 px にする。実行役が先頭に `PART="setup"`・`"data"`・`"infer"`・`"pack"` を差し込む。`infer` は、1 回の実行の時間の上限で区切るので、`remaining` が 0 になるまで繰り返す（0 になったときに `meta.json` を書く）。`pack` は、出力を 400 MB ごとの tar と、大きさ・ハッシュの一覧（`manifest.json`）にする。手元では `python -I pipeline/colab/infer_fotbcd.py unpack <取り出したフォルダ> data/fr/val/probs` で展開する。全部の tar を照合してから書き、想定しない名前があるか、前の出力があれば止める。
+- **test の推論（1 回だけ。ADR 0015）:** 先頭に `SPLIT="test"` も差し込む（FLAIR-HUB の `infer_flairhub.py` は `colab_source(PART, "test")`）。`TEST_DATASET` に test の大きさと SHA-256 を書き込むまでは、取得も推論も始めない。書き込みは、取得した tar を配布ページの値と照合したあとにし、外す組と一緒に、推論の前にコミットする。Colab の中の tar と出力は、val と別の場所（`…_test`）に置く。
 - **`--split`:** `val` か `test`。tar の名前がその分割で始まらなければ止める。`test` は `--fixed 倍率,閾値` が必須（test の結果で設定を選ばない）。
 - **組を絞る（`--dep`・`--exclude`。どちらも省ける）:** `--dep 92` は、その県の組だけを使う。`--exclude 92:000000439 92:000000529` は、挙げた組を外す（書き方は `県:番号`）。番号が tar に無いか、県が違えば止める。絞るときは `--out` が必須（全体の結果を上書きしないため）。
+- **FLAIR-HUB の学習と重なる組（`pipeline/flairhub_overlap.py`）:** 外す組の番号を、推論の前に決める（ADR 0016「test の扱い」）。
+
+  ```
+  python -m pipeline.flairhub_overlap --split val --tar <val の tar> --split-gpkg <GLOBAL_ALL_MTD_SPLIT.gpkg> --geom-gpkg <GLOBAL_ALL_MTD_GEOM.gpkg>
+  python -m pipeline.flairhub_overlap --split test --tar <test の tar> --split-gpkg <同じ> --geom-gpkg <同じ> --out pipeline/flairhub_overlap_test.json
+  ```
+
+  - 入力は、組の範囲（`patch_bounds`）と、FLAIR-HUB のパッチの一覧（GeoPackage 2 つ。`patch_id` で結ぶ。分割は `split_flairhub`、範囲は `patch_xmin`・`patch_ymin`・`patch_xmax`・`patch_ymax`）。正解の枠と推論の結果は使わない。
+  - 学習・検証のパッチと少しでも重なる組を外す。縁が接するだけ（重なりの縦か横が 1 mm 以下）は、重なりに数えない。test のパッチだけと重なる組は、外さずに一覧に出す。
+  - 分割の値の名前は決め打ちせず、件数がモデルカードの値（学習 152,225・検証 38,175・test 50,700）と一致することで見分ける。件数・列・座標系（EPSG:2154）・2 つの `patch_id` のどれかが合わなければ止める。
+  - `--split val` は、`OVERLAP_KEYS` の 11 組と違えば止める。test にかける前に、これが通ることを確かめる。
+  - 出力は `dataset`・`flairhub`（ファイルの SHA-256 と分割ごとの件数）・`rule`・`exclude`（`県:番号`。評価の `--exclude` に渡す形）・`overlaps`（組ごとの、重なるパッチの数と、いちばん大きい重なりの割合）。test の出力は、`data/` でなく上の場所に置いてコミットする。
 - **出力（`--out`。既定 `data/fr/eval_{split}.json`）:**
   - `dataset`: `{name:"FOTBCD", split, file, sha256, pairs, footprints:{UNCHANGED,DEMOLISHED,NEW}}`（`footprints` は除外の前の数。組を絞ったときは、`pairs` と `footprints` は絞ったあとの数で、`dep`・`excluded_keys` も入る）
   - `used_for_tuning`: val は `true`

@@ -12,7 +12,7 @@
   PART=pack  : 出力を、大きさの上限で区切った tar と、ハッシュの一覧にする（取り出しは HTTP）
 取り出したあとは、手元で照合して展開する:
   python -I pipeline/colab/infer_fotbcd.py unpack <取り出したフォルダ> data/fr/val/probs
-test は扱わない（取得もしない。ADR 0015）。
+test は 1 回だけ使う（ADR 0015）。先頭に SPLIT = "test" も差し込んだときだけ動き、TEST_DATASET の大きさとハッシュを書き込むまでは止める。
 """
 
 import hashlib
@@ -35,6 +35,9 @@ DATASET = {
     "bytes": 815_923_200,
     "sha256": "83d92ac1bd5b7a32f23dd2c997bb509c615a9383509acb1227a19238065307e0",
 }
+# test は、取得した tar を配布ページの大きさ・ハッシュと照合してからここに書き込み、推論の前にコミットする（仕様 §6.1）。
+# file は val の名前からの見込みで、配布ページでは確かめていない
+TEST_DATASET = {**DATASET, "split": "test", "file": "data/test/test-000000.tar", "bytes": None, "sha256": None}
 MODEL = {
     "repo": "giswqs/whu-building-unetplusplus-efficientnet-b4",
     "revision": "09df9efd323bbd3d56b98b4857129eb9b5baa2d3",  # アプリの推論で使った版
@@ -58,6 +61,24 @@ MANIFEST = "manifest.json"
 _IMAGE_RE = re.compile(r"^(\d{9})\.(before|after)\.png$")
 _OUTPUT_RE = re.compile(r"^(\d{9}_(before|after)_(256|320|512)\.npy|meta\.json)$")
 _PART_RE = re.compile(r"^fotbcd_probs_\d{2}\.tar$")
+
+
+def dataset_of(split):
+    """分割の tar の版・大きさ・ハッシュ。test は、大きさとハッシュが書き込まれるまで止める。"""
+    if split == "val":
+        return DATASET
+    if split != "test":
+        raise ValueError(f"SPLIT は val か test: {split!r}")
+    if not (TEST_DATASET["bytes"] and TEST_DATASET["sha256"]):
+        raise ValueError("TEST_DATASET に、test の大きさとハッシュが無い。外す組と一緒に決めて、コミットしてから流す（仕様 §6.1）")
+    return TEST_DATASET
+
+
+def work_paths(split, out_dir, pack_dir):
+    """Colab の中の (tar, 出力, 詰めたもの) の置き場。組の番号は分割ごとに 0 から始まるので、test は val と別の場所にする。"""
+    if split == "val":
+        return TAR_PATH, out_dir, pack_dir
+    return TAR_PATH.replace("_val.", f"_{split}."), f"{out_dir}_{split}", f"{pack_dir}_{split}"
 
 
 def hf_url(spec, kind=""):
@@ -170,7 +191,7 @@ def run_infer(tar_path, out_dir, predict, *, batch=BATCH, budget_s=BUDGET_S, clo
     }
 
 
-def write_meta(out_dir, environment, total):
+def write_meta(out_dir, environment, total, dataset=DATASET):
     meta = {
         "model": MODEL["repo"],
         "model_revision": MODEL["revision"],
@@ -179,7 +200,7 @@ def write_meta(out_dir, environment, total):
         "resize": "PIL BICUBIC from 512 px",
         "sizes": list(SIZES),
         "batch": BATCH,
-        "dataset": DATASET,
+        "dataset": dataset,
         "arrays": total,
         **environment,
     }
@@ -277,23 +298,25 @@ def _load_predict():
     return predict, environment
 
 
-def run_part(part):
+def run_part(part, split="val"):
+    dataset = dataset_of(split)
+    tar_path, out_dir, pack_dir = work_paths(split, OUT_DIR, PACK_DIR)
     if part == "setup":
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", f"segmentation-models-pytorch=={SMP_VERSION}"], check=True)
         download(hf_url(MODEL), MODEL_PATH, nbytes=MODEL["bytes"], sha256=MODEL["sha256"])
         _, environment = _load_predict()
         print("SETUP", json.dumps(environment, ensure_ascii=False))
     elif part == "data":
-        fetched = download(hf_url(DATASET, "datasets/"), TAR_PATH, nbytes=DATASET["bytes"], sha256=DATASET["sha256"])
-        print("DATA", json.dumps({"fetched": fetched, "bytes": DATASET["bytes"], "sha256": "ok"}))
+        fetched = download(hf_url(dataset, "datasets/"), tar_path, nbytes=dataset["bytes"], sha256=dataset["sha256"])
+        print("DATA", json.dumps({"fetched": fetched, "bytes": dataset["bytes"], "sha256": "ok"}))
     elif part == "infer":
         predict, environment = _load_predict()
-        result = run_infer(TAR_PATH, OUT_DIR, predict)
+        result = run_infer(tar_path, out_dir, predict)
         if result["remaining"] == 0:
-            write_meta(OUT_DIR, environment, result["total"])
+            write_meta(out_dir, environment, result["total"], dataset)
         print("INFER", json.dumps(result))
     elif part == "pack":
-        print("PACK", json.dumps(pack(OUT_DIR, PACK_DIR)))
+        print("PACK", json.dumps(pack(out_dir, pack_dir)))
     else:
         raise ValueError(f"PART は setup・data・infer・pack のどれか: {part!r}")
 
@@ -307,6 +330,6 @@ def cli(argv):
 
 
 if "PART" in globals():  # Colab: 実行役が差し込む
-    run_part(globals()["PART"])
+    run_part(globals()["PART"], globals().get("SPLIT", "val"))
 elif __name__ == "__main__":
     raise SystemExit(cli(sys.argv[1:]))

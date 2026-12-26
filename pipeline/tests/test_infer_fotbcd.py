@@ -76,6 +76,58 @@ def test_script_still_runs_after_the_runner_prepends_lines():
         exec(code, {"__name__": "__main__"})
 
 
+def fill_test_dataset(monkeypatch, tar):
+    """test の大きさとハッシュを、偽の tar のもので書き込んだ状態にする。"""
+    monkeypatch.setitem(inf.TEST_DATASET, "bytes", tar.stat().st_size)
+    monkeypatch.setitem(inf.TEST_DATASET, "sha256", inf.sha256_file(tar))
+
+
+@pytest.mark.parametrize("missing", ["bytes", "sha256"])
+def test_test_split_stops_until_its_size_and_hash_are_written(tmp_path, monkeypatch, missing):
+    fill_test_dataset(monkeypatch, make_tar(tmp_path / "source.tar"))
+    monkeypatch.setitem(inf.TEST_DATASET, missing, None)
+    monkeypatch.setattr(inf, "download", lambda *a, **k: pytest.fail("取得を始めてはいけない"))
+    with pytest.raises(ValueError, match="TEST_DATASET"):
+        inf.run_part("data", "test")
+
+
+def test_the_split_is_read_from_the_prepended_lines():
+    source = Path(inf.__file__).read_text(encoding="utf-8")
+    code = compile('PART = "unknown"\nSPLIT = "other"\n' + source, "infer_fotbcd", "exec")
+    with pytest.raises(ValueError, match="val か test"):
+        exec(code, {"__name__": "__main__"})
+
+
+def test_val_is_the_default_and_keeps_its_places():
+    assert inf.dataset_of("val") is inf.DATASET
+    val = inf.work_paths("val", inf.OUT_DIR, inf.PACK_DIR)
+    assert val == ("/content/fotbcd_val.tar", "/content/fotbcd_probs", "/content/fotbcd_pack")
+    assert not set(val) & set(inf.work_paths("test", inf.OUT_DIR, inf.PACK_DIR))
+
+
+def test_test_split_fetches_infers_and_packs_apart_from_val(tmp_path, monkeypatch):
+    source = make_tar(tmp_path / "source.tar")
+    fill_test_dataset(monkeypatch, source)
+    for name, folder in {"TAR_PATH": "fotbcd_val.tar", "OUT_DIR": "probs", "PACK_DIR": "pack"}.items():
+        monkeypatch.setattr(inf, name, str(tmp_path / folder))
+    monkeypatch.setattr(inf, "_load_predict", lambda: (red, {"device": "fake"}))
+    asked = []
+
+    def fake_download(url, dest, *, nbytes, sha256):
+        asked.append((url, nbytes, sha256))
+        Path(dest).write_bytes(source.read_bytes())
+        return True
+
+    monkeypatch.setattr(inf, "download", fake_download)
+    for part in ("data", "infer", "pack"):
+        inf.run_part(part, "test")
+    assert asked == [(inf.hf_url(inf.TEST_DATASET, "datasets/"), source.stat().st_size, inf.sha256_file(source))]
+    meta = json.loads((tmp_path / "probs_test" / "meta.json").read_text(encoding="utf-8"))
+    assert meta["dataset"] == inf.TEST_DATASET and meta["dataset"]["split"] == "test"
+    assert inf.unpack(tmp_path / "pack_test", tmp_path / "unpacked") == TOTAL + 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["fotbcd_test.tar", "pack_test", "probs_test", "source.tar", "unpacked"]
+
+
 def test_inputs_are_resized_and_scaled_to_0_1(tmp_path):
     seen = []
 

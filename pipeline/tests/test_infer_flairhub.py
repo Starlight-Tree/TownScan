@@ -18,7 +18,7 @@ from pipeline import evaluate_fotbcd as ev
 from pipeline.colab import infer_flairhub as flair
 from pipeline.colab import infer_fotbcd as inf
 
-from .test_infer_fotbcd import make_tar, png
+from .test_infer_fotbcd import fill_test_dataset, make_tar, png
 
 ARRAYS = 2 * 2  # 組 × 前後（条件ごと）
 TOTAL = ARRAYS * 2  # × 条件
@@ -52,6 +52,49 @@ def test_colab_source_loads_the_shared_script_first(monkeypatch):
         assert sys.modules["infer_fotbcd"].DATASET == inf.DATASET
     finally:
         sys.modules.pop("infer_fotbcd", None)
+
+
+def test_colab_source_names_the_split_only_for_test(tmp_path, monkeypatch):
+    fill_test_dataset(monkeypatch, make_tar(tmp_path / "source.tar"))
+    val = flair.colab_source("infer")
+    assert flair.colab_source("infer", "val") == val
+    head = "\nPART = 'infer'\n"
+    assert val.count(head) == 1 and head + "SPLIT" not in val
+    assert flair.colab_source("infer", "test") == val.replace(head, head + "SPLIT = 'test'\n")
+    monkeypatch.setitem(inf.TEST_DATASET, "sha256", None)
+    with pytest.raises(ValueError, match="TEST_DATASET"):
+        flair.colab_source("infer", "test")  # 大きさとハッシュが無ければ、送る文字列も作らない
+
+
+def test_the_split_is_read_from_the_colab_source(monkeypatch):
+    monkeypatch.delitem(sys.modules, "infer_fotbcd", raising=False)
+    head = "\nPART = 'unknown'\n"
+    code = compile(flair.colab_source("unknown").replace(head, head + "SPLIT = 'other'\n"), "colab", "exec")
+    try:
+        with pytest.raises(ValueError, match="val か test"):
+            exec(code, {"__name__": "__main__"})
+    finally:
+        sys.modules.pop("infer_fotbcd", None)
+
+
+def test_test_split_writes_apart_from_val_and_records_the_split(tmp_path, monkeypatch):
+    source = make_tar(tmp_path / "fotbcd_test.tar")
+    fill_test_dataset(monkeypatch, source)
+    monkeypatch.setattr(inf, "TAR_PATH", str(tmp_path / "fotbcd_val.tar"))
+    monkeypatch.setattr(flair, "OUT_DIR", str(tmp_path / "probs"))
+    monkeypatch.setattr(flair, "PACK_DIR", str(tmp_path / "pack"))
+    monkeypatch.setattr(flair, "_load_predict", lambda: (red, {"device": "fake"}))
+    for part in ("infer", "pack"):
+        flair.run_part(part, "test")
+    for condition in flair.CONDITIONS:
+        dest = tmp_path / "unpacked" / condition
+        assert inf.unpack(tmp_path / "pack_test" / condition, dest) == ARRAYS + 1
+        assert json.loads((dest / "meta.json").read_text(encoding="utf-8"))["dataset"] == inf.TEST_DATASET
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["fotbcd_test.tar", "pack_test", "probs_test", "unpacked"]
+    # 評価は、test の名前の tar と --fixed で、そのまま読める
+    tar = make_tar(tmp_path / "test-000000.tar")
+    scored = ev.evaluate_split(tar, tmp_path / "unpacked" / "lowres", "test", fixed=(1.0, 0.6), log=lambda _: None)
+    assert (scored["used_for_tuning"], scored["inference"]["dataset"]["split"]) == (False, "test")
 
 
 @pytest.mark.parametrize("low_px", flair.CONDITIONS.values())

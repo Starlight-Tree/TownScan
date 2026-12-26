@@ -21,7 +21,7 @@ Colab には 1 回に 1 つの文字列しか送れないので、実行役は c
 先頭に行が付くので、このファイルでは from __future__ を使わない。
 取り出したあとは、条件ごとに照合して展開する:
   python -I pipeline/colab/infer_fotbcd.py unpack <取り出したフォルダ>/<条件> data/fr/val/probs_flairhub/<条件>
-test は扱わない（ADR 0015）。
+test は 1 回だけ使う（ADR 0015）。colab_source(PART, "test") と書いたときだけ動く（条件は infer_fotbcd.py と同じ）。
 """
 
 import io
@@ -65,8 +65,9 @@ STATE_PREFIXES = {
 UNUSED_PREFIXES = ("model.fusion_handler.", "criterion.")
 
 
-def colab_source(part):
-    """Colab で 1 回に実行するソース。infer_fotbcd.py をモジュールとして読み込み、PART を置いて、このファイルを続ける。"""
+def colab_source(part, split="val"):
+    """Colab で 1 回に実行するソース。infer_fotbcd.py をモジュールとして読み込み、PART（test なら SPLIT も）を置いて、このファイルを続ける。"""
+    base.dataset_of(split)  # 流せない分割なら、Colab へ送る前に止める
     here = Path(__file__).resolve()
     shared = (here.parent / "infer_fotbcd.py").read_text(encoding="utf-8")
     return (
@@ -74,7 +75,7 @@ def colab_source(part):
         "_shared = types.ModuleType('infer_fotbcd')\n"
         f"exec(compile({shared!r}, 'infer_fotbcd', 'exec'), _shared.__dict__)\n"
         "sys.modules['infer_fotbcd'] = _shared\n"
-        f"PART = {part!r}\n" + here.read_text(encoding="utf-8")
+        f"PART = {part!r}\n" + ("" if split == "val" else f"SPLIT = {split!r}\n") + here.read_text(encoding="utf-8")
     )
 
 
@@ -149,7 +150,7 @@ def run_infer(tar_path, out_dir, predict, *, batch=BATCH, budget_s=base.BUDGET_S
     }
 
 
-def write_meta(out_dir, environment, total):
+def write_meta(out_dir, environment, total, dataset=base.DATASET):
     """条件ごとの meta.json。total は run_infer の total（条件の全部の合計）。"""
     for condition, low_px in CONDITIONS.items():
         meta = {
@@ -164,7 +165,7 @@ def write_meta(out_dir, environment, total):
             "resize": f"PIL BICUBIC 512 -> {low_px} -> 512 px" if low_px else "none",
             "sizes": [IMAGE_PX],
             "batch": BATCH,
-            "dataset": base.DATASET,
+            "dataset": dataset,
             "arrays": total // len(CONDITIONS),
             **environment,
         }
@@ -229,7 +230,9 @@ def _load_predict():
     return predict, environment
 
 
-def run_part(part):
+def run_part(part, split="val"):
+    dataset = base.dataset_of(split)
+    tar_path, out_dir, pack_dir = base.work_paths(split, OUT_DIR, PACK_DIR)
     if part == "setup":
         packages = [f"segmentation-models-pytorch=={SMP_VERSION}", f"timm=={TIMM_VERSION}"]
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", *packages], check=True)
@@ -237,18 +240,18 @@ def run_part(part):
         _, environment = _load_predict()
         print("SETUP", json.dumps(environment, ensure_ascii=False))
     elif part == "data":
-        base.run_part("data")
+        base.run_part("data", split)
     elif part == "infer":
         predict, environment = _load_predict()
-        result = run_infer(base.TAR_PATH, OUT_DIR, predict)
+        result = run_infer(tar_path, out_dir, predict)
         if result["remaining"] == 0:
-            write_meta(OUT_DIR, environment, result["total"])
+            write_meta(out_dir, environment, result["total"], dataset)
         print("INFER", json.dumps(result))
     elif part == "pack":
-        print("PACK", json.dumps(pack(OUT_DIR, PACK_DIR)))
+        print("PACK", json.dumps(pack(out_dir, pack_dir)))
     else:
         raise ValueError(f"PART は setup・data・infer・pack のどれか: {part!r}")
 
 
 if "PART" in globals():  # Colab: colab_source が置く
-    run_part(globals()["PART"])
+    run_part(globals()["PART"], globals().get("SPLIT", "val"))
