@@ -36,7 +36,7 @@ flowchart LR
     B -->|"map tiles"| G["IGN tile service"]
 ```
 
-A question goes through the API's chat: Gemini picks from eight tools (counts, comparison, list, photos, map, accuracy, help, refusal), and the cards are built from the tool's result. How the reply text is worded and checked is described under Features.
+A question goes through the API's chat: Gemini picks from nine tools (counts, comparison, list, photos, map, solar panel counts, accuracy, help, refusal), and the cards are built from the tool's result. How the reply text is worded and checked is described under Features.
 
 `compose.yaml` runs the Go API with Gemini (`LLM_PROVIDER=gemini` by default). The API is checked by the contract tests (`contract/`). Loading data is done in Python (`docker compose run --rm loader python -m pipeline.load …`).
 

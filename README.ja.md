@@ -36,7 +36,7 @@ flowchart LR
     B -->|"地図タイル"| G["IGN の公開タイル配信"]
 ```
 
-質問は API のチャットを通ります。Gemini が 8 つのツール（件数・比較・一覧・写真・地図・精度・使い方・お断り）から選び、カードはツールの結果から作ります。本文の決め方と数字の検査は、上の「機能」のとおりです。
+質問は API のチャットを通ります。Gemini が 9 つのツール（件数・比較・一覧・写真・地図・太陽光パネルの数・精度・使い方・お断り）から選び、カードはツールの結果から作ります。本文の決め方と数字の検査は、上の「機能」のとおりです。
 
 `compose.yaml` は、Go の API を Gemini（既定が `LLM_PROVIDER=gemini`）で動かします。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
 
