@@ -22,7 +22,7 @@ import (
 // 2026-11-27: 対象をフランスに変えた（ADR 0015）。質問への計画（cases の p）は、7810 件中 3992 件を Go の出力に差し替えた。
 // 差し替える前に全件を分類した: 呼ぶ道具と引数が同じで文だけの違い 3580 件、写真の年（2018・2023 → 2014・2024）で断る・答えるが変わった 297 件、
 // 熊本が対象外の場所になった 112 件、「パリ」が対象の語になった 3 件。差し替えた分は、Python との一致でなく、いまの動きの固定（回帰の検査）。
-// 2026-12-26: 太陽光パネルの質問（印 @panel の 22 件）に答えるようになった。期待値は凍結したまま、panelPlans で読み替える。
+// 2026-12-26: 太陽光パネルの質問（印 @panel の 22 件。候補・新築と一緒に聞くものは、パネルがある候補だけに絞る）に答えるようになった。期待値は凍結したまま、panelPlans で読み替える。
 
 type goldenArea struct {
 	ID   string `json:"id"`
@@ -88,7 +88,7 @@ func loadGolden(t *testing.T) *goldenFile {
 func goldenAreas(g *goldenFile, key string) []store.Area {
 	var out []store.Area
 	for _, a := range g.Areas[key] {
-		out = append(out, store.Area{ID: a.ID, Name: a.Name, Ward: a.Ward})
+		out = append(out, store.Area{ID: a.ID, Name: a.Name, Ward: a.Ward, Panels: &store.AreaPanelCounts{}})
 	}
 	return out
 }
@@ -97,12 +97,11 @@ func goldenAreas(g *goldenFile, key string) []store.Area {
 func panelPlans() map[string]string {
 	count := func(args string) string { return `[{"name":"count_panels","args":{` + args + `}}]` }
 	area := func(id string) string { return count(`"area_ids":["` + id + `"]`) }
-	candidates := `[{"name":"refuse","args":{"reason":"not_implemented","topic":"panel_candidates"}}]`
 	out := map[string]string{
 		"黒髪六丁目のパネルを教えて": area("z18-226274-105752"),
 		"中央区のパネル":       count(`"ward":"中央区"`),
-		"新築の太陽光":        candidates,
-		"屋根の太陽光パネルの検出は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた新築の候補についてです。": candidates,
+		"新築の太陽光":        `[{"name":"count_candidates","args":{"cls":"confirmed_new","with_panels":true}}]`,
+		"屋根の太陽光パネルの検出は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた新築の候補についてです。": `[{"name":"show_candidate","args":{"cls":"confirmed_new","with_panels":true}}]`, // 「写真」の語があるので、写真
 		"c-1-2-3-4かパネルz18-226249-105759見せてabc-1-2-3。比較":           area(a1),
 		"z18-226249-105759-1パネルで当時とz18-226249-105759で区ごとです":       area(a1),
 		"仮想町 ソーラー c-226250-105759-1は写真":                           area(a3),

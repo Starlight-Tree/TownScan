@@ -23,6 +23,9 @@ const (
 	buildingLineWidth   = 3.0
 	panelCasingWidth    = 7.0
 	panelLineWidth      = 4.0
+	// 候補の写真（Render）に重ねる、パネルの枠
+	candidatePanelCasingWidth = 5.0
+	candidatePanelLineWidth   = 3.0
 )
 
 // PanelRef は、地区の枠つきの写真の URL。大きさは DefaultSize。
@@ -52,6 +55,7 @@ func (r *Renderer) RenderPanels(ctx context.Context, q PanelRequest) ([]byte, er
 	tilePx := tile.Bounds().Dx()
 	box := image.Rect(0, 0, tilePx, tilePx)
 	out := scaled(tile, box, q.Size)
+	view := frameView{q.TileX, q.TileY, tilePx, box}
 	for _, layer := range []struct {
 		shapes       [][]byte
 		casing, line float64
@@ -60,27 +64,41 @@ func (r *Renderer) RenderPanels(ctx context.Context, q PanelRequest) ([]byte, er
 		{q.Buildings, buildingCasingWidth, buildingLineWidth, colorFrameBuilding},
 		{q.Panels, panelCasingWidth, panelLineWidth, colorFramePanel},
 	} {
-		var rings [][]point
-		for _, shape := range layer.shapes {
-			outer, err := outerRings(shape, r.maxVertices)
-			if err != nil {
-				return nil, err
-			}
-			for _, ring := range outer {
-				pts, err := ringPoints(ring, q.TileX, q.TileY, tilePx, box, q.Size)
-				if err != nil {
-					return nil, err
-				}
-				rings = append(rings, pts)
-			}
-		}
-		// 縁を全部描いてから、線を描く（隣の形の縁が、線を隠さないように）
-		for _, pts := range rings {
-			strokePolyline(out, pts, layer.casing/2, colorFrameCasing, true)
-		}
-		for _, pts := range rings {
-			strokePolyline(out, pts, layer.line/2, layer.color, true)
+		if err := r.drawFrames(out, layer.shapes, view, layer.casing, layer.line, layer.color); err != nil {
+			return nil, err
 		}
 	}
 	return encode(out)
+}
+
+// frameView は、出力の画像が、どのタイルのどの範囲か。box は、写真（一辺 tilePx）の中の切り出しの範囲。
+type frameView struct {
+	tileX, tileY, tilePx int
+	box                  image.Rectangle
+}
+
+// drawFrames は、形（GeoJSON の Polygon か MultiPolygon）の外周に、縁（幅 casing）と線（幅 line）を描く。
+func (r *Renderer) drawFrames(dst *image.RGBA, shapes [][]byte, v frameView, casing, line float64, col color.RGBA) error {
+	var rings [][]point
+	for _, shape := range shapes {
+		outer, err := outerRings(shape, r.maxVertices)
+		if err != nil {
+			return err
+		}
+		for _, ring := range outer {
+			pts, err := ringPoints(ring, v.tileX, v.tileY, v.tilePx, v.box, dst.Rect.Dx())
+			if err != nil {
+				return err
+			}
+			rings = append(rings, pts)
+		}
+	}
+	// 縁を全部描いてから、線を描く（隣の形の縁が、線を隠さないように）
+	for _, pts := range rings {
+		strokePolyline(dst, pts, casing/2, colorFrameCasing, true)
+	}
+	for _, pts := range rings {
+		strokePolyline(dst, pts, line/2, col, true)
+	}
+	return nil
 }

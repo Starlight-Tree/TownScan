@@ -19,6 +19,7 @@ type fakeData struct {
 	cands   []store.Candidate
 	metrics json.RawMessage
 	panels  []store.PanelCount
+	paneled []string // パネルがある候補の ID
 
 	err      error // 設定すると、すべての問い合わせがこのエラーを返す
 	runErr   error
@@ -61,16 +62,20 @@ func candidate(id, areaID, areaName, class string, area float64) store.Candidate
 	}
 }
 
-// newFakeData は、契約の検査の合成データと同じ内容（パネルは、合成町 2 棟・試験町 1 棟・仮想町 0 棟。合成町と試験町の境に 1 組）。
+// newFakeData は、契約の検査の合成データと同じ内容（パネルは、合成町 2 棟〔うち 1 棟が候補〕・試験町 1 棟・仮想町 0 棟。合成町と試験町の境に 1 組）。
 func newFakeData() *fakeData {
 	f := &fakeData{run: syntheticRun()}
 	f.run.Panels = &store.Panels{Model: "synthetic-panels", Split: [][2]string{{a1, a2}}}
 	f.panels = []store.PanelCount{{AreaID: a1, Buildings: 2, AreaM2: 50.3}, {AreaID: a2, Buildings: 1, AreaM2: 20.4}}
+	f.paneled = []string{"c-226249-105759-2"}
 	// 各地区の箱（西・南・東・北）は、少しずつずれた簡単な値
 	f.areas = []store.Area{
-		{ID: a1, Name: "合成町", Ward: "中央区", BBox: [4]pyjson.Float{130.70, 32.80, 130.71, 32.81}, Counts: store.AreaCounts{ConfirmedNew: 1, ExistingOmission: 1, Uncertain: 1, Total: 3}},
-		{ID: a2, Name: "試験町", Ward: "中央区", BBox: [4]pyjson.Float{130.71, 32.80, 130.72, 32.81}, Counts: store.AreaCounts{ConfirmedNew: 2, Uncertain: 1, Total: 3}},
-		{ID: a3, Name: "仮想町", Ward: "東区", BBox: [4]pyjson.Float{130.70, 32.79, 130.71, 32.80}, Counts: store.AreaCounts{ConfirmedNew: 1, ExistingOmission: 2, Total: 3}},
+		{ID: a1, Name: "合成町", Ward: "中央区", BBox: [4]pyjson.Float{130.70, 32.80, 130.71, 32.81}, Counts: store.AreaCounts{ConfirmedNew: 1, ExistingOmission: 1, Uncertain: 1, Total: 3},
+			Panels: &store.AreaPanelCounts{Buildings: 2, Candidates: store.AreaCounts{ConfirmedNew: 1, Total: 1}}},
+		{ID: a2, Name: "試験町", Ward: "中央区", BBox: [4]pyjson.Float{130.71, 32.80, 130.72, 32.81}, Counts: store.AreaCounts{ConfirmedNew: 2, Uncertain: 1, Total: 3},
+			Panels: &store.AreaPanelCounts{Buildings: 1}},
+		{ID: a3, Name: "仮想町", Ward: "東区", BBox: [4]pyjson.Float{130.70, 32.79, 130.71, 32.80}, Counts: store.AreaCounts{ConfirmedNew: 1, ExistingOmission: 2, Total: 3},
+			Panels: &store.AreaPanelCounts{}},
 	}
 	f.cands = []store.Candidate{
 		candidate("c-226250-105759-1", a2, "試験町", "confirmed_new", 503.8),
@@ -111,6 +116,9 @@ func (f *fakeData) matching(flt store.Filter) []store.Candidate {
 			continue
 		}
 		if flt.Class != "" && c.Class != flt.Class {
+			continue
+		}
+		if flt.WithPanels && !slices.Contains(f.paneled, c.ID) {
 			continue
 		}
 		out = append(out, c)

@@ -1,4 +1,4 @@
-"""GET /api/candidates（一覧）・/api/candidates.geojson（地図用）: 並び・件数・絞り込み・ページ分け・引数の検証。構成 main。"""
+"""GET /api/candidates（一覧）・/api/candidates.geojson・/api/panels.geojson（地図用）: 並び・件数・絞り込み・ページ分け・引数の検証。構成 main。"""
 
 from __future__ import annotations
 
@@ -57,6 +57,14 @@ def test_filters_by_class_and_area(api, params, expected_ids):
     assert body["total"] == len(expected_ids) and ids(body) == expected_ids
 
 
+def test_with_panels_keeps_only_the_candidates_with_a_panel(api):
+    body = assert_json(api.get("/api/candidates", params={"with_panels": "true"}))
+    assert body["total"] == 1 and ids(body) == [expected.PANEL_CANDIDATE]
+    assert set(body["items"][0]) == SUMMARY_KEYS  # 1 件の形は、付けないときと同じ
+    for params, total in (({"cls": "confirmed_new"}, 1), ({"cls": "uncertain"}, 0), ({"area_id": expected.A1}, 1), ({"area_id": expected.A2}, 0)):
+        assert assert_json(api.get("/api/candidates", params={**params, "with_panels": "true"}))["total"] == total, params
+
+
 def test_class_totals_are_4_3_2(api):
     # 新規出現 = 合成町 1 + 試験町 2 + 仮想町 1、既存の描き漏れ = 合成町 1 + 仮想町 2、判定保留 = 合成町 1 + 試験町 1
     totals = {k: assert_json(api.get("/api/candidates", params={"cls": k}))["total"] for k in expected.CLASSES}
@@ -110,6 +118,11 @@ def test_limits_at_the_boundary_are_accepted(api, params):
     ({"area_id": "c-1-2-3"}, "area_id"),
     ({"area_id": "z18-1-1\n"}, "area_id"),  # 末尾の改行を通さない
     ({"area_id": "z18-１-１"}, "area_id"),  # 全角の数字は数字ではない（半角の 0-9 だけ）
+    ({"with_panels": "false"}, "with_panels"),  # true だけ
+    ({"with_panels": "1"}, "with_panels"),
+    ({"with_panels": ""}, "with_panels"),
+    ({"limit": 0, "sort": "x", "with_panels": "x"}, "with_panels"),  # 先に見るのは、area_id・cls・with_panels
+    ({"with_panels": "x", "cls": "x"}, "cls"),
 ])
 def test_bad_arguments_are_422_naming_the_query_parameter(api, params, loc):
     assert_validation_error(api.get("/api/candidates", params=params), "query", loc)
@@ -139,7 +152,7 @@ def test_geojson_is_a_feature_collection_in_the_same_order(api):
     for feature, cand in zip(fc["features"], expected.CANDIDATES):
         assert set(feature) == {"type", "id", "geometry", "properties"}
         assert feature["type"] == "Feature" and feature["id"] == cand.id
-        assert feature["properties"] == {"id": cand.id, "class": cand.cls, "area_m2": cand.area_m2, "area_id": cand.area_id, "reason": cand.reason}
+        assert feature["properties"] == {"id": cand.id, "class": cand.cls, "area_m2": cand.area_m2, "area_id": cand.area_id, "reason": cand.reason, "has_panel": cand.id == expected.PANEL_CANDIDATE}
         assert feature["geometry"]["type"] == "Polygon"
         assert_close(feature["geometry"]["coordinates"], [cand.ring])  # 外周 1 つ・5 点（閉じている）
 
@@ -153,3 +166,24 @@ def test_geojson_filters(api, params, count):
 @pytest.mark.parametrize("params, loc", [({"cls": "x"}, "cls"), ({"area_id": "nope"}, "area_id")])
 def test_geojson_bad_arguments_are_422(api, params, loc):
     assert_validation_error(api.get("/api/candidates.geojson", params=params), "query", loc)
+
+
+def test_geojson_does_not_take_with_panels(api):
+    # 知らない引数と同じく、無視する（422 にもしない）
+    for value in ("true", "x"):
+        assert len(assert_geojson(api.get("/api/candidates.geojson", params={"with_panels": value}))["features"]) == 9
+
+
+def test_panels_geojson_has_only_the_panels_on_buildings(api):
+    # 調べていない解析結果の 404（panels_not_examined）は、合成データの run に入れられないので、Go のテストが持つ
+    fc = assert_geojson(api.get("/api/panels.geojson"))
+    assert set(fc) == {"type", "features"} and fc["type"] == "FeatureCollection"
+    on_buildings = [p for p in expected.PANELS if p.building is not None]  # 読み込んだ順
+    assert len(fc["features"]) == len(on_buildings) == 3
+    for feature, panel in zip(fc["features"], on_buildings):
+        assert set(feature) == {"type", "geometry", "properties"} and feature["type"] == "Feature"
+        assert feature["properties"] == {"area_id": panel.area_id, "candidate_id": panel.candidate_id, "area_m2": panel.area_m2}
+        area = expected.AREA_BY_ID[panel.area_id]
+        parts = [[[list(expected.tile_lonlat(area.x, area.y, *xy)) for xy in ((l, t), (r, t), (r, b), (l, b), (l, t))]] for l, t, r, b in panel.px_boxes]
+        assert feature["geometry"]["type"] == ("Polygon" if len(parts) == 1 else "MultiPolygon")
+        assert_close(feature["geometry"]["coordinates"], parts[0] if len(parts) == 1 else parts)

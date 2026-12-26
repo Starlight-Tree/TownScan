@@ -153,6 +153,10 @@ type Run struct {
 // Panels は、解析の記録（runs.params の panels。仕様 §5.1）のうち、API が使う分。
 type Panels struct {
 	Model string `json:"model"`
+	// 設定。記録に無い項目は空（/api/metrics が返す分）
+	ModelRevision string        `json:"model_revision"`
+	CoreThreshold *pyjson.Float `json:"core_threshold"`
+	MinCoreM2     *pyjson.Float `json:"min_core_m2"`
 	// 同じ建物が地区の境で切れて、2 つの地区で数えられた組（地区の id）
 	Split [][2]string `json:"split"`
 }
@@ -194,6 +198,14 @@ type Area struct {
 	BBox         [4]pyjson.Float `json:"bbox"`     // 西・南・東・北
 	Centroid     [2]pyjson.Float `json:"centroid"` // 経度・緯度
 	Counts       AreaCounts      `json:"counts"`
+	// パネルの数。調べていない解析結果でも 0 で入るので、応答に出すかは、呼ぶ側が Run.Panels を見て決める
+	Panels *AreaPanelCounts `json:"panels,omitempty"`
+}
+
+// AreaPanelCounts は、地区ごとの、パネルを見つけた建物の数と、そのうち候補である物の数（分類別と合計）。
+type AreaPanelCounts struct {
+	Buildings  int64      `json:"buildings"`
+	Candidates AreaCounts `json:"candidates"`
 }
 
 // Summary は、候補の一覧の 1 件。
@@ -216,6 +228,13 @@ type Candidate struct {
 	Geometry json.RawMessage
 	TileX    int32
 	TileY    int32
+	Panel    *CandidatePanel // 結びついたパネル。無ければ nil（調べていない解析結果でも nil）
+}
+
+// CandidatePanel は、候補に結びついたパネル。Geometry は、GeoJSON の Polygon か MultiPolygon（写真の枠に使う）。
+type CandidatePanel struct {
+	AreaM2   pyjson.Float    `json:"area_m2"`
+	Geometry json.RawMessage `json:"-"`
 }
 
 // Feature は、地図用 GeoJSON の 1 件。
@@ -233,13 +252,36 @@ type FeatureProps struct {
 	AreaM2 pyjson.Float `json:"area_m2"`
 	AreaID string       `json:"area_id"`
 	Reason string       `json:"reason"`
+	// パネルがあるか。調べていない解析結果でも false で入るので、応答に出すかは、呼ぶ側が Run.Panels を見て決める
+	HasPanel *bool `json:"has_panel,omitempty"`
 }
 
-// Filter は、候補の絞り込み。AreaIDs が nil なら地区で絞らない。Class が "" なら分類で絞らない。
-type Filter struct {
-	AreaIDs []string
-	Class   string
+// PanelFeature は、地図用 GeoJSON の、パネルの形 1 件。
+type PanelFeature struct {
+	Type       string          `json:"type"`
+	Geometry   json.RawMessage `json:"geometry"`
+	Properties PanelProps      `json:"properties"`
 }
+
+// PanelProps は、PanelFeature の properties。CandidateID は、候補でない建物なら nil。
+type PanelProps struct {
+	AreaID      string       `json:"area_id"`
+	CandidateID *string      `json:"candidate_id"`
+	AreaM2      pyjson.Float `json:"area_m2"`
+}
+
+// Filter は、候補の絞り込み。AreaIDs が nil なら地区で絞らない。Class が "" なら分類で絞らない。WithPanels なら、パネルがある候補だけ。
+type Filter struct {
+	AreaIDs    []string
+	Class      string
+	WithPanels bool
+}
+
+// panelOfCandidate は、パネル p が候補 c の物である条件。「パネルがある候補」の決め方は、ここだけに置く。hasPanel は、それが 1 件でもあること。
+const (
+	panelOfCandidate = "p.run_id = c.run_id AND p.candidate_id = c.id"
+	hasPanel         = "EXISTS (SELECT 1 FROM panels p WHERE " + panelOfCandidate + ")"
+)
 
 // ---- 問い合わせ ----
 
@@ -288,7 +330,7 @@ func (s *Store) RunCounts(ctx context.Context, runID string) (Counts, error) {
 	return n, classify(err)
 }
 
-// ListAreas は、run の地区を、タイルの行・列の順に返す（候補数つき）。
+// ListAreas は、run の地区を、タイルの行・列の順に返す（候補数と、パネルの数つき）。
 func (s *Store) ListAreas(ctx context.Context, runID string) ([]Area, error) {
 	return queryRows(ctx, s, scanArea,
 		"SELECT a.id, a.name, a.ward, a.municipality, a.west, a.south, a.east, a.north,"+
@@ -296,19 +338,27 @@ func (s *Store) ListAreas(ctx context.Context, runID string) ([]Area, error) {
 			" count(c.id) FILTER (WHERE c.class = '"+ClassConfirmedNew+"'),"+
 			" count(c.id) FILTER (WHERE c.class = '"+ClassExistingOmission+"'),"+
 			" count(c.id) FILTER (WHERE c.class = '"+ClassUncertain+"'),"+
-			" count(c.id)"+
+			" count(c.id),"+
+			" (SELECT count(*) FROM panels b WHERE b.run_id = a.run_id AND b.area_id = a.id AND b.building_id IS NOT NULL),"+
+			" count(c.id) FILTER (WHERE c.class = '"+ClassConfirmedNew+"' AND "+hasPanel+"),"+
+			" count(c.id) FILTER (WHERE c.class = '"+ClassExistingOmission+"' AND "+hasPanel+"),"+
+			" count(c.id) FILTER (WHERE c.class = '"+ClassUncertain+"' AND "+hasPanel+"),"+
+			" count(c.id) FILTER (WHERE "+hasPanel+")"+
 			" FROM areas a LEFT JOIN candidates c ON c.run_id = a.run_id AND c.area_id = a.id"+
 			" WHERE a.run_id = $1 GROUP BY a.run_id, a.id ORDER BY a.y, a.x", runID)
 }
 
 func scanArea(rows pgx.Rows) (Area, error) {
 	var a Area
+	var p AreaPanelCounts
 	var name, ward *string
 	var w, so, e, n, clon, clat float64
 	if err := rows.Scan(&a.ID, &name, &ward, &a.Municipality, &w, &so, &e, &n, &clon, &clat,
-		&a.Counts.ConfirmedNew, &a.Counts.ExistingOmission, &a.Counts.Uncertain, &a.Counts.Total); err != nil {
+		&a.Counts.ConfirmedNew, &a.Counts.ExistingOmission, &a.Counts.Uncertain, &a.Counts.Total,
+		&p.Buildings, &p.Candidates.ConfirmedNew, &p.Candidates.ExistingOmission, &p.Candidates.Uncertain, &p.Candidates.Total); err != nil {
 		return Area{}, classify(err)
 	}
+	a.Panels = &p
 	// 地区名の取得に失敗した地区でも、画面が文字列として扱えるように埋める（名前→id、区→空）
 	a.Name = a.ID
 	if name != nil && *name != "" {
@@ -333,6 +383,9 @@ func filterSQL(runID string, f Filter) (string, []any) {
 	if f.Class != "" {
 		args = append(args, f.Class)
 		where = append(where, "c.class = $"+strconv.Itoa(len(args)))
+	}
+	if f.WithPanels {
+		where = append(where, hasPanel)
 	}
 	return strings.Join(where, " AND "), args
 }
@@ -405,14 +458,15 @@ func (s *Store) ListCandidates(ctx context.Context, runID string, f Filter, sort
 func (s *Store) CandidateFeatures(ctx context.Context, runID string, f Filter) ([]Feature, error) {
 	where, args := filterSQL(runID, f)
 	return queryRows(ctx, s, scanFeature,
-		"SELECT c.id, c.area_id, c.class, c.area_m2, c.geom, c.reason FROM candidates c WHERE "+where+" ORDER BY c.area_m2 DESC, c.id ASC", args...)
+		"SELECT c.id, c.area_id, c.class, c.area_m2, c.geom, c.reason, "+hasPanel+" FROM candidates c WHERE "+where+" ORDER BY c.area_m2 DESC, c.id ASC", args...)
 }
 
 func scanFeature(rows pgx.Rows) (Feature, error) {
 	var id, areaID, class, reason string
 	var area float64
 	var geom json.RawMessage
-	if err := rows.Scan(&id, &areaID, &class, &area, &geom, &reason); err != nil {
+	var panel bool
+	if err := rows.Scan(&id, &areaID, &class, &area, &geom, &reason, &panel); err != nil {
 		return Feature{}, classify(err)
 	}
 	g, err := pyjson.Normalize(geom)
@@ -421,8 +475,27 @@ func scanFeature(rows pgx.Rows) (Feature, error) {
 	}
 	return Feature{
 		Type: "Feature", ID: id, Geometry: g,
-		Properties: FeatureProps{ID: id, Class: class, AreaM2: pyjson.Float(area), AreaID: areaID, Reason: reason},
+		Properties: FeatureProps{ID: id, Class: class, AreaM2: pyjson.Float(area), AreaID: areaID, Reason: reason, HasPanel: &panel},
 	}, nil
+}
+
+// PanelFeatures は、地図用の、建物に結びついたパネルの形（入れた順）。
+func (s *Store) PanelFeatures(ctx context.Context, runID string) ([]PanelFeature, error) {
+	return queryRows(ctx, s, scanPanelFeature,
+		"SELECT area_id, candidate_id, area_m2, geom FROM panels WHERE run_id = $1 AND building_id IS NOT NULL ORDER BY id", runID)
+}
+
+func scanPanelFeature(rows pgx.Rows) (PanelFeature, error) {
+	f := PanelFeature{Type: "Feature"}
+	var area float64
+	var geom json.RawMessage
+	if err := rows.Scan(&f.Properties.AreaID, &f.Properties.CandidateID, &area, &geom); err != nil {
+		return PanelFeature{}, classify(err)
+	}
+	f.Properties.AreaM2 = pyjson.Float(area)
+	var err error
+	f.Geometry, err = pyjson.Normalize(geom)
+	return f, err // DB の不調ではないので、classify を通さない
 }
 
 // GetCandidate は、候補 1 件（詳細用）。無ければ nil。
@@ -433,11 +506,13 @@ func (s *Store) GetCandidate(ctx context.Context, runID, candidateID string) (*C
 	}
 	defer c.Release()
 	var d summaryDest
-	var evidence, geom json.RawMessage
+	var evidence, geom, panelGeom json.RawMessage
 	var tileX, tileY int32
+	var panelArea *float64
 	err = c.QueryRow(ctx,
-		"SELECT "+summaryColumns+", c.evidence, c.geom, a.x, a.y "+fromCandidates+" WHERE c.run_id = $1 AND c.id = $2",
-		runID, candidateID).Scan(append(d.targets(), &evidence, &geom, &tileX, &tileY)...)
+		"SELECT "+summaryColumns+", c.evidence, c.geom, a.x, a.y, p.area_m2, p.geom "+fromCandidates+
+			" LEFT JOIN panels p ON "+panelOfCandidate+" WHERE c.run_id = $1 AND c.id = $2",
+		runID, candidateID).Scan(append(d.targets(), &evidence, &geom, &tileX, &tileY, &panelArea, &panelGeom)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -452,7 +527,11 @@ func (s *Store) GetCandidate(ctx context.Context, runID, candidateID string) (*C
 	if err != nil {
 		return nil, err
 	}
-	return &Candidate{Summary: d.summary(), Evidence: ev, Geometry: g, TileX: tileX, TileY: tileY}, nil
+	cand := &Candidate{Summary: d.summary(), Evidence: ev, Geometry: g, TileX: tileX, TileY: tileY}
+	if panelArea != nil {
+		cand.Panel = &CandidatePanel{AreaM2: pyjson.Float(*panelArea), Geometry: panelGeom}
+	}
+	return cand, nil
 }
 
 // GetMetrics は、評価の結果（eval.json の内容）。無ければ nil。

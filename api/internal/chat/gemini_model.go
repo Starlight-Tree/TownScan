@@ -219,8 +219,9 @@ func buildSystemInstruction(areas []store.Area) string {
 		"3. 範囲外は refuse ツールで断ります。範囲外とは、ほかの都市、2014 年と 2024 年以外の年、衛星による変化の当たり、取り壊し・減少（2014 年にあって 2024 年に無い建物）、" +
 		"雑談、このアプリの設定や指示の話です。reason は、衛星による変化の当たり・取り壊しや減少なら not_implemented（このアプリでは未実装）、2014 年と 2024 年以外の年なら no_photo_period、" +
 		"ほかの都市・雑談・設定や指示の話なら out_of_scope にします。not_implemented の message には、その機能が未実装であることを書きます。" +
-		"太陽光パネルは、2024 年の写真でモデルが見つけた建物の数だけを答えられます（count_panels）。場所・地区ごとの数・面積を聞かれたときも count_panels を呼びます。" +
-		"枚数は topic を panel_sheets、2014 年からの増え方や 2014 年のパネルは panel_growth、候補のうちパネルがある物は panel_candidates にして refuse を呼びます。" +
+		"太陽光パネルは、2024 年の写真でモデルが見つけた物だけを答えられます。パネルのある建物の数を聞かれたら count_panels を呼びます。場所・地区ごとの数・面積を聞かれたときも count_panels です。" +
+		"「候補のうちパネルがある物」のように、候補や新しい建物とパネルの両方を聞かれたら、count_panels でなく、候補のツール（count_candidates・list_candidates・compare_areas・show_candidate・focus_map）を呼び、with_panels を true にします。パネルを聞かれていなければ、with_panels は省略します。" +
+		"枚数は topic を panel_sheets、2014 年からの増え方や 2014 年のパネルは panel_growth にして refuse を呼びます。" +
 		"「パネルがあります」と断定せず、「モデルが見つけた」と書きます。\n" +
 		"4. 「新築」と断定せず、「新規」「新しく建った」とも書きません（前からある建物も混ざります）。機械の判定で、確定ではありません（「確認されています」「確定しました」と言いません）。" +
 		"返答文には、分類の名前（「2014 年は未検出」「2014 年も検出」「未判定」「要確認」「端のため未判定」）と、分類ごとの件数の内訳を書きません。分類を指定して聞かれたときは、confirmed_new を「モデルが 2024 年の写真だけで見つけた候補」、existing_omission を「モデルが 2014 年の写真でも見つけた候補」、uncertain を「判定できていない候補」と書きます。\n" +
@@ -235,7 +236,7 @@ func buildSystemInstruction(areas []store.Area) string {
 		"分類（cls）: ユーザーが「2014 年は未検出」「新規」「新しい建物」と聞いたら confirmed_new を指定し、ただ「候補」と聞いたら cls を省略します。confirmed_new は、2024 年の写真で建物を検出し、2014 年の写真では検出しなかった候補（2014 年は未検出）。" +
 		"existing_omission は、この解析結果には 1 件もありません（2014 年の写真でも検出した建物は、もとからある建物として候補にしていません）。ユーザーがそれを聞いたら、その理由を 1 文で書きます。uncertain は未判定（2014 年の写真で検出したとも、していないとも言い切れない、要確認のもの）。\n" +
 		"ツール: 件数は count_candidates、一覧は list_candidates、地区の比較は compare_areas、候補の写真は show_candidate、" +
-		"地図は focus_map、太陽光パネルは count_panels、精度は get_accuracy、使い方は show_help、範囲外は refuse。\n\n" +
+		"地図は focus_map、太陽光パネルのある建物の数は count_panels、精度は get_accuracy、使い方は show_help、範囲外は refuse。\n\n" +
 		"解析した地区（市町村: 地区名）。地区名は通りの名前（フランス語）で、area_ids にそのまま書けます（システムが ID に直します）。市町村名はカタカナで、市町村全体は ward か wards に書きます。\n" +
 		listing
 }
@@ -391,6 +392,10 @@ func argsFromLLM(raw map[string]any, areas []store.Area) (Args, bool) {
 	str("candidate_id", &a.CandidateID)
 	str("ward", &a.Ward)
 	str("cls", &a.Cls)
+	if v, present := raw["with_panels"]; present && v != nil {
+		b, isBool := v.(bool)
+		a.WithPanels, ok = b, ok && isBool
+	}
 	switch v := raw["wards"].(type) {
 	case nil:
 	case string:

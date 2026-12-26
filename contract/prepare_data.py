@@ -42,8 +42,7 @@ def add_panels(synthetic, run: Path) -> None:
     info = json.loads((run / "run.json").read_text(encoding="utf-8"))
     outside = sum(p.building is None for p in expected.PANELS)
     info["params"]["panels"] = {
-        "model": expected.PANEL_MODEL, "model_revision": "n/a", "model_sha256": "n/a",
-        "core_threshold": 0.9, "min_core_m2": 2.0, "shape_threshold": 0.5,
+        **expected.PANEL_SETTINGS, "model_sha256": "n/a", "shape_threshold": 0.5,
         "buildings": len(expected.PANELS) - outside, "outside": outside, "split": expected.PANEL_SPLIT,
     }  # fmt: skip
     (run / "run.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")

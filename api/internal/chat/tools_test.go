@@ -623,7 +623,7 @@ func TestSizeOfLikePythonLen(t *testing.T) {
 func TestShowHelp(t *testing.T) {
 	r := callTool(t, newFakeData(), "show_help", Args{}).(TableResult)
 	rows := r.Rows.([]HelpRow)
-	if r.Total != 7 || r.Shown != 7 || len(rows) != 7 || r.Filter != nil || r.Title != "このアプリでできること（聞き方の例）" {
+	if r.Total != 8 || r.Shown != 8 || len(rows) != 8 || r.Filter != nil || r.Title != "このアプリでできること（聞き方の例）" {
 		t.Errorf("使い方: %s", jsonOf(t, r))
 	}
 	if got := jsonOf(t, rows[0]); got != `{"example":"候補は何件ありますか？","result":"件数と候補の写真"}` {
@@ -631,6 +631,9 @@ func TestShowHelp(t *testing.T) {
 	}
 	if got := jsonOf(t, rows[5]); got != `{"example":"太陽光パネルのある建物は何棟？","result":"モデルがパネルを見つけた建物の数と写真"}` {
 		t.Errorf("パネルの行 = %s", got)
+	}
+	if got := jsonOf(t, rows[6]); got != `{"example":"候補のうち太陽光パネルがある物は何件？","result":"パネルがある候補の件数と写真"}` {
+		t.Errorf("パネルがある候補の行 = %s", got)
 	}
 	if got := jsonOf(t, r.Provenance); !strings.Contains(got, `"note":"合成データ（テスト用）です。実データではありません。 結果はすべて、写真から機械が見つけた候補です。"`) {
 		t.Errorf("出どころ = %s", got)
@@ -658,9 +661,8 @@ func TestRefuseTool(t *testing.T) {
 	}
 	// topic があれば、理由・文・提案はコードが決める
 	for topic, want := range map[string]string{
-		"panel_sheets":     "out_of_scope/太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。",
-		"panel_growth":     "out_of_scope/太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。",
-		"panel_candidates": "not_implemented/候補のうち太陽光パネルがある物を数える機能は、まだありません。候補の数と、パネルを見つけた建物の数は、別々に答えられます。",
+		"panel_sheets": "out_of_scope/太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。",
+		"panel_growth": "out_of_scope/太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。",
 	} {
 		r := callTool(t, f, "refuse", Args{Topic: topic, Reason: "no_data", Message: "x", Suggestions: []string{"a"}}).(RefusalResult)
 		if r.Reason+"/"+r.Message != want || strings.Join(r.Suggestions, "|") != "太陽光パネルのある建物は何棟？|候補は何件ありますか？" {
@@ -728,6 +730,138 @@ func TestCountPanelsTellsNotExaminedFromZero(t *testing.T) {
 		t.Errorf("調べていない: %s / %v", jsonOf(t, r), f.calls)
 	}
 	wantRefusal(t, callTool(t, f, "count_panels", Args{Ward: "北区"}), "no_data", "「北区」の地区はありません。")
+}
+
+// パネルがある候補だけに絞る（with_panels）。絞った後の件数と、もとの件数を並べて返す
+func TestCandidateToolsWithPanels(t *testing.T) {
+	f := newFakeData()
+	const note = `"note":"合成データ（テスト用）です。実データではありません。 パネルの検出の正しさは測っていない。"`
+	got := jsonOf(t, callTool(t, f, "count_candidates", Args{Cls: "confirmed_new", WithPanels: true}))
+	want := `{"type":"count","title":"「2014 年は未検出」でパネルがある候補の件数（全地区）","total":1,"breakdown":[{"key":"confirmed_new","label":"2014 年は未検出","value":1}],` +
+		`"overall":{"total":9,"uncertain":2},"before_panels":4,"split_buildings":0,"filter":{"cls":"confirmed_new","with_panels":true,"scope":"全地区"},` +
+		`"provenance":{"source":"IGN（フランス国土地理院）の空中写真（BD ORTHO 2014・2024 年）から建物を抽出し、2 時点を比較した結果","photo_years":[2014,2024],` +
+		`"model":"synthetic-fixture（モデルなし。合成データ）","run_id":"synthetic-test","run_kind":"synthetic",` + note + `},` +
+		`"area_ranking":{"areas_searched":3,"areas_with_candidates":1,"top":[{"name":"合成町","count":1}]},"tile_side_m":100}`
+	if got != want {
+		t.Errorf("件数\n got  %s\n want %s", got, want)
+	}
+	c := callTool(t, f, "count_candidates", Args{Ward: "中央区", WithPanels: true}).(CountResult)
+	if c.Title != "パネルがある候補の件数（中央区）" || c.Total != 1 || *c.BeforePanels != 6 || c.Overall != nil || c.Held != nil || c.Breakdown[2].Value != 0 {
+		t.Errorf("分類なし: %s", jsonOf(t, c))
+	}
+	// 0 件・もとの候補も 0 件
+	c = callTool(t, f, "count_candidates", Args{AreaIDs: []string{a3}, WithPanels: true}).(CountResult)
+	if c.Total != 0 || *c.BeforePanels != 3 || *c.SplitBuildings != 0 || c.Ranking != nil {
+		t.Errorf("0 件: %s", jsonOf(t, c))
+	}
+	c = callTool(t, f, "count_candidates", Args{AreaIDs: []string{a3}, Cls: "uncertain", WithPanels: true}).(CountResult)
+	if got := jsonOf(t, c); !strings.Contains(got, `"before_panels":0,"split_buildings":0,`) {
+		t.Errorf("もとの候補が 0 件: %s", got)
+	}
+
+	list := callTool(t, f, "list_candidates", Args{WithPanels: true}).(TableResult)
+	if list.Title != "パネルがある候補の一覧（全地区・面積の大きい順）" || list.Total != 1 || list.Rows.([]CandidateRow)[0].ID != "c-226249-105759-2" || !list.Filter.WithPanels || !strings.Contains(jsonOf(t, list), note) {
+		t.Errorf("一覧: %s", jsonOf(t, list))
+	}
+
+	cmp := callTool(t, f, "compare_areas", Args{WithPanels: true}).(CompareResult)
+	if cmp.Title != "地区ごとの比較（全地区・パネルがある候補の合計の多い順）" || cmp.Items[0].Name != "合成町" || cmp.Items[0].Counts != (store.AreaCounts{ConfirmedNew: 1, Total: 1}) ||
+		cmp.Items[1].Counts.Total != 0 || !cmp.Filter.WithPanels || !strings.Contains(jsonOf(t, cmp), note) {
+		t.Errorf("比較: %s", jsonOf(t, cmp))
+	}
+	if got := callTool(t, f, "compare_areas", Args{Cls: "uncertain", WithPanels: true}).(CompareResult).Title; got != "地区ごとの比較（全地区・「未判定」でパネルがある候補の多い順）" {
+		t.Errorf("分類つきの比較の題 = %s", got)
+	}
+	if f.areas[0].Counts.Total != 3 {
+		t.Errorf("地区の表の件数が変わった: %+v", f.areas[0].Counts)
+	}
+
+	// 写真: 全体の最大（試験町）でなく、パネルがある候補の最大
+	img := callTool(t, f, "show_candidate", Args{WithPanels: true}).(DetectionImageResult)
+	if img.CandidateID != "c-226249-105759-2" || !strings.Contains(jsonOf(t, img), note) {
+		t.Errorf("写真: %s", jsonOf(t, img))
+	}
+	wantRefusal(t, callTool(t, f, "show_candidate", Args{AreaIDs: []string{a3}, WithPanels: true}), "no_data", "該当する候補がありません。")
+
+	m := callTool(t, f, "focus_map", Args{WithPanels: true}).(MapFocusResult)
+	if m.Title != "全地区のパネルがある候補 1 件を地図で表示" || !slices.Equal(m.CandidateIDs, []string{"c-226249-105759-2"}) || !strings.Contains(jsonOf(t, m), note) {
+		t.Errorf("地図: %s", jsonOf(t, m))
+	}
+
+	// 候補の ID を指定したときは、無視する（付けないときと同じ結果）
+	for _, tool := range []string{"show_candidate", "focus_map"} {
+		id := Args{CandidateID: "c-226250-105759-1"}
+		plain := jsonOf(t, callTool(t, f, tool, id))
+		id.WithPanels = true
+		if got := jsonOf(t, callTool(t, f, tool, id)); got != plain {
+			t.Errorf("%s: 候補の ID を指定 = %s\n期待 %s", tool, got, plain)
+		}
+	}
+}
+
+// 調べていない解析結果では、0 件にせず断る（地区・分類の誤りは、その前に断る）。with_panels を付けなければ、今までどおり
+func TestWithPanelsNeedsAnExaminedRun(t *testing.T) {
+	f := newFakeData()
+	plain := jsonOf(t, callTool(t, f, "count_candidates", Args{}))
+	f.run.Panels = nil
+	for _, tool := range []string{"count_candidates", "list_candidates", "compare_areas", "show_candidate", "focus_map"} {
+		wantRefusal(t, callTool(t, f, tool, Args{WithPanels: true}), "not_examined", "いまの解析結果では、太陽光パネルを調べていません。0 棟という意味ではありません。")
+		wantRefusal(t, callTool(t, f, tool, Args{Ward: "北区", Cls: "x", WithPanels: true}), "no_data", "「北区」の地区はありません。")
+		wantRefusal(t, callTool(t, f, tool, Args{Cls: "x", WithPanels: true}), "out_of_scope", "その分類はありません。")
+	}
+	if r := callTool(t, f, "show_candidate", Args{CandidateID: "c-226250-105759-1", WithPanels: true}); r.(DetectionImageResult).CandidateID == "" {
+		t.Errorf("候補の ID を指定: %s", jsonOf(t, r))
+	}
+	if got := jsonOf(t, callTool(t, f, "count_candidates", Args{})); got != plain || strings.Contains(got, "panels") {
+		t.Errorf("with_panels なし = %s", got)
+	}
+}
+
+// 境で切れて 2 件に数えた建物: 記録された組の両側に、共有する辺から 1 m 以内の、絞り込みに合う候補があるときだけ数える
+func TestSplitBuildingsAmongCandidates(t *testing.T) {
+	const left, right, below = "c-226249-105759-1", "c-226250-105759-2", "c-226249-105760-1" // 合成町（未判定）・試験町（未判定）・仮想町（2014 年も検出）
+	type box = [4]pyjson.Float                                                               // 西・南・東・北
+	// 合成町の箱は (130.70, 32.80, 130.71, 32.81)。東の隣が試験町、南の隣が仮想町。この緯度の 1 m は、経度で約 0.0000107 度、緯度で約 0.0000090 度
+	inside := box{130.703, 32.803, 130.704, 32.804}
+	atEast, atWest := box{130.709, 32.803, 130.71, 32.804}, box{130.71, 32.803, 130.711, 32.804}
+	eastWest, northSouth := [][2]string{{a1, a2}}, [][2]string{{a1, a3}}
+	for _, c := range []struct {
+		name    string
+		split   [][2]string
+		boxes   map[string]box
+		paneled []string
+		args    Args
+		want    int
+	}{
+		{"両側が辺に接する候補", eastWest, map[string]box{left: atEast, right: atWest}, []string{left, right}, Args{}, 1},
+		{"組の順が逆", [][2]string{{a2, a1}}, map[string]box{left: atEast, right: atWest}, []string{left, right}, Args{}, 1},
+		{"辺から 1 m 以内", eastWest, map[string]box{left: {130.709, 32.803, 130.71 - 0.00001, 32.804}, right: atWest}, []string{left, right}, Args{}, 1},
+		{"辺から 1 m を超える", eastWest, map[string]box{left: {130.709, 32.803, 130.71 - 0.000012, 32.804}, right: atWest}, []string{left, right}, Args{}, 0},
+		{"辺に接していない候補", eastWest, map[string]box{left: inside, right: atWest}, []string{left, right}, Args{}, 0},
+		{"反対の辺に接する候補", eastWest, map[string]box{left: {130.70, 32.803, 130.701, 32.804}, right: atWest}, []string{left, right}, Args{}, 0},
+		{"片方だけ候補（もう片方は、候補でない建物）", eastWest, map[string]box{left: atEast, right: atWest}, []string{left}, Args{}, 0},
+		{"記録された組が無い", nil, map[string]box{left: atEast, right: atWest}, []string{left, right}, Args{}, 0},
+		{"片方の地区だけが対象", eastWest, map[string]box{left: atEast, right: atWest}, []string{left, right}, Args{AreaIDs: []string{a1}}, 0},
+		{"2 地区とも対象", eastWest, map[string]box{left: atEast, right: atWest}, []string{left, right}, Args{Ward: "中央区"}, 1},
+		{"分類の絞り込みに合う", eastWest, map[string]box{left: atEast, right: atWest}, []string{left, right}, Args{Cls: "uncertain"}, 1},
+		{"分類の絞り込みで外れる", eastWest, map[string]box{left: atEast, right: atWest}, []string{left, right, "c-226249-105759-2"}, Args{Cls: "confirmed_new"}, 0},
+		{"北と南", northSouth, map[string]box{left: {130.703, 32.80 + 0.000008, 130.704, 32.801}, below: {130.703, 32.799, 130.704, 32.80}}, []string{left, below}, Args{}, 1},
+		{"北と南・辺から 1 m を超える", northSouth, map[string]box{left: {130.703, 32.80 + 0.00001, 130.704, 32.801}, below: {130.703, 32.799, 130.704, 32.80}}, []string{left, below}, Args{}, 0},
+	} {
+		f := newFakeData()
+		f.run.Panels.Split, f.paneled = c.split, c.paneled
+		for i := range f.cands {
+			f.cands[i].BBox = inside
+			if b, ok := c.boxes[f.cands[i].ID]; ok {
+				f.cands[i].BBox = b
+			}
+		}
+		c.args.WithPanels = true
+		r := callTool(t, f, "count_candidates", c.args).(CountResult)
+		if r.Total == 0 || *r.SplitBuildings != c.want {
+			t.Errorf("%s: split_buildings = %d（期待 %d）・total %d", c.name, *r.SplitBuildings, c.want, r.Total)
+		}
+	}
 }
 
 // ---- 登録表 ----
@@ -835,7 +969,7 @@ func TestDatabaseErrorsAreNotRefusals(t *testing.T) {
 		args Args
 	}{
 		{"count_candidates", Args{}}, {"list_candidates", Args{}}, {"show_candidate", Args{}}, // compare_areas は、要求の最初に読んだ地区の表（件数つき）だけを使い、DB に聞かない
-		{"show_candidate", Args{CandidateID: "c-226249-105759-1"}}, {"focus_map", Args{}}, {"focus_map", Args{CandidateID: "c-226249-105759-1"}}, {"get_accuracy", Args{}}, {"count_panels", Args{}},
+		{"show_candidate", Args{CandidateID: "c-226249-105759-1"}}, {"focus_map", Args{}}, {"focus_map", Args{CandidateID: "c-226249-105759-1"}}, {"get_accuracy", Args{}}, {"count_panels", Args{}}, {"count_candidates", Args{WithPanels: true}},
 	} {
 		f := newFakeData()
 		f.err = store.ErrUnavailable

@@ -11,7 +11,7 @@ from support.checks import assert_close, assert_error, assert_json, assert_valid
 
 DETAIL_KEYS = {
     "id", "area_id", "area_name", "ward", "class", "area_m2", "bbox", "centroid", "reason",  # 一覧の項目と同じ
-    "evidence", "geometry", "explanation_key", "explanation", "images", "provenance",
+    "evidence", "geometry", "explanation_key", "explanation", "panel", "images", "provenance",
 }
 
 
@@ -34,6 +34,13 @@ def test_detail_explanation_is_the_fixed_text_for_the_reason(api, cand):
     d = assert_json(api.get(f"/api/candidates/{cand.id}"))
     assert d["explanation_key"] == cand.reason
     assert d["explanation"] == expected.EXPLANATIONS[cand.reason]
+
+
+@pytest.mark.parametrize("cand", expected.CANDIDATES, ids=lambda c: c.id)
+def test_detail_panel_is_its_area_or_null(api, cand):
+    # 調べていない解析結果では panel を出さないことは、Go のテストが持つ
+    found = [p.area_m2 for p in expected.PANELS if p.candidate_id == cand.id]
+    assert assert_json(api.get(f"/api/candidates/{cand.id}"))["panel"] == ({"area_m2": found[0]} if found else None)
 
 
 def test_detail_lists_both_photo_years_with_image_urls(api):
@@ -73,9 +80,10 @@ def test_candidate_detail_only_allows_get(api):
 
 # ---- /api/metrics ----
 
-def test_metrics_is_the_eval_file_plus_provenance(api):
+def test_metrics_is_the_eval_file_plus_provenance_and_the_panel_settings(api):
     body = assert_json(api.get("/api/metrics"))
     provenance = body.pop("provenance")
+    assert body.pop("panels") == expected.PANEL_SETTINGS  # パネルのモデルと設定（解析の記録の値）
     assert body == expected.EVAL  # 評価ファイル（eval.json）の中身がそのまま。新築の再現率は未測定の null
     assert body["new_building_recall"] is None
     assert provenance == {

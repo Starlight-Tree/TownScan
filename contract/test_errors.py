@@ -17,6 +17,7 @@ def test_unknown_route_is_404_with_the_error_shape(api, path):
     ("POST", "/api/areas"),
     ("POST", "/api/candidates"),
     ("POST", "/api/candidates.geojson"),
+    ("POST", "/api/panels.geojson"),
     ("POST", "/api/health"),
     ("POST", "/api/metrics"),
     ("POST", "/api/me"),

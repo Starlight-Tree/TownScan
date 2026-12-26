@@ -226,7 +226,7 @@ func TestListAreasOrderCountsAndFallbacks(t *testing.T) {
 	if want := []string{aNamed, aEmpty, aNull, aLate}; strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("並び = %v, 期待 %v", ids, want)
 	}
-	if got := marshal(t, areas[0]); got != `{"id":"z18-4-1","name":"試験町","ward":"東区","municipality":"43102","bbox":[130.5,32.5,130.75,32.75],"centroid":[130.625,32.625],"counts":{"confirmed_new":2,"existing_omission":0,"uncertain":1,"total":3}}` {
+	if got := marshal(t, areas[0]); got != `{"id":"z18-4-1","name":"試験町","ward":"東区","municipality":"43102","bbox":[130.5,32.5,130.75,32.75],"centroid":[130.625,32.625],"counts":{"confirmed_new":2,"existing_omission":0,"uncertain":1,"total":3},"panels":{"buildings":0,"candidates":{"confirmed_new":0,"existing_omission":0,"uncertain":0,"total":0}}}` {
 		t.Errorf("地区 = %s", got)
 	}
 	// 名前が空 → id、区が空 → 空、municipality の空は空のまま
@@ -337,9 +337,9 @@ func TestCandidateFeaturesAndDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := marshal(t, feats); got != `[`+
-		`{"type":"Feature","id":"c-1-1-1","geometry":{"type":"Polygon","coordinates":[[[1.5,2.25]]]},"properties":{"id":"c-1-1-1","class":"confirmed_new","area_m2":300.5,"area_id":"z18-1-1","reason":"new_absent_2014"}},`+
-		`{"type":"Feature","id":"c-1-1-2","geometry":{},"properties":{"id":"c-1-1-2","class":"existing_omission","area_m2":100.0,"area_id":"z18-1-1","reason":"new_absent_2014"}},`+
-		`{"type":"Feature","id":"c-1-1-3","geometry":{"type":"Polygon","coordinates":[[[1,2],[3,4]]]},"properties":{"id":"c-1-1-3","class":"uncertain","area_m2":100.0,"area_id":"z18-1-1","reason":"new_absent_2014"}}]` {
+		`{"type":"Feature","id":"c-1-1-1","geometry":{"type":"Polygon","coordinates":[[[1.5,2.25]]]},"properties":{"id":"c-1-1-1","class":"confirmed_new","area_m2":300.5,"area_id":"z18-1-1","reason":"new_absent_2014","has_panel":false}},`+
+		`{"type":"Feature","id":"c-1-1-2","geometry":{},"properties":{"id":"c-1-1-2","class":"existing_omission","area_m2":100.0,"area_id":"z18-1-1","reason":"new_absent_2014","has_panel":false}},`+
+		`{"type":"Feature","id":"c-1-1-3","geometry":{"type":"Polygon","coordinates":[[[1,2],[3,4]]]},"properties":{"id":"c-1-1-3","class":"uncertain","area_m2":100.0,"area_id":"z18-1-1","reason":"new_absent_2014","has_panel":false}}]` {
 		t.Errorf("features = %s", got)
 	}
 	if feats, _ := s.CandidateFeatures(ctx, "r1", Filter{Class: "nothing"}); feats == nil || len(feats) != 0 {
@@ -432,6 +432,7 @@ func TestUnreachableDBIsErrUnavailableWithoutLeakingTheURL(t *testing.T) {
 		"CandidateFeatures": func() error { _, err := s.CandidateFeatures(ctx, "r", Filter{}); return err },
 		"GetCandidate":      func() error { _, err := s.GetCandidate(ctx, "r", "c-1-1-1"); return err },
 		"GetMetrics":        func() error { _, err := s.GetMetrics(ctx, "r"); return err },
+		"PanelFeatures":     func() error { _, err := s.PanelFeatures(ctx, "r"); return err },
 	}
 	for name, call := range calls {
 		err := call()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from support import expected
 from support.checks import assert_close, assert_error, assert_json, is_num
 
-AREA_KEYS = {"id", "name", "ward", "municipality", "bbox", "centroid", "counts"}
+AREA_KEYS = {"id", "name", "ward", "municipality", "bbox", "centroid", "counts", "panels"}
 
 
 def test_areas_are_listed_north_to_south_then_west_to_east(api):
@@ -36,6 +36,13 @@ def test_area_counts_are_per_class_and_add_up(api):
         assert all(isinstance(v, int) and not isinstance(v, bool) for v in counts.values())
         assert counts["total"] == sum(counts[k] for k in expected.CLASSES)
     assert sum(a["counts"]["total"] for a in items) == expected.COUNTS["candidates"]  # 9
+
+
+def test_area_panels_are_the_buildings_with_panels_and_the_candidates_among_them(api):
+    # 調べていない解析結果では panels を出さないことは、合成データの run に入れられないので、Go のテストが持つ
+    items = assert_json(api.get("/api/areas"))
+    for item in items:
+        assert item["panels"] == {"buildings": expected.PANEL_BUILDINGS[item["id"]], "candidates": expected.PANEL_CANDIDATE_COUNTS[item["id"]]}, item
 
 
 def test_areas_do_not_depend_on_the_authorization_header(api):

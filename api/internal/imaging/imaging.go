@@ -125,6 +125,8 @@ type Request struct {
 	Geometry []byte
 	// 候補の分類（confirmed_new・existing_omission・uncertain。知らない値は uncertain の見た目）
 	Class string
+	// 候補に結びついた太陽光パネルの形（GeoJSON の Polygon か MultiPolygon）。空なら、枠を描かない
+	Panel []byte
 	// 応答の画像の一辺（MinSize〜MaxSize）
 	Size int
 }
@@ -185,6 +187,12 @@ func (r *Renderer) Render(ctx context.Context, q Request) ([]byte, error) {
 	out := scaled(tile, box, q.Size)
 	if err := r.drawOutline(out, q, box, tilePx); err != nil {
 		return nil, err
+	}
+	if len(q.Panel) > 0 {
+		view := frameView{q.TileX, q.TileY, tilePx, box}
+		if err := r.drawFrames(out, [][]byte{q.Panel}, view, candidatePanelCasingWidth, candidatePanelLineWidth, colorFramePanel); err != nil {
+			return nil, err
+		}
 	}
 	return encode(out)
 }

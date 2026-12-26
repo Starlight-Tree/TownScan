@@ -249,6 +249,90 @@ func TestPanelsAreCountedPerBuildingAndDrawnPerArea(t *testing.T) {
 	}
 }
 
+// パネルがある候補: 候補に結びついた行（candidate_id）がある物だけ。絞り込み・地区ごとの数・地図の印・詳細が、同じ候補を指す。
+func TestCandidatesWithPanels(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	a1, a2 := seedChatData(t, s)
+	seedCandidate(t, s, "r2", "z18-1-1", "c-1-1-2", "confirmed_new", 10, `{}`, `{}`)
+	seedPanel(t, s, "r1", a2, true, 12.5, "p1")
+	seedPanel(t, s, "r1", a1, true, 178.09, "p2")
+	seedPanel(t, s, "r1", a1, true, 20, "not-a-candidate")
+	seedPanel(t, s, "r1", a1, false, 999, "out")
+	seedPanel(t, s, "r2", "z18-1-1", true, 5000, "other") // 別の run の、同じ id の候補
+	for name, id := range map[string]string{"p1": "c-2-1-1", "p2": "c-1-1-3", "other": "c-1-1-2"} {
+		exec(t, s, "UPDATE panels SET candidate_id = $1 WHERE geom->>'panel' = $2", id, name)
+	}
+
+	for _, c := range []struct {
+		name string
+		f    Filter
+		want string
+	}{
+		{"全部", Filter{WithPanels: true}, "c-1-1-3,c-2-1-1"},
+		{"地区", Filter{AreaIDs: []string{a1}, WithPanels: true}, "c-1-1-3"},
+		{"分類", Filter{Class: "confirmed_new", WithPanels: true}, "c-2-1-1"},
+		{"地区と分類（合う物が無い）", Filter{AreaIDs: []string{a1}, Class: "confirmed_new", WithPanels: true}, ""},
+	} {
+		total, items, err := s.ListCandidates(ctx, "r1", c.f, SortAreaDesc, 50, 0)
+		if err != nil || ids(items) != c.want || int(total) != len(items) {
+			t.Errorf("%s: ListCandidates = %d %s, %v; 期待 %s", c.name, total, ids(items), err, c.want)
+		}
+		if got, err := s.CandidateIDs(ctx, "r1", c.f, 50); err != nil || strings.Join(got, ",") != c.want {
+			t.Errorf("%s: CandidateIDs = %v, %v", c.name, got, err)
+		}
+		if n, err := s.CountByClass(ctx, "r1", c.f); err != nil || n.Sum() != total {
+			t.Errorf("%s: CountByClass = %+v, %v", c.name, n, err)
+		}
+	}
+
+	areas, err := s.ListAreas(ctx, "r1")
+	if err != nil || len(areas) != 2 {
+		t.Fatal(areas, err)
+	}
+	for i, want := range []string{
+		`{"buildings":2,"candidates":{"confirmed_new":0,"existing_omission":0,"uncertain":1,"total":1}}`,
+		`{"buildings":1,"candidates":{"confirmed_new":1,"existing_omission":0,"uncertain":0,"total":1}}`,
+	} {
+		if got := marshal(t, areas[i].Panels); got != want {
+			t.Errorf("%s = %s, 期待 %s", areas[i].ID, got, want)
+		}
+	}
+	if areas[0].Counts != (AreaCounts{ConfirmedNew: 1, ExistingOmission: 1, Uncertain: 1, Total: 3}) {
+		t.Errorf("候補の数が、パネルで増えた: %+v", areas[0].Counts)
+	}
+
+	feats, err := s.CandidateFeatures(ctx, "r1", Filter{})
+	if err != nil || len(feats) != 5 {
+		t.Fatal(feats, err)
+	}
+	for _, f := range feats {
+		if want := f.ID == "c-2-1-1" || f.ID == "c-1-1-3"; f.Properties.HasPanel == nil || *f.Properties.HasPanel != want {
+			t.Errorf("%s: has_panel = %v, 期待 %v", f.ID, f.Properties.HasPanel, want)
+		}
+	}
+
+	for id, want := range map[string]string{"c-1-1-3": `{"area_m2":178.09}`, "c-1-1-2": `null`} {
+		c, err := s.GetCandidate(ctx, "r1", id)
+		if err != nil || c == nil || marshal(t, c.Panel) != want {
+			t.Errorf("%s: %+v, %v; 期待 %s", id, c, err, want)
+		} else if c.Panel != nil && string(c.Panel.Geometry) != `{"panel": "p2"}` {
+			t.Errorf("%s: 形 = %s", id, c.Panel.Geometry)
+		}
+	}
+
+	// 形: 建物に結びついた物だけを、入れた順に
+	panels, err := s.PanelFeatures(ctx, "r1")
+	if want := `[{"type":"Feature","geometry":{"panel":"p1"},"properties":{"area_id":"z18-2-1","candidate_id":"c-2-1-1","area_m2":12.5}},` +
+		`{"type":"Feature","geometry":{"panel":"p2"},"properties":{"area_id":"z18-1-1","candidate_id":"c-1-1-3","area_m2":178.09}},` +
+		`{"type":"Feature","geometry":{"panel":"not-a-candidate"},"properties":{"area_id":"z18-1-1","candidate_id":null,"area_m2":20.0}}]`; err != nil || marshal(t, panels) != want {
+		t.Errorf("PanelFeatures = %s, %v\n期待 %s", marshal(t, panels), err, want)
+	}
+	if panels, err := s.PanelFeatures(ctx, "none"); err != nil || panels == nil || len(panels) != 0 {
+		t.Errorf("0 棟は空の配列: %#v, %v", panels, err)
+	}
+}
+
 // 調べていない（params に panels が無い）ことは、表の行の数でなく、解析の記録で見分ける。
 func TestCurrentRunTellsWhetherPanelsWereExamined(t *testing.T) {
 	s := testStore(t)
@@ -263,6 +347,8 @@ func TestCurrentRunTellsWhetherPanelsWereExamined(t *testing.T) {
 		{`{"panels": {"model": "p", "buildings": 0, "split": []}}`, &Panels{Model: "p", Split: [][2]string{}}},
 		{`{"panels": {"model": "p", "split": [["z18-1-1", "z18-2-1"]]}}`, &Panels{Model: "p", Split: [][2]string{{"z18-1-1", "z18-2-1"}}}},
 		{`{"panels": {"model": "p"}}`, &Panels{Model: "p"}}, // split を記録する前に読み込んだ解析結果
+		{`{"panels": {"model": "p", "model_revision": "r", "core_threshold": 0.9, "min_core_m2": 2.0, "shape_threshold": 0.5, "split": []}}`,
+			&Panels{Model: "p", ModelRevision: "r", CoreThreshold: float(0.9), MinCoreM2: float(2), Split: [][2]string{}}},
 	} {
 		exec(t, s, "UPDATE runs SET params = $1::jsonb", c.params)
 		run, err := s.CurrentRun(ctx)
@@ -275,6 +361,8 @@ func TestCurrentRunTellsWhetherPanelsWereExamined(t *testing.T) {
 		t.Errorf("読めない記録: %v", err)
 	}
 }
+
+func float(v float64) *pyjson.Float { f := pyjson.Float(v); return &f }
 
 func isUnavailable(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "DB に接続できません")

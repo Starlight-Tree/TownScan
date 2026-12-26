@@ -1,4 +1,4 @@
-"""GET /api/candidates/{id}/image?year=&size=（検出画像: 写真の切り出し＋輪郭）。構成 main。
+"""GET /api/candidates/{id}/image?year=&size=&panels=（検出画像: 写真の切り出し＋輪郭＋パネルの枠）。構成 main。
 
 画素の完全な一致は求めない（縮小の方法は実装ごとに違ってよい）。契約にするのは、PNG であること・大きさ・年ごとの写真・向きと範囲
 （候補が真ん中・余白は約 20 m・タイルの外へ出ない）・輪郭の色と線種・入力の検証・写真が使えないときの 404。
@@ -23,6 +23,8 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # 輪郭の色（分類ごと）。線種は 2014 年は未検出=実線・2014 年も検出=破線・未判定=点線（色だけに頼らない）
 OUTLINE = {"confirmed_new": (230, 70, 30), "existing_omission": (30, 110, 230), "uncertain": (245, 190, 0)}
 WHITE = (255, 255, 255)  # 輪郭の白い縁取り（暗い写真でも見える）
+FRAME_PANEL = (0, 229, 255)  # 太陽光パネルの枠。建物の枠は白（WHITE）
+FRAME_CASING = (16, 21, 28)  # 枠の縁
 
 # A1（合成町）の候補は、両年とも写真が読める。画像の検査は主に A1 の候補を使う
 A1_NEW = "c-226249-105759-2"  # 2014 年は未検出。画素の箱 (100,100,140,130) → 中心 (120, 115)
@@ -136,6 +138,36 @@ def test_line_styles_differ_solid_dashed_dotted(api):
     assert solid > dashed > dotted
 
 
+# ---- パネルの枠（panels=true）: 2024 年の写真で、候補に結びついたパネルの外周を、候補の輪郭の上に描く ----
+
+def test_panels_draws_every_part_of_the_panel_over_the_outline(api):
+    img = decode(fetch(api, year=2024, panels="true"))
+    counts = color_counts(img)
+    assert counts[FRAME_PANEL] > counts[FRAME_CASING] > 0 and counts[OUTLINE["confirmed_new"]] > 100, counts.most_common(5)
+    # 切り出しは、候補の中心 (120, 115) から約 120 画素四方（左上は約 (60, 55)）。2 つに分かれた形の、それぞれの左の辺
+    (panel,) = [p for p in expected.PANELS if p.candidate_id == A1_NEW]
+    assert len(panel.px_boxes) == 2
+    for l, t, _, b in panel.px_boxes:
+        x, y = round((l - 60) * 512 / 120), round(((t + b) / 2 - 55) * 512 / 120)
+        assert any(img.getpixel((x + d, y)) == FRAME_PANEL for d in range(-6, 7)), (l, t)
+
+
+@pytest.mark.parametrize("cid, year", [(A1_NEW, 2014), (A1_OMISSION, 2024)], ids=["photo-of-2014", "candidate-without-a-panel"])
+def test_panels_returns_the_same_photo_when_there_is_nothing_to_draw(api, cid, year):
+    # 調べていない解析結果でも同じことは、Go のテストが持つ
+    assert fetch(api, cid, year=year, panels="true").body == fetch(api, cid, year=year).body
+
+
+def test_without_the_argument_no_panel_is_drawn(api):
+    counts = color_counts(decode(fetch(api, year=2024)))
+    assert counts[FRAME_PANEL] == counts[FRAME_CASING] == 0
+
+
+@pytest.mark.parametrize("value", ["1", "false", "True", ""])
+def test_panels_must_be_exactly_true(api, value):
+    assert_validation_error(fetch(api, year=2024, panels=value), "query", "panels")
+
+
 # ---- 入力の検証 ----
 
 @pytest.mark.parametrize("size", [63, 1025, 0, -5, "abc", "512; rm -rf /", "", "1e3", 512.5])
@@ -201,9 +233,6 @@ def test_unusable_photo_is_404_without_leaking_paths(api, area_id, year, fault):
 
 # ---- 太陽光パネルの写真（GET /api/areas/{id}/panels/image）。地区の全体に、パネルを見つけた建物とパネルの枠を描く ----
 # パネルを調べていない解析結果の 404（panels_not_examined）は、合成データの run に入れられないので、Go のテストが持つ。
-
-FRAME_PANEL = (0, 229, 255)  # 建物の枠は白（WHITE）
-FRAME_CASING = (16, 21, 28)
 
 
 def fetch_panels(api, area_id: str = expected.A1, **params):

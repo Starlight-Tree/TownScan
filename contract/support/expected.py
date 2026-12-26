@@ -183,6 +183,11 @@ PANELS = [
     Panel(A3, None, None, ((10, 10, 20, 20),), 25.2),
 ]
 PANEL_BUILDINGS = {A1: 2, A2: 1, A3: 0}  # 地区ごとの、パネルがある建物の数
+PANEL_CANDIDATE = "c-226249-105759-2"  # パネルがある候補（1 件だけ。合成町・2014 年は未検出・302.3 m²）。境で切れた組は、試験町の側が候補でないので、候補の件数では 0 組
+_NO_CANDIDATES = {"confirmed_new": 0, "existing_omission": 0, "uncertain": 0, "total": 0}
+PANEL_CANDIDATE_COUNTS = {A1: {**_NO_CANDIDATES, "confirmed_new": 1, "total": 1}, A2: _NO_CANDIDATES, A3: _NO_CANDIDATES}
+# /api/metrics の panels（contract/prepare_data.py が run.json に書く値）
+PANEL_SETTINGS = {"model": PANEL_MODEL, "model_revision": "n/a", "core_threshold": 0.9, "min_core_m2": 2.0}
 
 # 評価（eval.json）。synthetic.py の eval_json()（合成の値で、実測ではない）。/api/metrics はこれに provenance を足したもの
 EVAL = {

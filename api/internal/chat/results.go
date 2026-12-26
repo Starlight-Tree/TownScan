@@ -21,7 +21,8 @@ type Args struct {
 	Ward        string   `json:"ward,omitempty"`
 	Wards       []string `json:"wards,omitempty"`
 	Cls         string   `json:"cls,omitempty"`
-	Limit       *int     `json:"limit,omitempty"` // nil = 指定なし（一覧は 10 件）
+	WithPanels  bool     `json:"with_panels,omitempty"` // パネルがある候補だけにする
+	Limit       *int     `json:"limit,omitempty"`       // nil = 指定なし（一覧は 10 件）
 	Reason      string   `json:"reason,omitempty"`
 	Topic       string   `json:"topic,omitempty"` // 断りの文をコードが決める話題（refusalTopics）
 	Message     string   `json:"message,omitempty"`
@@ -30,10 +31,11 @@ type Args struct {
 
 // FilterInfo は、結果の filter（どの絞り込みで数えたか）。area_id は 1 地区のとき、area_ids は複数のとき。scope は表示用の名前。
 type FilterInfo struct {
-	AreaID  string   `json:"area_id,omitempty"`
-	AreaIDs []string `json:"area_ids,omitempty"`
-	Cls     string   `json:"cls,omitempty"`
-	Scope   string   `json:"scope"`
+	AreaID     string   `json:"area_id,omitempty"`
+	AreaIDs    []string `json:"area_ids,omitempty"`
+	Cls        string   `json:"cls,omitempty"`
+	WithPanels bool     `json:"with_panels,omitempty"` // パネルがある候補だけにしたとき
+	Scope      string   `json:"scope"`
 }
 
 // Breakdown は、件数の内訳 1 行。
@@ -64,16 +66,19 @@ type AreaRanking struct {
 
 // CountResult は、件数（type: count）。
 type CountResult struct {
-	Type       string           `json:"type"`
-	Title      string           `json:"title"`
-	Total      int64            `json:"total"`
-	Breakdown  []Breakdown      `json:"breakdown"`
-	Held       []Breakdown      `json:"held,omitempty"`    // 未判定を理由で分けた内訳。未判定を数えないときは無し
-	Overall    *Overall         `json:"overall,omitempty"` // 分類で絞ったときだけ
-	Filter     FilterInfo       `json:"filter"`
-	Provenance store.Provenance `json:"provenance"`
-	Ranking    *AreaRanking     `json:"area_ranking,omitempty"` // 2 地区以上を数えて、1 件以上あるときだけ
-	TileSideM  int              `json:"tile_side_m"`            // 1 区画の一辺（m）。本文の数字の検査が、結果の値として照合する
+	Type      string      `json:"type"`
+	Title     string      `json:"title"`
+	Total     int64       `json:"total"`
+	Breakdown []Breakdown `json:"breakdown"`
+	Held      []Breakdown `json:"held,omitempty"`    // 未判定を理由で分けた内訳。未判定を数えないときは無し
+	Overall   *Overall    `json:"overall,omitempty"` // 分類で絞ったときだけ
+	// パネルがある候補だけにしたときだけ（0 でも出す）
+	BeforePanels   *int64           `json:"before_panels,omitempty"`   // パネルで絞る前の件数（地区・分類の絞り込みは効いたまま）
+	SplitBuildings *int             `json:"split_buildings,omitempty"` // 区画の境で切れて、2 件に数えている建物の数
+	Filter         FilterInfo       `json:"filter"`
+	Provenance     store.Provenance `json:"provenance"`
+	Ranking        *AreaRanking     `json:"area_ranking,omitempty"` // 2 地区以上を数えて、1 件以上あるときだけ
+	TileSideM      int              `json:"tile_side_m"`            // 1 区画の一辺（m）。本文の数字の検査が、結果の値として照合する
 }
 
 // Column は、表の列。
@@ -205,13 +210,12 @@ const reasonNotExamined = "not_examined"
 
 // refusalTopics は、答え方をコードが固定する断り。topic があれば、LLM が書いた理由と文は使わない。
 var refusalTopics = map[string]struct{ reason, message string }{
-	"panel_sheets":     {"out_of_scope", "太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。"},
-	"panel_growth":     {"out_of_scope", "太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。"},
-	"panel_candidates": {"not_implemented", "候補のうち太陽光パネルがある物を数える機能は、まだありません。候補の数と、パネルを見つけた建物の数は、別々に答えられます。"},
+	"panel_sheets": {"out_of_scope", "太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。"},
+	"panel_growth": {"out_of_scope", "太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。"},
 }
 
 // refusalTopicKeys は、refusalTopics の鍵（ツールの定義に出す順）。
-var refusalTopicKeys = []string{"panel_sheets", "panel_growth", "panel_candidates"}
+var refusalTopicKeys = []string{"panel_sheets", "panel_growth"}
 
 // topicSuggestions は、refusalTopics の断りに添える聞き方の例。
 var topicSuggestions = []string{"太陽光パネルのある建物は何棟？", "候補は何件ありますか？"}

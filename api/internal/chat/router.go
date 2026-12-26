@@ -214,7 +214,7 @@ func (m *MockModel) refusal(text string, s *slots) *Call {
 	return nil
 }
 
-// panelTopic は、太陽光パネルの質問のうち、答えないもの（枚数・2014 年からの増え方・候補との掛け合わせ）の topic。答えるものと、パネルの質問でないものは ""。
+// panelTopic は、太陽光パネルの質問のうち、答えないもの（枚数・2014 年からの増え方）の topic。答えるものと、パネルの質問でないものは ""。
 // bare は、文から ID を除いたもの。
 func panelTopic(text, bare string) string {
 	switch {
@@ -224,8 +224,6 @@ func panelTopic(text, bare string) string {
 		return "panel_sheets"
 	case rulePanelGrowth.matches(text) || mentionedYears(bare)[2014]:
 		return "panel_growth"
-	case rulePanelCandidates.matches(text):
-		return "panel_candidates"
 	}
 	return ""
 }
@@ -293,6 +291,9 @@ func (m *MockModel) Plan(messages []Message) []Call {
 	m.inherit(&s, messages[:len(messages)-1], follow)
 	area := areaArgs(&s)
 	areaCls := withCls(area, s.cls)
+	panel := rulePanel.matches(text)
+	withPanels := panel && rulePanelCandidates.matches(text) // 候補・新築のうち、パネルがある物
+	areaCls.WithPanels = withPanels
 
 	compare := ruleCompareStrong.matches(text) ||
 		(ruleCompareWeak.matches(text) && (len(s.areaIDs) >= 2 || len(s.wards) >= 2 || !ruleCountStrong.matches(text)))
@@ -307,13 +308,13 @@ func (m *MockModel) Plan(messages []Message) []Call {
 	call := func(name string, args Args) []Call { return []Call{{Name: name, Args: args}} }
 
 	switch {
-	case rulePanel.matches(text): // 場所・写真・精度を聞かれても、答えられるのは数と写真だけ
+	case panel && !withPanels: // 場所・写真・精度を聞かれても、答えられるのは数と写真だけ
 		return call("count_panels", area)
 	case ownCandidate != "" && !ruleMap.matches(text):
 		return call("show_candidate", Args{CandidateID: ownCandidate})
-	case ruleHelp.matches(text) && !ruleAccuracy.matches(text):
+	case !withPanels && ruleHelp.matches(text) && !ruleAccuracy.matches(text):
 		return call("show_help", Args{})
-	case ruleAccuracy.matches(text):
+	case !withPanels && ruleAccuracy.matches(text): // パネルの検出の精度は測っていないので、パネルがある候補の件数を答える
 		return call("get_accuracy", Args{})
 	case ruleMap.matches(text) && !compare:
 		return call("focus_map", target())
@@ -332,7 +333,7 @@ func (m *MockModel) Plan(messages []Message) []Call {
 			calls = append([]Call{{Name: "count_candidates", Args: areaCls}}, calls...)
 		}
 		return calls
-	case s.hasArea() || s.cls != "" || ruleDomain.matches(text) || ruleCountStrong.matches(text) || (ruleCount.matches(text) && follow):
+	case withPanels || s.hasArea() || s.cls != "" || ruleDomain.matches(text) || ruleCountStrong.matches(text) || (ruleCount.matches(text) && follow):
 		return call("count_candidates", areaCls)
 	}
 	return []Call{*refuse("out_of_scope", msgChitchat, nil)}

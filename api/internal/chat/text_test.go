@@ -101,6 +101,59 @@ func TestRenderPanelCount(t *testing.T) {
 	}
 }
 
+// パネルがある候補の件数の本文。もとの件数と並べ、検出の正しさを測っていないことを必ず言う
+func TestRenderCountWithPanels(t *testing.T) {
+	const (
+		all    = "2014 年の写真で確認できていない建物の候補"
+		found  = "モデルが 2024 年の写真から太陽光パネルを見つけたのは"
+		doubt  = "見まちがいや見落としがありえます（検出の正しさは測っていません）。"
+		missed = "見落としがありえるので、パネルが無いとは言い切れません（検出の正しさは測っていません）。"
+	)
+	filter := func(f FilterInfo) FilterInfo { f.WithPanels = true; return f }
+	everywhere, one := filter(FilterInfo{Scope: "全地区"}), filter(FilterInfo{AreaID: a1, Scope: "合成町"})
+	ward := filter(FilterInfo{AreaIDs: []string{a1, a2}, Scope: "中央区"})
+	rank := func(searched, with int) *AreaRanking {
+		return &AreaRanking{Searched: searched, WithCandidates: with, Top: []AreaCount{{Name: "甲町", Count: 2}}}
+	}
+	for _, c := range []struct {
+		name          string
+		total, before int64
+		split         int
+		filter        FilterInfo
+		ranking       *AreaRanking
+		want          string
+	}{
+		{"全地区・境の 1 棟つき", 6, 33, 1, everywhere, rank(12, 5),
+			all + " 33 件のうち、" + found + " 6 件です。解析した 12 区画（各約 100 m 四方）のうち、5 区画にあります。区画の境で切れた 1 棟は、両方の区画で数えています。" + doubt},
+		{"境で切れた建物なし・3 桁区切り", 1234, 5678, 0, everywhere, rank(12, 5),
+			all + " 5,678 件のうち、" + found + " 1,234 件です。解析した 12 区画（各約 100 m 四方）のうち、5 区画にあります。" + doubt},
+		{"全部の区画", 3, 6, 0, ward, rank(2, 2), "中央区で、" + all + " 6 件のうち、" + found + " 3 件です。解析した 2 区画（各約 100 m 四方）のすべてにあります。" + doubt},
+		{"1 地区", 2, 3, 0, one, nil, "合成町で、" + all + " 3 件のうち、" + found + " 2 件です。対象は、約 100 m 四方の区画です。" + doubt},
+		{"1 地区・0 件", 0, 3, 0, one, nil, "合成町で、" + all + " 3 件のうち、" + found + " 0 件です。対象は、約 100 m 四方の区画です。" + missed},
+		{"全地区・0 件", 0, 33, 0, everywhere, nil, all + " 33 件のうち、" + found + " 0 件です。解析したのは、各約 100 m 四方の区画だけです。" + missed},
+		{"もとの候補が 0 件・1 地区", 0, 0, 0, one, nil, "合成町で、" + all + "はありません。対象は、約 100 m 四方の区画です。"},
+		{"もとの候補が 0 件・全地区", 0, 0, 0, everywhere, nil, all + "はありません。解析したのは、各約 100 m 四方の区画だけです。"},
+	} {
+		r := CountResult{Type: "count", Total: c.total, BeforePanels: &c.before, SplitBuildings: &c.split, Filter: c.filter, Ranking: c.ranking, TileSideM: tileSideM,
+			Provenance: store.CandidateProvenance(store.Run{Kind: "real"})}
+		if got := Render(r); got != c.want {
+			t.Errorf("%s\n got  %s\n want %s", c.name, got, c.want)
+		}
+		if alone, ok := renderAlone(r); !ok || alone != c.want {
+			t.Errorf("%s: 結果 1 件だけの回答の本文 = %q, %v", c.name, alone, ok)
+		}
+		if bad := findUnsupportedNumbers(c.want, genericOf([]Result{r})); len(bad) != 0 {
+			t.Errorf("%s: 結果から出せない数字 %v", c.name, bad)
+		}
+	}
+	// 分類つき（ツールの結果から）。分類で絞る前の全体（overall）は、本文に書かない
+	f := newFakeData()
+	got := Render(callTool(t, f, "count_candidates", Args{Cls: "confirmed_new", WithPanels: true}))
+	if want := "モデルが 2024 年の写真だけで見つけた候補 4 件のうち、" + found + " 1 件です。解析した 3 区画（各約 100 m 四方）のうち、1 区画にあります。" + doubt; got != want {
+		t.Errorf("分類つき\n got  %s\n want %s", got, want)
+	}
+}
+
 func TestRankingText(t *testing.T) {
 	area := func(name string, n int64) AreaCount { return AreaCount{Name: name, Count: n} }
 	const side = "約 100 m 四方"
@@ -167,6 +220,19 @@ func TestRenderCompare(t *testing.T) {
 	if got := Render(CompareResult{Filter: FilterInfo{Scope: "東区"}}); got != "東区には、比べる地区がありません。" {
 		t.Errorf("地区が無い = %s", got)
 	}
+	// パネルがある候補だけの比較を、候補の全体の比較のように言わない
+	panels := callTool(t, f, "compare_areas", Args{WithPanels: true}).(CompareResult)
+	if got, want := Render(panels), "全地区の地区ごとの件数を比べました。パネルがある候補の合計が最も多いのは 合成町 で、1 件です。"; got != want {
+		t.Errorf("パネル = %s", got)
+	}
+	const found = "2014 年の写真で確認できていない建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけた物"
+	if got, want := renderCompareBrief(panels), found+"が最も多いのは、合成町の 1 件です。見まちがいや見落としがありえます（検出の正しさは測っていません）。"; got != want {
+		t.Errorf("パネル（短い本文）= %s", got)
+	}
+	panels.Items = panels.Items[1:] // どの地区も 0 件
+	if got, want := renderCompareBrief(panels), found+"は 0 件です。見落としがありえるので、パネルが無いとは言い切れません（検出の正しさは測っていません）。"; got != want {
+		t.Errorf("パネル（短い本文・0 件）= %s", got)
+	}
 	// 知らない並びのキーは、キーをそのまま書く
 	r := CompareResult{Items: []CompareItem{{Name: "甲", Counts: store.AreaCounts{Total: 4}}}, SortKey: "total"}
 	if got := Render(r); !strings.Contains(got, "候補の合計が最も多いのは 甲 で、4 件です。") {
@@ -184,6 +250,13 @@ func TestRenderListBrief(t *testing.T) {
 		{TableResult{Total: 1234, Shown: 10, Filter: &FilterInfo{Scope: "全地区"}}, "2014 年の写真で確認できていない建物の候補は 1,234 件です。一覧は、面積の大きい順の 10 件です。"},
 		{TableResult{Filter: &FilterInfo{Scope: "仮想町", Cls: "uncertain"}}, "仮想町で、判定できていない候補はありません。"},
 		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Cls: "confirmed_new"}}, "モデルが 2024 年の写真だけで見つけた候補は 2 件です。"},
+		// パネルがある候補だけ
+		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Scope: "試験町", WithPanels: true}}, "試験町で、2014 年の写真で確認できていない建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 2 件です。" +
+			"見まちがいや見落としがありえます（検出の正しさは測っていません）。"},
+		{TableResult{Total: 12, Shown: 10, Filter: &FilterInfo{Scope: "全地区", Cls: "uncertain", WithPanels: true}}, "判定できていない候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 12 件です。" +
+			"一覧は、面積の大きい順の 10 件です。見まちがいや見落としがありえます（検出の正しさは測っていません）。"},
+		{TableResult{Filter: &FilterInfo{Scope: "全地区", WithPanels: true}}, "2014 年の写真で確認できていない建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 0 件です。" +
+			"見落としがありえるので、パネルが無いとは言い切れません（検出の正しさは測っていません）。"},
 	} {
 		if got := renderListBrief(c.r); got != c.want {
 			t.Errorf("%q（期待 %q）", got, c.want)
@@ -292,6 +365,7 @@ func TestEveryRenderedTextPassesTheNumberGuard(t *testing.T) {
 		{Name: "show_candidate", Args: Args{}}, {Name: "show_candidate", Args: Args{CandidateID: "c-226249-105760-3"}},
 		{Name: "focus_map", Args: Args{}}, {Name: "focus_map", Args: Args{AreaIDs: []string{a2}, Cls: "uncertain"}}, {Name: "get_accuracy"}, {Name: "show_help"},
 		{Name: "count_panels"}, {Name: "count_panels", Args: Args{Ward: "東区"}}, {Name: "refuse", Args: Args{Topic: "panel_growth"}},
+		{Name: "count_candidates", Args: Args{WithPanels: true}}, {Name: "list_candidates", Args: Args{WithPanels: true}}, {Name: "focus_map", Args: Args{WithPanels: true}},
 	} {
 		r, err := DefaultRegistry(0).Call(context.Background(), toolCtx(f), c.Name, c.Args)
 		if err != nil {

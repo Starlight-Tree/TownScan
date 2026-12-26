@@ -61,8 +61,9 @@ var (
 	ruleSatellite = newRule(`衛星|earth ?engine|ヒートマップ|変化の当たり|変化のあたり|広域|埋め込み|sentinel|landsat|リモートセンシング|ndvi`, "gee")
 	rulePanel     = newRule(`パネル|太陽光|ソーラー|発電`)
 	// 太陽光パネルの質問のうち、答えないもの（refusalTopics）。rulePanel に当たった文にだけ使う
-	rulePanelSheets     = newRule(`何枚|枚数`)
-	rulePanelGrowth     = newRule(`増え|増加|増減|新たに|伸び|推移`)
+	rulePanelSheets = newRule(`何枚|枚数`)
+	rulePanelGrowth = newRule(`増え|増加|増減|新たに|伸び|推移`)
+	// 太陽光パネルの質問のうち、候補との掛け合わせ（with_panels）。これも、rulePanel に当たった文にだけ使う
 	rulePanelCandidates = newRule(`候補|新築|新規|新しい|新しく`)
 	// 写真が無い時期を指す相対語（写真は 2014・2024 年だけなので、いまに近い話は答えられない）
 	ruleRelativeTime = newRule(
@@ -108,7 +109,7 @@ var ownScopeWords = func() []string {
 
 // isOwnPlaceWord は、<場所>の位置に来た語が、このアプリの対象（解析した地区・市内・全域など）を指すか。
 func isOwnPlaceWord(word string) bool {
-	if ownExactWords[word] || ruleOwnVocabulary.matches(word) {
+	if ownExactWords[word] || ruleOwnVocabulary.matches(word) || rulePanel.matches(word) {
 		return true
 	}
 	rest := word

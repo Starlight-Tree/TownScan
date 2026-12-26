@@ -233,14 +233,15 @@ func cleanCls(args Args) (string, error) {
 	return args.Cls, nil
 }
 
-// target は、ツールの対象（地区と分類の条件）。
+// target は、ツールの対象（地区・分類・パネルの条件）。
 type target struct {
-	ids   []string // 地区の id。nil なら全地区
-	scope string   // 地区の表示用の名前
-	cls   string   // 分類。"" なら指定なし
+	ids        []string // 地区の id。nil なら全地区
+	scope      string   // 地区の表示用の名前
+	cls        string   // 分類。"" なら指定なし
+	withPanels bool     // パネルがある候補だけ
 }
 
-// resolveTarget は、引数から対象を決める。地区 → 分類の順に確かめる。
+// resolveTarget は、引数から対象を決める。地区 → 分類 → パネルを調べたか、の順に確かめる。
 func resolveTarget(tc *ToolContext, args Args) (target, error) {
 	ids, scope, err := resolveAreas(tc, args)
 	if err != nil {
@@ -250,13 +251,30 @@ func resolveTarget(tc *ToolContext, args Args) (target, error) {
 	if err != nil {
 		return target{}, err
 	}
-	return target{ids: ids, scope: scope, cls: cls}, nil
+	if args.WithPanels && tc.Run.Panels == nil {
+		return target{}, toolErr(reasonNotExamined, msgPanelsNotExamined)
+	}
+	return target{ids: ids, scope: scope, cls: cls, withPanels: args.WithPanels}, nil
 }
 
-func (t target) filter() store.Filter { return store.Filter{AreaIDs: t.ids, Class: t.cls} }
+func (t target) filter() store.Filter {
+	return store.Filter{AreaIDs: t.ids, Class: t.cls, WithPanels: t.withPanels}
+}
+
+// areas は、run の全地区。パネルがある候補だけにするときは、候補の件数を、その数に替えた写し。
+func (t target) areas(tc *ToolContext) []store.Area {
+	if !t.withPanels {
+		return tc.Areas
+	}
+	out := slices.Clone(tc.Areas)
+	for i := range out {
+		out[i].Counts = out[i].Panels.Candidates
+	}
+	return out
+}
 
 func (t target) info() FilterInfo {
-	info := FilterInfo{Cls: t.cls, Scope: t.scope} // scope は、表示用の名前（仕様の filter に足した項目）
+	info := FilterInfo{Cls: t.cls, WithPanels: t.withPanels, Scope: t.scope} // scope は、表示用の名前（仕様の filter に足した項目）
 	switch {
 	case len(t.ids) == 1:
 		info.AreaID = t.ids[0]
@@ -266,10 +284,15 @@ func (t target) info() FilterInfo {
 	return info
 }
 
-// clsText は、題に出す分類の呼び名（「…」つき）。分類の指定が無ければ all。
+// clsText は、題に出す対象の呼び名（分類は「…」つき）。分類の指定が無ければ all（「候補」で始まる語）。
 func (t target) clsText(all string) string {
-	if t.cls == "" {
+	switch {
+	case t.cls == "" && t.withPanels:
+		return "パネルがある" + all
+	case t.cls == "":
 		return all
+	case t.withPanels:
+		return "「" + classLabels[t.cls] + "」でパネルがある候補"
 	}
 	return "「" + classLabels[t.cls] + "」"
 }
@@ -294,7 +317,13 @@ func candidateByID(ctx context.Context, tc *ToolContext, id string) (*store.Cand
 	return cand, nil
 }
 
-func provenance(tc *ToolContext) store.Provenance { return store.CandidateProvenance(tc.Run) }
+// provenance は、候補の結果の出どころ。withPanels（パネルがある候補だけにしたとき）なら、パネルの注記を足す。
+func provenance(tc *ToolContext, withPanels bool) store.Provenance {
+	if withPanels {
+		return store.CandidateProvenanceWithNote(tc.Run, "パネルの検出の正しさは測っていない。")
+	}
+	return store.CandidateProvenance(tc.Run)
+}
 
 func countOf(c store.AreaCounts, key string) int64 {
 	switch key {
@@ -341,10 +370,81 @@ func countCandidates(ctx context.Context, tc *ToolContext, args Args) (Result, e
 		}
 		overall = &Overall{Total: all.Sum(), Uncertain: all.Uncertain}
 	}
+	var before *int64
+	var split *int
+	if t.withPanels {
+		all, err := tc.Data.CountByClass(ctx, tc.Run.RunID, store.Filter{AreaIDs: t.ids, Class: t.cls})
+		if err != nil {
+			return nil, err
+		}
+		sum := all.Sum()
+		n, err := countSplit(ctx, tc, t, int(total))
+		if err != nil {
+			return nil, err
+		}
+		before, split = &sum, &n
+	}
 	return CountResult{
 		Type: "count", Title: t.clsText("候補") + "の件数（" + t.scope + "）", Total: total, Breakdown: breakdown, Held: held, Overall: overall,
-		Filter: t.info(), Provenance: provenance(tc), Ranking: rankAreas(tc.Areas, t.ids, t.cls), TileSideM: tileSideM,
+		BeforePanels: before, SplitBuildings: split,
+		Filter: t.info(), Provenance: provenance(tc, t.withPanels), Ranking: rankAreas(t.areas(tc), t.ids, t.cls), TileSideM: tileSideM,
 	}, nil
+}
+
+const (
+	splitEdgeM   = 1.0       // 地区の境で切れた建物と見る、境からの隙間（m。pipeline/panels.py の SPLIT_GAP_M と同じ）
+	metersPerDeg = 111_320.0 // 緯度 1 度の長さ（m）
+)
+
+// countSplit は、地区の境で切れて 2 件に数えた建物の数: 記録された組（params.panels.split）のうち、両側に、対象 t に合い、共有する辺に接する候補がある組の数。
+// 記録には地区だけがあり、どの建物かは無い。組は作り直さず、候補どうしかだけを見る。total は、対象の候補の件数。
+func countSplit(ctx context.Context, tc *ToolContext, t target, total int) (int, error) {
+	var pairs [][2]*store.Area
+	for _, ids := range tc.Run.Panels.Split {
+		a, b := tc.areaByID(ids[0]), tc.areaByID(ids[1])
+		if a != nil && b != nil && (t.ids == nil || slices.Contains(t.ids, a.ID) && slices.Contains(t.ids, b.ID)) {
+			pairs = append(pairs, [2]*store.Area{a, b})
+		}
+	}
+	if len(pairs) == 0 || total == 0 {
+		return 0, nil
+	}
+	_, items, err := tc.Data.ListCandidates(ctx, tc.Run.RunID, t.filter(), store.SortAreaDesc, total, 0)
+	if err != nil {
+		return 0, err
+	}
+	onEdge := func(here, next *store.Area) bool {
+		return slices.ContainsFunc(items, func(c store.Summary) bool {
+			return c.AreaID == here.ID && touchesNeighbor(c.BBox, here.BBox, next.BBox)
+		})
+	}
+	n := 0
+	for _, p := range pairs {
+		if onEdge(p[0], p[1]) && onEdge(p[1], p[0]) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// touchesNeighbor は、地区 here の中の箱 box の端が、隣の地区 next と共有する辺から splitEdgeM 以内にあるか。箱は、西・南・東・北。
+func touchesNeighbor(box, here, next [4]pyjson.Float) bool {
+	latM := metersPerDeg
+	lonM := metersPerDeg * math.Cos(float64(here[1]+here[3])/2*math.Pi/180)
+	within := func(a, b pyjson.Float, side int) bool {
+		m := latM
+		if side%2 == 0 { // 西・東は経度
+			m = lonM
+		}
+		return math.Abs(float64(a-b))*m <= splitEdgeM
+	}
+	for side := range 4 {
+		opposite, along := (side+2)%4, (side+1)%4
+		if within(here[side], next[opposite], side) && within(here[along], next[along], along) {
+			return within(box[side], here[side], side)
+		}
+	}
+	return false
 }
 
 // rankAreas は、対象の地区（ids が nil なら全地区）を、件数（cls があればその分類の件数）の多い順（同数は名前順）に並べる。
@@ -407,7 +507,7 @@ func listCandidates(ctx context.Context, tc *ToolContext, args Args) (Result, er
 	return TableResult{
 		Type: "table", Title: t.clsText("候補") + "の一覧（" + t.scope + "・面積の大きい順）",
 		Columns: []Column{{"id", "候補 ID"}, {"area", "地区"}, {"class", "分類"}, {"area_m2", "面積（m²）"}},
-		Rows:    rows, Total: total, Shown: len(rows), Provenance: provenance(tc), Filter: &info,
+		Rows:    rows, Total: total, Shown: len(rows), Provenance: provenance(tc, t.withPanels), Filter: &info,
 	}, nil
 }
 
@@ -417,7 +517,7 @@ func compareAreas(_ context.Context, tc *ToolContext, args Args) (Result, error)
 		return nil, err
 	}
 	var areas []store.Area // 地区の並び（タイルの行・列の順）のまま、絞り込む
-	for _, a := range tc.Areas {
+	for _, a := range t.areas(tc) {
 		if t.ids == nil || slices.Contains(t.ids, a.ID) {
 			areas = append(areas, a)
 		}
@@ -440,7 +540,7 @@ func compareAreas(_ context.Context, tc *ToolContext, args Args) (Result, error)
 	}
 	return CompareResult{
 		Type: "compare", Title: "地区ごとの比較（" + t.scope + "・" + t.clsText("候補の合計") + "の多い順）", Items: items, SortKey: key,
-		Provenance: provenance(tc), Filter: t.info(),
+		Provenance: provenance(tc, t.withPanels), Filter: t.info(),
 	}, nil
 }
 
@@ -480,7 +580,7 @@ func showCandidate(ctx context.Context, tc *ToolContext, args Args) (Result, err
 	return DetectionImageResult{
 		Type: "detection_image", Title: "候補 " + cand.ID + " の写真（2014 年と 2024 年）", CandidateID: cand.ID, Class: cand.Class,
 		Images:  imaging.Refs(cand.ID),
-		Caption: caption, Provenance: provenance(tc),
+		Caption: caption, Provenance: provenance(tc, args.WithPanels && args.CandidateID == ""),
 	}, nil
 }
 
@@ -494,7 +594,7 @@ func focusMap(maxIDs int) Handler {
 			}
 			return MapFocusResult{
 				Type: "map_focus", Title: "候補 " + cand.ID + " を地図で表示", BBox: cand.BBox,
-				CandidateIDs: []string{cand.ID}, Provenance: provenance(tc),
+				CandidateIDs: []string{cand.ID}, Provenance: provenance(tc, false),
 			}, nil
 		}
 		t, err := resolveTarget(tc, args)
@@ -527,7 +627,7 @@ func focusMap(maxIDs int) Handler {
 		if int64(len(candIDs)) < total {
 			title = fmt.Sprintf("%sの%s %d 件のうち、面積の大きい上位 %d 件を地図で表示", t.scope, what, total, len(candIDs))
 		}
-		return MapFocusResult{Type: "map_focus", Title: title, BBox: *bbox, CandidateIDs: candIDs, Provenance: provenance(tc)}, nil
+		return MapFocusResult{Type: "map_focus", Title: title, BBox: *bbox, CandidateIDs: candIDs, Provenance: provenance(tc, t.withPanels)}, nil
 	}
 }
 
@@ -721,6 +821,7 @@ func showHelp(_ context.Context, tc *ToolContext, _ Args) (Result, error) {
 		{"いちばん大きい候補の写真を見せてください", "2014 年と 2024 年の写真の見比べ"},
 		{"その地図での位置は？", "地図で場所を示す"},
 		{"太陽光パネルのある建物は何棟？", "モデルがパネルを見つけた建物の数と写真"},
+		{"候補のうち太陽光パネルがある物は何件？", "パネルがある候補の件数と写真"},
 		{"このアプリの精度は？", "実測した精度の数字"},
 	}
 	return TableResult{
@@ -792,24 +893,25 @@ func DefaultRegistry(maxFocusIDs int) *Registry {
 		}
 	}
 	area, cls := areaProps(), clsProp()
+	panels := map[string]any{"type": "boolean", "description": "true にすると、モデルが 2024 年の写真から太陽光パネルを見つけた候補だけにする。パネルを聞かれていなければ省略する"}
 	must(Tool{"count_candidates", "候補の件数を返す（cls が無ければ全体と分類ごとの内訳、あればその分類の件数と全体の件数）",
-		objectSchema(withProps(area, map[string]any{"cls": cls})), countCandidates})
+		objectSchema(withProps(area, map[string]any{"cls": cls, "with_panels": panels})), countCandidates})
 	must(Tool{"list_candidates", "候補を面積の大きい順に表で返す",
-		objectSchema(withProps(area, map[string]any{"cls": cls, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxListLimit}})), listCandidates})
+		objectSchema(withProps(area, map[string]any{"cls": cls, "with_panels": panels, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxListLimit}})), listCandidates})
 	must(Tool{"compare_areas", "地区ごとの候補数を比べる",
-		objectSchema(withProps(area, map[string]any{"cls": cls})), compareAreas})
+		objectSchema(withProps(area, map[string]any{"cls": cls, "with_panels": panels})), compareAreas})
 	must(Tool{"show_candidate", "候補 1 棟の 2014・2024 年の写真（輪郭つき）を返す。id を省略すると条件に合う最大の候補",
-		objectSchema(withProps(area, map[string]any{"candidate_id": map[string]any{"type": "string"}, "cls": cls})), showCandidate})
+		objectSchema(withProps(area, map[string]any{"candidate_id": map[string]any{"type": "string"}, "cls": cls, "with_panels": panels})), showCandidate})
 	must(Tool{"get_accuracy", "実測した建物抽出の精度（評価用・調整用）を返す", objectSchema(map[string]any{}), getAccuracy})
 	must(Tool{"focus_map", "地図を地区・候補に合わせる",
-		objectSchema(withProps(area, map[string]any{"candidate_id": map[string]any{"type": "string"}, "cls": cls})), focusMap(maxFocusIDs)})
-	must(Tool{"count_panels", "2024 年の写真でモデルが太陽光パネルを見つけた建物の数と、その区画の写真を返す", objectSchema(area), countPanels})
+		objectSchema(withProps(area, map[string]any{"candidate_id": map[string]any{"type": "string"}, "cls": cls, "with_panels": panels})), focusMap(maxFocusIDs)})
+	must(Tool{"count_panels", "2024 年の写真でモデルが太陽光パネルを見つけた建物の数と、その区画の写真を返す（候補でない建物も数える。候補のうちパネルがある物は、候補のツールの with_panels で絞る）", objectSchema(area), countPanels})
 	must(Tool{"show_help", "このアプリでできることと、聞き方の例を返す", objectSchema(map[string]any{}), showHelp})
 	must(Tool{"refuse", "範囲外の質問を断る",
 		objectSchema(map[string]any{
 			"reason": map[string]any{"type": "string", "enum": refusalReasons},
 			"topic": map[string]any{"type": "string", "enum": refusalTopicKeys,
-				"description": "太陽光パネルの質問を断るときだけ。panel_sheets は枚数、panel_growth は 2014 年からの増え方や 2014 年のパネル、panel_candidates は候補のうちパネルがある物"},
+				"description": "太陽光パネルの質問を断るときだけ。panel_sheets は枚数、panel_growth は 2014 年からの増え方や 2014 年のパネル"},
 			"message": map[string]any{"type": "string"},
 		}, "reason"), refuseTool})
 	return r

@@ -1,8 +1,9 @@
 // Package handlers は、読み取りのエンドポイント（backend/app/routes.py の GET /api/health・/api/areas・/api/candidates・
-// /api/candidates.geojson・/api/candidates/{candidate_id}・/api/metrics）と、認証（GET /api/me。me.go）。
+// /api/candidates.geojson・/api/candidates/{candidate_id}・/api/metrics）と、太陽光パネルの形（GET /api/panels.geojson）、認証（GET /api/me。me.go）。
 //
 // 応答の JSON のキー・型・並び順・件数の上限・検証エラーの形と文言・ページ分け・null の扱い・Content-Type は、Python の API と同じ。
 // 検証 →（run が無ければ 503）→ 問い合わせ →（無ければ 404）の順も同じ。
+// パネルの項目（panels・has_panel・panel）は、パネルを調べた解析結果（Run.Panels がある）だけに出す。調べていないことと、0 棟を区別するため。
 // 検出画像（GET /api/candidates/{id}/image・/api/areas/{id}/panels/image。image.go）と、チャット（POST /api/chat。chat.go。Deps.Chat が nil なら、このルートは作らない）も、ここにある。
 package handlers
 
@@ -29,6 +30,7 @@ type Reader interface {
 	GetCandidate(ctx context.Context, runID, candidateID string) (*store.Candidate, error)
 	GetMetrics(ctx context.Context, runID string) (json.RawMessage, error)
 	GetAreaPanels(ctx context.Context, runID, areaID string) (*store.AreaPanels, error)
+	PanelFeatures(ctx context.Context, runID string) ([]store.PanelFeature, error)
 }
 
 var _ Reader = (*store.Store)(nil)
@@ -56,6 +58,7 @@ var (
 	candidateIDPattern = httpx.NewPattern(`^c-[0-9]{1,7}-[0-9]{1,7}-[0-9]{1,7}$`)
 	classLiteral       = httpx.Literal(store.ClassKeys)
 	sortLiteral        = httpx.Literal{string(store.SortAreaDesc), string(store.SortAreaAsc)}
+	trueLiteral        = httpx.Literal{"true"} // 付けるか付けないかだけの引数（with_panels・panels）
 	limitRange         = httpx.IntRange{Ge: 1, Le: 500}
 	offsetRange        = httpx.IntRange{Ge: 0, Le: 1_000_000}
 )
@@ -70,6 +73,7 @@ func New(d Deps) *httpx.Router {
 	rt.Handle(http.MethodGet, "/api/areas", a.areas)
 	rt.Handle(http.MethodGet, "/api/candidates", a.candidates)
 	rt.Handle(http.MethodGet, "/api/candidates.geojson", a.candidatesGeoJSON)
+	rt.Handle(http.MethodGet, "/api/panels.geojson", a.panelsGeoJSON)
 	rt.Handle(http.MethodGet, "/api/candidates/{candidate_id}", a.candidateDetail)
 	rt.Handle(http.MethodGet, "/api/metrics", a.metrics)
 	rt.Handle(http.MethodGet, "/api/me", a.me)
@@ -195,6 +199,11 @@ func (a *api) areas(w http.ResponseWriter, r *http.Request, _ httpx.Params) {
 	if items == nil {
 		items = []store.Area{}
 	}
+	if run.Panels == nil {
+		for i := range items {
+			items[i].Panels = nil
+		}
+	}
 	a.writeJSON(w, httpx.ContentTypeJSON, items)
 }
 
@@ -224,6 +233,12 @@ func (a *api) candidates(w http.ResponseWriter, r *http.Request, _ httpx.Params)
 	q := httpx.ParseQuery(r.URL.RawQuery)
 	var errs httpx.Errors
 	f := filterParams(q, &errs)
+	if v, ok := q.Get("with_panels"); ok {
+		if msg := trueLiteral.Check(v); msg != "" {
+			errs.Add("query", "with_panels", msg)
+		}
+		f.WithPanels = true
+	}
 	sort := store.SortAreaDesc
 	if v, ok := q.Get("sort"); ok {
 		if msg := sortLiteral.Check(v); msg != "" {
@@ -253,6 +268,10 @@ func (a *api) candidates(w http.ResponseWriter, r *http.Request, _ httpx.Params)
 	}
 	run := a.requireRun(w, r)
 	if run == nil {
+		return
+	}
+	if f.WithPanels && run.Panels == nil {
+		httpx.WriteError(w, apierr.PanelsNotExamined())
 		return
 	}
 	total, items, err := a.d.Store.ListCandidates(r.Context(), run.RunID, f, sort, limit, offset)
@@ -290,9 +309,40 @@ func (a *api) candidatesGeoJSON(w http.ResponseWriter, r *http.Request, _ httpx.
 	if features == nil {
 		features = []store.Feature{}
 	}
+	if run.Panels == nil {
+		for i := range features {
+			features[i].Properties.HasPanel = nil
+		}
+	}
 	a.writeJSON(w, httpx.ContentTypeGeoJSON, struct {
 		Type     string          `json:"type"`
 		Features []store.Feature `json:"features"`
+	}{"FeatureCollection", features})
+}
+
+// ---- GET /api/panels.geojson ----
+
+// panelsGeoJSON は、パネルの形（建物に結びついた物だけ）。順序は、run が無ければ 503 → パネルを調べていなければ 404 → 問い合わせ。
+func (a *api) panelsGeoJSON(w http.ResponseWriter, r *http.Request, _ httpx.Params) {
+	run := a.requireRun(w, r)
+	if run == nil {
+		return
+	}
+	if run.Panels == nil {
+		httpx.WriteError(w, apierr.PanelsNotExamined())
+		return
+	}
+	features, err := a.d.Store.PanelFeatures(r.Context(), run.RunID)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if features == nil {
+		features = []store.PanelFeature{}
+	}
+	a.writeJSON(w, httpx.ContentTypeGeoJSON, struct {
+		Type     string               `json:"type"`
+		Features []store.PanelFeature `json:"features"`
 	}{"FeatureCollection", features})
 }
 
@@ -302,12 +352,13 @@ func (a *api) candidatesGeoJSON(w http.ResponseWriter, r *http.Request, _ httpx.
 // 写真の切り出しに要る地区のタイル番号（tile_x・tile_y）は、応答に含めない。
 type candidateDetail struct {
 	store.Summary
-	Evidence       json.RawMessage  `json:"evidence"`
-	Geometry       json.RawMessage  `json:"geometry"`
-	ExplanationKey string           `json:"explanation_key"`
-	Explanation    string           `json:"explanation"`
-	Images         []imaging.Ref    `json:"images"`
-	Provenance     store.Provenance `json:"provenance"`
+	Evidence       json.RawMessage        `json:"evidence"`
+	Geometry       json.RawMessage        `json:"geometry"`
+	ExplanationKey string                 `json:"explanation_key"`
+	Explanation    string                 `json:"explanation"`
+	Panel          **store.CandidatePanel `json:"panel,omitempty"` // nil なら項目を出さない（調べていない）。中身が nil なら null（見つけていない）
+	Images         []imaging.Ref          `json:"images"`
+	Provenance     store.Provenance       `json:"provenance"`
 }
 
 func (a *api) candidateDetail(w http.ResponseWriter, r *http.Request, p httpx.Params) {
@@ -328,7 +379,7 @@ func (a *api) candidateDetail(w http.ResponseWriter, r *http.Request, p httpx.Pa
 	if cand == nil {
 		return
 	}
-	a.writeJSON(w, httpx.ContentTypeJSON, candidateDetail{
+	detail := candidateDetail{
 		Summary:        cand.Summary,
 		Evidence:       cand.Evidence,
 		Geometry:       cand.Geometry,
@@ -336,7 +387,11 @@ func (a *api) candidateDetail(w http.ResponseWriter, r *http.Request, p httpx.Pa
 		Explanation:    store.Explanation(cand.Reason),
 		Images:         imaging.Refs(cand.ID),
 		Provenance:     store.CandidateProvenance(*run),
-	})
+	}
+	if run.Panels != nil {
+		detail.Panel = &cand.Panel
+	}
+	a.writeJSON(w, httpx.ContentTypeJSON, detail)
 }
 
 // ---- GET /api/metrics ----
@@ -367,5 +422,18 @@ func (a *api) metrics(w http.ResponseWriter, r *http.Request, _ httpx.Params) {
 		return
 	}
 	obj.Set("provenance", prov)
+	if p := run.Panels; p != nil {
+		panels, err := pyjson.Marshal(struct {
+			Model         string        `json:"model,omitempty"`
+			ModelRevision string        `json:"model_revision,omitempty"`
+			CoreThreshold *pyjson.Float `json:"core_threshold,omitempty"`
+			MinCoreM2     *pyjson.Float `json:"min_core_m2,omitempty"`
+		}{p.Model, p.ModelRevision, p.CoreThreshold, p.MinCoreM2})
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		obj.Set("panels", panels)
+	}
 	a.writeJSON(w, httpx.ContentTypeJSON, obj)
 }

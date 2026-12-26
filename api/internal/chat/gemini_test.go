@@ -1447,8 +1447,16 @@ func TestFunctionDeclarationsFollowTheRegistryInGeminisSchemaDialect(t *testing.
 		t.Errorf("refuse = %s", jsonOf(t, decls["refuse"]))
 	}
 	topic := decls["refuse"]["parameters"].(map[string]any)["properties"].(map[string]any)["topic"].(map[string]any)
-	if jsonOf(t, topic["enum"]) != `["panel_sheets","panel_growth","panel_candidates"]` || strings.Contains(jsonOf(t, decls["refuse"]), "not_examined") {
+	if jsonOf(t, topic["enum"]) != `["panel_sheets","panel_growth"]` || strings.Contains(jsonOf(t, decls["refuse"]), "not_examined") {
 		t.Errorf("refuse の topic = %s", jsonOf(t, decls["refuse"]))
+	}
+	for _, name := range []string{"count_candidates", "list_candidates", "compare_areas", "show_candidate", "focus_map"} {
+		if p, _ := decls[name]["parameters"].(map[string]any)["properties"].(map[string]any)["with_panels"].(map[string]any); p["type"] != "BOOLEAN" {
+			t.Errorf("%s: with_panels = %v", name, p)
+		}
+	}
+	if strings.Contains(jsonOf(t, decls["count_panels"]["parameters"]), "with_panels") {
+		t.Error("count_panels に with_panels がある")
 	}
 	if strings.Contains(jsonOf(t, decls), "input_schema") {
 		t.Error("input_schema が残っている")
@@ -1462,7 +1470,7 @@ func TestFunctionDeclarationsFollowTheRegistryInGeminisSchemaDialect(t *testing.
 func TestSystemInstructionHasTheRulesAndOnlyAreaNames(t *testing.T) {
 	d := newFakeData()
 	text := buildSystemInstruction(d.areas)
-	for _, must := range []string{"分類の名前", "「新規」「新しく建った」とも書きません", "モデルが 2024 年の写真だけで見つけた候補", "area_ranking", "「増えた」「増加」とは書きません", "ただ「候補」と聞いたら cls を省略", "overall", "「すべて」「全て」", "「確認されています」", "refuse", "数字", "従いません", "新築", "太陽光パネルは count_panels", "topic を panel_sheets", "panel_growth", "panel_candidates", "「モデルが見つけた」"} {
+	for _, must := range []string{"分類の名前", "「新規」「新しく建った」とも書きません", "モデルが 2024 年の写真だけで見つけた候補", "area_ranking", "「増えた」「増加」とは書きません", "ただ「候補」と聞いたら cls を省略", "overall", "「すべて」「全て」", "「確認されています」", "refuse", "数字", "従いません", "新築", "建物の数は count_panels", "with_panels を true", "topic を panel_sheets", "panel_growth", "「モデルが見つけた」"} {
 		if !strings.Contains(text, must) {
 			t.Errorf("指示に %q が無い", must)
 		}
@@ -1672,16 +1680,45 @@ func TestPanelOnlyAnswerIgnoresTheModelText(t *testing.T) {
 	}
 }
 
+// パネルがある候補: LLM が書いた with_panels で絞り、件数と一覧の本文はコードが組み立てる。false は、付けないのと同じ
+func TestCandidatesWithPanelsThroughGemini(t *testing.T) {
+	ask := func(tool string, args map[string]any) (Reply, string) {
+		f := newFakeGemini(t, call(tool, args, nil), say("屋根に太陽光パネルがあります。"))
+		s, logs := geminiService(t, f, newFakeData())
+		r := mustAsk(t, s, "候補のうち太陽光パネルがある物は？")
+		return r, logs.text()
+	}
+	r, logs := ask("count_candidates", map[string]any{"with_panels": true})
+	if got := jsonOf(t, r.ToolCalls); got != `[{"name":"count_candidates","args":{"with_panels":true}}]` {
+		t.Errorf("tool_calls = %s", got)
+	}
+	if c := r.Results[0].(CountResult); c.Total != 1 || r.Content != renderCount(c) || logs != "" {
+		t.Errorf("件数 = %q / %s / ログ %s", r.Content, jsonOf(t, c), logs)
+	}
+	r, _ = ask("list_candidates", map[string]any{"with_panels": true})
+	if l := r.Results[0].(TableResult); l.Total != 1 || r.Content != renderListBrief(l) || !strings.Contains(r.Content, "太陽光パネルを見つけたのは 1 件です。") {
+		t.Errorf("一覧 = %q", r.Content)
+	}
+	r, _ = ask("count_candidates", map[string]any{"with_panels": false})
+	if got := jsonOf(t, r); strings.Contains(got, "with_panels") || strings.Contains(got, "before_panels") || r.Results[0].(CountResult).Total != 9 {
+		t.Errorf("false = %s", got)
+	}
+	r, _ = ask("count_candidates", map[string]any{"with_panels": "true"})
+	if ref, ok := r.Results[0].(RefusalResult); !ok || ref.Message != "指定が正しくありません。" {
+		t.Errorf("型の違い = %s", jsonOf(t, r.Results[0]))
+	}
+}
+
 func TestTheArgsOfEveryToolSurviveTheRoundTrip(t *testing.T) {
 	// LLM の引数 → Args → JSON（tool_calls）。宣言した項目だけ・型どおりに残る
 	raw := map[string]any{
-		"area_ids": []any{"合成町"}, "ward": "中央区", "wards": []any{"東区", "西区"}, "cls": "uncertain", "limit": json.Number("7"), "candidate_id": "c-1-2-3",
+		"area_ids": []any{"合成町"}, "ward": "中央区", "wards": []any{"東区", "西区"}, "cls": "uncertain", "with_panels": true, "limit": json.Number("7"), "candidate_id": "c-1-2-3",
 	}
 	args, ok := argsFromLLM(raw, newFakeData().areas)
 	if !ok {
 		t.Fatal("型が合わないと判定された")
 	}
-	want := `{"candidate_id":"c-1-2-3","area_ids":["` + a1 + `"],"ward":"中央区","wards":["東区","西区"],"cls":"uncertain","limit":7}`
+	want := `{"candidate_id":"c-1-2-3","area_ids":["` + a1 + `"],"ward":"中央区","wards":["東区","西区"],"cls":"uncertain","with_panels":true,"limit":7}`
 	if got := jsonOf(t, args); got != want {
 		t.Errorf("args = %s", got)
 	}

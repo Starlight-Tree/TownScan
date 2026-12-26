@@ -25,6 +25,7 @@ type fakeStore struct {
 	features  []store.Feature
 	cand      *store.Candidate
 	metrics   json.RawMessage
+	panels    []store.PanelFeature
 
 	areaPanels *store.AreaPanels
 
@@ -98,13 +99,27 @@ func (f *fakeStore) GetAreaPanels(_ context.Context, _, areaID string) (*store.A
 	return f.areaPanels, f.err
 }
 
+func (f *fakeStore) PanelFeatures(context.Context, string) ([]store.PanelFeature, error) {
+	f.note("PanelFeatures")
+	return f.panels, f.err
+}
+
 // ---- 部品 ----
 
 func syntheticRun() *store.Run {
 	return &store.Run{RunID: "synthetic-test", Kind: "synthetic", CreatedAt: time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC), Model: "synthetic-fixture（モデルなし。合成データ）"}
 }
 
+// panelRun は、パネルを調べた解析結果（syntheticRun は、調べていない解析結果）。
+func panelRun() *store.Run {
+	run := syntheticRun()
+	run.Panels = &store.Panels{Model: "panel-model"}
+	return run
+}
+
 func str(s string) *string { return &s }
+
+func ptr[T any](v T) *T { return &v }
 
 func summary(id, areaID string, name *string, class string, area float64) store.Summary {
 	return store.Summary{
@@ -241,6 +256,32 @@ func TestAreasEmptyIsAnEmptyArrayAndNullMunicipalityIsNull(t *testing.T) {
 	}
 }
 
+// パネルの数は、調べた解析結果だけに出す（0 でも出す）。調べていない解析結果の応答は、パネルの項目が無い今までの形のまま
+func TestAreasShowPanelCountsOnlyWhenExamined(t *testing.T) {
+	areas := func() []store.Area {
+		return []store.Area{
+			{ID: "z18-1-1", Name: "甲", Panels: &store.AreaPanelCounts{Buildings: 2, Candidates: store.AreaCounts{ConfirmedNew: 1, Total: 1}}},
+			{ID: "z18-2-1", Name: "乙", Panels: &store.AreaPanelCounts{}},
+		}
+	}
+	body := func(run *store.Run) string {
+		return newTester(t, &fakeStore{run: run, areas: areas()}).get("/api/areas").Body.String()
+	}
+	const counts = `"counts":{"confirmed_new":0,"existing_omission":0,"uncertain":0,"total":0}`
+	got := body(panelRun())
+	for _, want := range []string{
+		counts + `,"panels":{"buildings":2,"candidates":{"confirmed_new":1,"existing_omission":0,"uncertain":0,"total":1}}},`,
+		counts + `,"panels":{"buildings":0,"candidates":{"confirmed_new":0,"existing_omission":0,"uncertain":0,"total":0}}}]`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("調べた解析結果 = %s\n期待 %s", got, want)
+		}
+	}
+	if got := body(syntheticRun()); strings.Contains(got, "panels") || !strings.HasSuffix(got, counts+`}]`) {
+		t.Errorf("調べていない解析結果 = %s", got)
+	}
+}
+
 // ---- candidates ----
 
 func TestCandidatesBodyAndDefaults(t *testing.T) {
@@ -323,6 +364,41 @@ func TestCandidatesValidationErrorsMatchPython(t *testing.T) {
 	}
 }
 
+func TestCandidatesWithPanels(t *testing.T) {
+	fake := &fakeStore{run: panelRun()}
+	tt := newTester(t, fake)
+	tt.get("/api/candidates?with_panels=true&cls=uncertain")
+	if g := fake.gotList.filter; !g.WithPanels || g.Class != "uncertain" {
+		t.Errorf("引数 = %+v", g)
+	}
+	tt.get("/api/candidates")
+	if fake.gotList.filter.WithPanels {
+		t.Error("省略すれば、絞らない")
+	}
+
+	// true 以外は 422。並びは area_id → cls → with_panels → 残り
+	const wrong = `{"loc":["query","with_panels"],"msg":"Input should be 'true'"}`
+	for _, v := range []string{"false", "1", "True", ""} {
+		tt := newTester(t, &fakeStore{run: panelRun()})
+		tt.wantJSON(tt.get("/api/candidates?with_panels="+v), 422, jsonCT, `{"error":{"code":"validation_error","message":"引数が不正です（query.with_panels）","details":[`+wrong+`]}}`)
+	}
+	tt = newTester(t, &fakeStore{})
+	tt.wantJSON(tt.get("/api/candidates?limit=0&sort=x&with_panels=x&cls=x"), 422, jsonCT, `{"error":{"code":"validation_error","message":"引数が不正です（query.cls）","details":[`+
+		`{"loc":["query","cls"],"msg":"Input should be 'confirmed_new', 'existing_omission' or 'uncertain'"},`+wrong+`,`+
+		`{"loc":["query","sort"],"msg":"Input should be 'area_desc' or 'area_asc'"},{"loc":["query","limit"],"msg":"Input should be greater than or equal to 1"}]}}`)
+
+	// 調べていない解析結果では、0 件にせず断る。付けなければ、今までどおり
+	fake = &fakeStore{run: syntheticRun()}
+	tt = newTester(t, fake)
+	tt.wantJSON(tt.get("/api/candidates?with_panels=true"), 404, jsonCT, notExaminedJSON)
+	if strings.Join(fake.calls, ",") != "CurrentRun" {
+		t.Errorf("DB の呼び出し = %v", fake.calls)
+	}
+	tt.wantJSON(tt.get("/api/candidates"), 200, jsonCT, `{"total":0,"items":[]}`)
+}
+
+const notExaminedJSON = `{"error":{"code":"panels_not_examined","message":"いまの解析結果では、太陽光パネルを調べていません"}}`
+
 func TestValidationErrorDoesNotEchoInput(t *testing.T) {
 	tt := newTester(t, &fakeStore{run: syntheticRun()})
 	rec := tt.get("/api/candidates?cls=SECRET-TOKEN-123")
@@ -363,6 +439,48 @@ func TestGeoJSON(t *testing.T) {
 	tt.wantJSON(tt.get("/api/candidates.geojson"), 200, "application/geo+json", `{"type":"FeatureCollection","features":[]}`)
 }
 
+// has_panel は、調べた解析結果だけに出す（false でも出す）。with_panels は、この口では受けない（知らない引数と同じ）
+func TestGeoJSONHasPanelOnlyWhenExamined(t *testing.T) {
+	body := func(run *store.Run) (string, store.Filter) {
+		fake := &fakeStore{run: run, features: []store.Feature{
+			{ID: "a", Geometry: json.RawMessage(`{}`), Properties: store.FeatureProps{ID: "a", Reason: "edge", HasPanel: ptr(true)}},
+			{ID: "b", Geometry: json.RawMessage(`{}`), Properties: store.FeatureProps{ID: "b", Reason: "edge", HasPanel: ptr(false)}},
+		}}
+		return newTester(t, fake).get("/api/candidates.geojson?with_panels=x").Body.String(), fake.gotFeat
+	}
+	got, filter := body(panelRun())
+	if !strings.Contains(got, `"reason":"edge","has_panel":true}}`) || !strings.Contains(got, `"reason":"edge","has_panel":false}}`) || filter.WithPanels {
+		t.Errorf("調べた解析結果 = %s（絞り込み %+v）", got, filter)
+	}
+	if got, _ := body(syntheticRun()); strings.Contains(got, "has_panel") || strings.Count(got, `"reason":"edge"}}`) != 2 {
+		t.Errorf("調べていない解析結果 = %s", got)
+	}
+}
+
+func TestPanelsGeoJSON(t *testing.T) {
+	const ct = "application/geo+json"
+	fake := &fakeStore{run: panelRun(), panels: []store.PanelFeature{
+		{Type: "Feature", Geometry: json.RawMessage(`{"type":"Polygon","coordinates":[]}`), Properties: store.PanelProps{AreaID: "z18-1-1", CandidateID: str("c-1-1-1"), AreaM2: 178.09}},
+		{Type: "Feature", Geometry: json.RawMessage(`{"type":"MultiPolygon","coordinates":[]}`), Properties: store.PanelProps{AreaID: "z18-2-1", AreaM2: 20}},
+	}}
+	tt := newTester(t, fake)
+	tt.wantJSON(tt.get("/api/panels.geojson"), 200, ct, `{"type":"FeatureCollection","features":[`+
+		`{"type":"Feature","geometry":{"type":"Polygon","coordinates":[]},"properties":{"area_id":"z18-1-1","candidate_id":"c-1-1-1","area_m2":178.09}},`+
+		`{"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[]},"properties":{"area_id":"z18-2-1","candidate_id":null,"area_m2":20.0}}]}`)
+	tt = newTester(t, &fakeStore{run: panelRun()})
+	tt.wantJSON(tt.get("/api/panels.geojson"), 200, ct, `{"type":"FeatureCollection","features":[]}`)
+	fake = &fakeStore{run: syntheticRun()}
+	tt = newTester(t, fake)
+	tt.wantJSON(tt.get("/api/panels.geojson"), 404, jsonCT, notExaminedJSON)
+	if strings.Join(fake.calls, ",") != "CurrentRun" {
+		t.Errorf("DB の呼び出し = %v", fake.calls)
+	}
+	tt = newTester(t, &fakeStore{run: panelRun(), err: store.ErrUnavailable})
+	if rec := tt.get("/api/panels.geojson"); rec.Code != 503 {
+		t.Errorf("DB に届かない = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestGeoJSONValidation(t *testing.T) {
 	tt := newTester(t, &fakeStore{run: syntheticRun()})
 	tt.wantJSON(tt.get("/api/candidates.geojson?cls=x"), 422, jsonCT,
@@ -392,6 +510,24 @@ func TestCandidateDetail(t *testing.T) {
 			`"provenance":{"source":"IGN（フランス国土地理院）の空中写真（BD ORTHO 2014・2024 年）から建物を抽出し、2 時点を比較した結果","photo_years":[2014,2024],"model":"synthetic-fixture（モデルなし。合成データ）","run_id":"synthetic-test","run_kind":"synthetic","note":"合成データ（テスト用）です。実データではありません。"}}`)
 	if fake.gotCandI != "c-226250-105759-1" {
 		t.Errorf("id = %q", fake.gotCandI)
+	}
+}
+
+// panel は、調べた解析結果だけに出す（images の前）。見つけていなければ null
+func TestCandidateDetailPanel(t *testing.T) {
+	body := func(run *store.Run, panel *store.CandidatePanel) string {
+		c := detailCandidate()
+		c.Panel = panel
+		return newTester(t, &fakeStore{run: run, cand: c}).get("/api/candidates/c-226250-105759-1").Body.String()
+	}
+	if got := body(panelRun(), &store.CandidatePanel{AreaM2: 178.09}); !strings.Contains(got, `確かめてください。","panel":{"area_m2":178.09},"images":[`) {
+		t.Errorf("見つけた = %s", got)
+	}
+	if got := body(panelRun(), nil); !strings.Contains(got, `確かめてください。","panel":null,"images":[`) {
+		t.Errorf("見つけていない = %s", got)
+	}
+	if got := body(syntheticRun(), nil); strings.Contains(got, `"panel"`) {
+		t.Errorf("調べていない = %s", got)
 	}
 }
 
@@ -440,6 +576,25 @@ func TestMetricsAppendsProvenanceAndKeepsKeyOrder(t *testing.T) {
 			`"metric":"物体単位 F1・画素 IoU","note":"合成データ（テスト用）です。実データではありません。 数字は 2014 年の写真で測った値。分類の閾値は未検証の初期値。"}}`)
 }
 
+// パネルのモデルと設定は、調べた解析結果だけに出す（provenance のあと）。記録に無い項目は出さない
+func TestMetricsShowThePanelSettingsOnlyWhenExamined(t *testing.T) {
+	body := func(run *store.Run) string {
+		return newTester(t, &fakeStore{run: run, metrics: json.RawMessage(`{"holdout":{}}`)}).get("/api/metrics").Body.String()
+	}
+	run := panelRun()
+	if got := body(run); !strings.HasSuffix(got, `閾値は未検証の初期値。"},"panels":{"model":"panel-model"}}`) {
+		t.Errorf("モデルだけ = %s", got)
+	}
+	run.Panels.ModelRevision, run.Panels.CoreThreshold, run.Panels.MinCoreM2 = "06f6", ptr(pyjson.Float(0.9)), ptr(pyjson.Float(2))
+	run.Panels.Split = [][2]string{{"z18-1-1", "z18-2-1"}}
+	if got := body(run); !strings.HasSuffix(got, `閾値は未検証の初期値。"},"panels":{"model":"panel-model","model_revision":"06f6","core_threshold":0.9,"min_core_m2":2.0}}`) {
+		t.Errorf("全部 = %s", got)
+	}
+	if got := body(syntheticRun()); strings.Contains(got, `"panels"`) {
+		t.Errorf("調べていない = %s", got)
+	}
+}
+
 // 出どころの年は、評価ファイルにある年（チャットの精度の回答・画面と同じ）
 func TestMetricsProvenanceUsesTheEvaluatedYear(t *testing.T) {
 	tt := newTester(t, &fakeStore{run: syntheticRun(), metrics: json.RawMessage(`{"holdout":{},"protocol":{"year":2024}}`)})
@@ -475,7 +630,7 @@ func TestMetrics404AndNonObjectBody(t *testing.T) {
 
 func TestNoDataIs503WithErrorShape(t *testing.T) {
 	want := `{"error":{"code":"no_data","message":"データが読み込まれていません。python -m pipeline.load で pipeline の出力を読み込んでください"}}`
-	for _, target := range []string{"/api/areas", "/api/candidates", "/api/candidates.geojson", "/api/metrics", "/api/candidates/c-1-2-3"} {
+	for _, target := range []string{"/api/areas", "/api/candidates", "/api/candidates?with_panels=true", "/api/candidates.geojson", "/api/panels.geojson", "/api/metrics", "/api/candidates/c-1-2-3"} {
 		tt := newTester(t, &fakeStore{})
 		tt.wantJSON(tt.get(target), 503, jsonCT, want)
 	}
@@ -513,7 +668,7 @@ func TestClientCancelWritesNothing(t *testing.T) {
 
 func TestOnlyGetIsAllowed(t *testing.T) {
 	tt := newTester(t, &fakeStore{run: syntheticRun()})
-	for _, path := range []string{"/api/health", "/api/areas", "/api/candidates", "/api/candidates.geojson", "/api/candidates/c-1-2-3", "/api/metrics", "/api/me"} {
+	for _, path := range []string{"/api/health", "/api/areas", "/api/candidates", "/api/candidates.geojson", "/api/panels.geojson", "/api/candidates/c-1-2-3", "/api/metrics", "/api/me"} {
 		for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodHead, http.MethodOptions, http.MethodPatch} {
 			rec := httptest.NewRecorder()
 			tt.h.ServeHTTP(rec, httptest.NewRequest(m, path, nil))

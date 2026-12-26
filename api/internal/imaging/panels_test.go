@@ -106,6 +106,49 @@ func TestRenderPanelsDrawsTheFramesInOrder(t *testing.T) {
 	}
 }
 
+// 候補の写真に重ねるパネルの枠: 縁 5 px・線 3 px で、候補の輪郭の上に描く。MultiPolygon は全部の部分。無ければ、今までと同じ画像
+func TestRenderDrawsThePanelOverTheOutline(t *testing.T) {
+	dir := t.TempDir()
+	writeTiles(t, dir, tileX0, tileY0)
+	r := NewRenderer(dir)
+	render := func(panel []byte) []byte {
+		q := request(2024, boxNew, "confirmed_new", 480) // 切り出しは 120 画素四方（左上は (60, 55)）なので、4 倍
+		q.Panel = panel
+		data, err := r.Render(context.Background(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	// 左の部分の左の辺（x=100）は、候補の左の辺と同じ所
+	img := decodePNG(t, render(multiPolygon(t, rect{100, 105, 115, 125}, rect{120, 105, 135, 125})))
+	for _, x := range []int{160, 220, 240, 300} { // (100, 115, 120, 135) の辺
+		casing, line := 0, 0
+		for dx := -6; dx < 6; dx++ {
+			switch pixel(img, x+dx, 240) {
+			case colorFrameCasing:
+				casing++
+			case colorFramePanel:
+				line++
+			}
+		}
+		if casing != 2 || line != 3 || pixel(img, x, 240) != colorFramePanel {
+			t.Errorf("x=%d: 縁 %d px・線 %d px・色 %v", x, casing, line, pixel(img, x, 240))
+		}
+	}
+	if got := pixel(img, 160, 190); got != styleConfirmedNew.color { // パネルの無い所の輪郭は、そのまま
+		t.Errorf("候補の輪郭 = %v", got)
+	}
+	if n := countColors(decodePNG(t, render(nil))); n[colorFramePanel] != 0 || n[colorFrameCasing] != 0 {
+		t.Error("パネルが無いのに、枠がある")
+	}
+	q := request(2024, boxNew, "confirmed_new", 480)
+	q.Panel = []byte(`{"type":"Point","coordinates":[1,2]}`)
+	if _, err := r.Render(context.Background(), q); !errors.Is(err, ErrInvalid) {
+		t.Errorf("形が不正: %v", err)
+	}
+}
+
 func TestRenderPanelsErrors(t *testing.T) {
 	r, dir := panelRenderer(t)
 	ctx := context.Background()

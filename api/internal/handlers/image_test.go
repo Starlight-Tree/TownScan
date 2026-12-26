@@ -430,6 +430,67 @@ func TestPanelImageErrors(t *testing.T) {
 	}
 }
 
+// 候補の写真に、パネルの枠を重ねる（panels=true）。描くのは、調べた解析結果の、パネルがある候補の、2024 年の写真だけ
+func TestImagePanelsArgument(t *testing.T) {
+	dir := imgTilesDir(t)
+	withPanel := func(run *store.Run) *fakeStore {
+		c := imgCandidate("confirmed_new")
+		c.Panel = &store.CandidatePanel{AreaM2: 81.9, Geometry: panelStore().areaPanels.Panels[0]}
+		return &fakeStore{run: run, cand: c}
+	}
+	get := func(fake *fakeStore, query string) []byte {
+		rec := imgTester(t, fake, dir).get(imgURL(query))
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "private, max-age=60" {
+			t.Fatalf("%s: 状態 %d（本文 %s）", query, rec.Code, rec.Body.String())
+		}
+		return rec.Body.Bytes()
+	}
+	hasFrame := func(body []byte) bool {
+		img, err := png.Decode(bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for y := range 512 {
+			for x := range 512 {
+				if color.RGBAModel.Convert(img.At(x, y)) == (color.RGBA{R: 0, G: 229, B: 255, A: 255}) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	plain := &fakeStore{run: panelRun(), cand: imgCandidate("confirmed_new")} // パネルの無い候補
+	want := map[string][]byte{"2014": get(plain, "?year=2014"), "2024": get(plain, "?year=2024")}
+
+	if !hasFrame(get(withPanel(panelRun()), "?year=2024&panels=true")) {
+		t.Error("枠が無い")
+	}
+	for name, c := range map[string]struct {
+		fake  *fakeStore
+		year  string
+		query string
+	}{
+		"引数なし（パネルがある候補）": {withPanel(panelRun()), "2024", ""},
+		"2014 年":     {withPanel(panelRun()), "2014", "&panels=true"},
+		"パネルの無い候補":   {plain, "2024", "&panels=true"},
+		"調べていない解析結果": {withPanel(syntheticRun()), "2024", "&panels=true"},
+	} {
+		if got := get(c.fake, "?year="+c.year+c.query); !bytes.Equal(got, want[c.year]) || hasFrame(got) {
+			t.Errorf("%s: 枠なしの同じ写真のはず", name)
+		}
+	}
+
+	const wrong = `{"loc":["query","panels"],"msg":"Input should be 'true'"}`
+	for _, v := range []string{"1", "false", "True", ""} {
+		tt := imgTester(t, withPanel(panelRun()), dir)
+		tt.wantJSON(tt.get(imgURL("?year=2024&panels="+v)), 422, jsonCT, imgValidationHead+`"引数が不正です（query.panels）","details":[`+wrong+`]}}`)
+	}
+	tt := imgTester(t, withPanel(panelRun()), dir)
+	tt.wantJSON(tt.get("/api/candidates/x/image?panels=1&size=1&year=1"), 422, jsonCT, imgValidationHead+`"引数が不正です（path.candidate_id）","details":[`+
+		`{"loc":["path","candidate_id"],"msg":"String should match pattern '^c-[0-9]{1,7}-[0-9]{1,7}-[0-9]{1,7}$'"},`+
+		`{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"},{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"},`+wrong+`]}}`)
+}
+
 // 候補の詳細の images の URL（/api/candidates/{id}）が指す先は、この API で読める
 func TestDetailImageURLsAreServedByTheImageRoute(t *testing.T) {
 	fake := &fakeStore{run: syntheticRun(), cand: imgCandidate("confirmed_new")}

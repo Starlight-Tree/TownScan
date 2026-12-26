@@ -103,7 +103,8 @@ func rawBytes(in []json.RawMessage) [][]byte {
 }
 
 // get は、候補の写真の切り出し（輪郭つきの PNG）。順序は Python と同じ:
-// 検証（422。candidate_id → year → size の順に集める）→ run が無ければ 503 → 候補が無ければ 404 → 写真を用意できなければ 404（tile_not_found）。
+// 検証（422。candidate_id → year → size → panels の順に集める）→ run が無ければ 503 → 候補が無ければ 404 → 写真を用意できなければ 404（tile_not_found）。
+// panels=true なら、候補に結びついたパネルの枠を重ねる。2014 年・パネルの無い候補・パネルを調べていない解析結果では、枠なしの同じ写真。
 func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 	var errs httpx.Errors
 	id := p["candidate_id"]
@@ -120,6 +121,13 @@ func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 		year, _ = strconv.Atoi(v) // 許可リストの文字列だけが来る
 	}
 	size := imageSize(q, &errs)
+	panels := false
+	if v, ok := q.Get("panels"); ok {
+		if msg := trueLiteral.Check(v); msg != "" {
+			errs.Add("query", "panels", msg)
+		}
+		panels = true
+	}
 	if e := errs.Err(); e != nil {
 		httpx.WriteError(w, e)
 		return
@@ -134,11 +142,16 @@ func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 		return
 	}
 
+	var panel []byte
+	if panels && year == store.PanelYear && run.Panels != nil && cand.Panel != nil {
+		panel = cand.Panel.Geometry
+	}
 	png, err := h.renderer.Render(r.Context(), imaging.Request{
 		Year: year, TileX: int(cand.TileX), TileY: int(cand.TileY),
 		BBox:     [4]float64{float64(cand.BBox[0]), float64(cand.BBox[1]), float64(cand.BBox[2]), float64(cand.BBox[3])},
 		Geometry: cand.Geometry,
 		Class:    cand.Class,
+		Panel:    panel,
 		Size:     size,
 	})
 	if err != nil {

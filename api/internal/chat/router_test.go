@@ -87,7 +87,21 @@ func TestPlanPicksTheTool(t *testing.T) {
 		{"太陽光パネルは何枚ありますか？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_sheets"}}]`},
 		{"太陽光パネルは 2014 年から何棟増えましたか？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_growth"}}]`},
 		{"2014 年の太陽光パネルは？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_growth"}}]`},
-		{"候補のうち太陽光パネルがある物は？", `[{"name":"refuse","args":{"reason":"not_implemented","topic":"panel_candidates"}}]`},
+		// パネルと候補・新築: 今の意図のまま、パネルがある候補だけに絞る。意図が分からなければ件数
+		{"候補のうち太陽光パネルがある物は？", `[{"name":"count_candidates","args":{"with_panels":true}}]`},
+		{"候補のうち太陽光パネルがある物は何件ありますか？", `[{"name":"count_candidates","args":{"with_panels":true}}]`},
+		{"合成町の新築でパネルがある物は何棟？", `[{"name":"count_candidates","args":{"area_ids":["` + a1 + `"],"cls":"confirmed_new","with_panels":true}}]`},
+		{"中央区の候補で、太陽光パネルがある物を一覧にしてください", `[{"name":"list_candidates","args":{"ward":"中央区","with_panels":true}}]`},
+		{"パネルがある候補の上位3件を一覧で", `[{"name":"list_candidates","args":{"with_panels":true,"limit":3}}]`},
+		{"パネルがある候補を地区ごとに比べて", `[{"name":"compare_areas","args":{"with_panels":true}}]`},
+		{"パネルがある候補の写真を見せて", `[{"name":"show_candidate","args":{"with_panels":true}}]`},
+		{"パネルがある候補はどこにある？", `[{"name":"focus_map","args":{"with_panels":true}}]`},
+		{"太陽光パネルの候補は？", `[{"name":"count_candidates","args":{"with_panels":true}}]`}, // 「パネル」は場所の名前ではない
+		{"パネルがある候補の精度は？", `[{"name":"count_candidates","args":{"with_panels":true}}]`},
+		{"新しい、もともとの屋根の発電は？", `[{"name":"count_candidates","args":{"with_panels":true}}]`}, // 分類が 2 つなら指定なし
+		{"候補 c-226249-105759-2 にパネルはある？", `[{"name":"show_candidate","args":{"candidate_id":"c-226249-105759-2"}}]`},
+		{"パネルがある候補は何枚？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_sheets"}}]`},
+		{"パネルがある候補は増えた？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_growth"}}]`},
 		// 分からない質問は、断る
 		{"あ", `[{"name":"refuse","args":{"reason":"out_of_scope","message":"` + msgChitchat + `"}}]`},
 		{"こんにちは", `[{"name":"refuse","args":{"reason":"out_of_scope","message":"` + msgChitchat + `"}}]`},

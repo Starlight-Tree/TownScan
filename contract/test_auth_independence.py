@@ -11,7 +11,7 @@ from support.fakes import bearer, make_token
 
 AUTH_VARIANTS = ("main", "noauth", "badauth", "jwksdown")
 CHAT = {"messages": [{"role": "user", "content": "新規出現の候補は何件ありますか？"}]}
-GET_PATHS = ["/api/health", "/api/areas", "/api/candidates", "/api/candidates.geojson", "/api/metrics", "/api/candidates/c-226250-105759-1"]
+GET_PATHS = ["/api/health", "/api/areas", "/api/candidates", "/api/candidates.geojson", "/api/panels.geojson", "/api/metrics", "/api/candidates/c-226250-105759-1"]
 
 
 @pytest.mark.variant("main")

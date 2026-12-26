@@ -96,8 +96,9 @@ def check_provenance(p: dict) -> None:
 
 
 def check_filter(f: dict) -> None:
-    assert set(f) <= {"area_id", "area_ids", "cls", "scope"} and isinstance(f["scope"], str) and f["scope"], f  # scope は常に付く
+    assert set(f) <= {"area_id", "area_ids", "cls", "with_panels", "scope"} and isinstance(f["scope"], str) and f["scope"], f  # scope は常に付く
     assert not ("area_id" in f and "area_ids" in f), f
+    assert f.get("with_panels", True) is True, f  # パネルがある候補だけにしたときだけ付く
 
 
 def check_result(r: dict) -> None:
@@ -117,6 +118,8 @@ def check_result(r: dict) -> None:
         optional = ({"overall"} if "cls" in r["filter"] else set()) | ({"held"} if counted_held else set())
         # 2 地区以上を数えて 1 件以上あれば、地区の順位（area_ranking）が付く。1 区画の一辺（tile_side_m）は、いつも付く
         optional |= {"area_ranking"} if "area_ranking" in r else set()
+        # パネルがある候補だけにした件数にだけ、もとの件数と、区画の境で切れた建物の数が付く（0 でも）
+        optional |= {"before_panels", "split_buildings"} if "with_panels" in r["filter"] else set()
         assert set(r) == {"type", "title", "total", "breakdown", "filter", "provenance", "tile_side_m"} | optional, r
         assert r["tile_side_m"] == 100, r
         if "area_ranking" in r:
@@ -135,6 +138,8 @@ def check_result(r: dict) -> None:
             assert r["total"] <= r["overall"]["total"] and 0 <= r["overall"]["uncertain"] <= r["overall"]["total"], r
         assert all(set(b) == {"key", "label", "value"} and isinstance(b["value"], int) for b in r["breakdown"])
         assert r["total"] == sum(b["value"] for b in r["breakdown"])
+        if "with_panels" in r["filter"]:
+            assert 0 <= r["split_buildings"] <= r["total"] <= r["before_panels"], r
     elif t == "table":
         keys = [c["key"] for c in r["columns"]]
         assert all(set(c) == {"key", "label"} for c in r["columns"])

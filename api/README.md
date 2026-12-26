@@ -4,8 +4,8 @@ TownScan の API（[ADR 0005](../docs/decisions/0005-api-in-go.md)）。土台�
 
 | 入口 | 中身 |
 |---|---|
-| `GET /api/health`・`/api/areas`・`/api/candidates`・`/api/candidates.geojson`・`/api/candidates/{id}`・`/api/metrics` | 読み取り |
-| `GET /api/candidates/{id}/image` | 検出画像（写真タイルの切り出しと輪郭の描画。`internal/imaging`） |
+| `GET /api/health`・`/api/areas`・`/api/candidates`・`/api/candidates.geojson`・`/api/candidates/{id}`・`/api/metrics`・`/api/panels.geojson` | 読み取り |
+| `GET /api/candidates/{id}/image` | 検出画像（写真タイルの切り出しと輪郭の描画。`panels=true` で、パネルの枠も。`internal/imaging`） |
 | `GET /api/areas/{id}/panels/image` | 地区の全体の写真と、太陽光パネルを見つけた建物・パネルの枠（`internal/imaging/panels.go`） |
 | `POST /api/chat` | チャット（模擬モデルと Gemini。下の「チャット」）。任意の `conversation_id` を付けたときだけ、回答と一緒に保存する |
 | `GET /api/conversations`・`GET /api/conversations/{id}/messages`・`DELETE /api/conversations/{id}` | 会話の履歴（ログイン中だけ。どれも `Authorization: Bearer`・`Cache-Control: no-store`） |

@@ -175,12 +175,18 @@ func candidateSubject(f FilterInfo) string {
 // 実 LLM は、行を自分で数えて、結果に無い件数（地区ごとの内訳など）を書くことがあり、本文が固定文に替わった。件数は、結果の total と shown だけを言う。
 func renderListBrief(r TableResult) string {
 	subject := candidateSubject(*r.Filter)
-	if r.Total == 0 {
+	if r.Total == 0 && !r.Filter.WithPanels {
 		return subject + "はありません。"
 	}
 	text := fmt.Sprintf("%sは %s 件です。", subject, commas(r.Total))
+	if r.Filter.WithPanels {
+		text = fmt.Sprintf("%sのうち、%sのは %s 件です。", subject, foundPanels, commas(r.Total))
+	}
 	if int64(r.Shown) < r.Total {
 		text += fmt.Sprintf("一覧は、面積の大きい順の %s 件です。", commas(int64(r.Shown)))
+	}
+	if r.Filter.WithPanels {
+		text += panelCaveat(r.Total)
 	}
 	return text
 }
@@ -190,6 +196,9 @@ func renderCount(r CountResult) string {
 	subject := candidateSubject(r.Filter)
 	side := fmt.Sprintf("約 %d m 四方", tileSideM)
 	oneArea := r.Filter.AreaID != ""
+	if r.BeforePanels != nil && *r.BeforePanels > 0 {
+		return renderCountWithPanels(r, subject, side)
+	}
 	if r.Total == 0 {
 		if oneArea {
 			return subject + "はありません。対象は、" + side + "の区画です。"
@@ -209,9 +218,45 @@ func renderCount(r CountResult) string {
 	return head
 }
 
-// renderPanelCount は、太陽光パネルを見つけた建物の数の本文。件数と同じく、実 LLM の文は使わない。検出の正しさを測っていないことを、必ず言う。
-func renderPanelCount(r PanelCountResult) string {
+// foundPanels は、パネルがある候補の言い方。「パネルがある」と断定しない。
+const foundPanels = "モデルが 2024 年の写真から太陽光パネルを見つけた"
+
+// renderCountWithPanels は、パネルがある候補の件数の本文。もとの件数（BeforePanels。1 件以上）と並べる。
+func renderCountWithPanels(r CountResult, subject, side string) string {
+	text := fmt.Sprintf("%s %s 件のうち、%sのは %s 件です。", subject, commas(*r.BeforePanels), foundPanels, commas(r.Total))
+	switch {
+	case r.Filter.AreaID != "":
+		text += "対象は、" + side + "の区画です。"
+	case r.Total == 0:
+		text += "解析したのは、各" + side + "の区画だけです。"
+	case r.Ranking == nil: // 解析した地区が 1 つだけ
+	case r.Ranking.WithCandidates == r.Ranking.Searched:
+		text += fmt.Sprintf("解析した %d 区画（各%s）のすべてにあります。", r.Ranking.Searched, side)
+	default:
+		text += fmt.Sprintf("解析した %d 区画（各%s）のうち、%d 区画にあります。", r.Ranking.Searched, side, r.Ranking.WithCandidates)
+	}
+	return text + splitText(*r.SplitBuildings) + panelCaveat(r.Total)
+}
+
+// splitText は、区画の境で切れて 2 回数えた建物の数を言う文。無ければ空。
+func splitText(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("区画の境で切れた %d 棟は、両方の区画で数えています。", n)
+}
+
+// panelCaveat は、パネルの本文の終わりの文。検出の正しさを測っていないことを、必ず言う。found は、見つけた数。
+func panelCaveat(found int64) string {
 	const unmeasured = "（検出の正しさは測っていません）。"
+	if found == 0 {
+		return "見落としがありえるので、パネルが無いとは言い切れません" + unmeasured
+	}
+	return "見まちがいや見落としがありえます" + unmeasured
+}
+
+// renderPanelCount は、太陽光パネルを見つけた建物の数の本文。件数と同じく、実 LLM の文は使わない。
+func renderPanelCount(r PanelCountResult) string {
 	side := fmt.Sprintf("約 %d m 四方", r.TileSideM)
 	text := fmt.Sprintf("モデルが %d 年の写真から太陽光パネルを見つけた建物は %s 棟です。", r.PhotoYear, commas(r.Total))
 	if scope := scopeOf(r.Filter); scope != "全地区" {
@@ -227,13 +272,7 @@ func renderPanelCount(r PanelCountResult) string {
 	default:
 		text += fmt.Sprintf("解析した %d 区画（各%s）のうち、%d 区画で見つけました。", r.AreasSearched, side, r.AreasWith)
 	}
-	if r.Total == 0 {
-		return text + "見落としがありえるので、パネルが無いとは言い切れません" + unmeasured
-	}
-	if r.SplitBuildings > 0 {
-		text += fmt.Sprintf("区画の境で切れた %d 棟は、両方の区画で数えています。", r.SplitBuildings)
-	}
-	return text + "見まちがいや見落としがありえます" + unmeasured
+	return text + splitText(r.SplitBuildings) + panelCaveat(r.Total)
 }
 
 // rankingText は、候補がある区画の数と、多い地区（2 番目の順位まで）の文。
@@ -306,12 +345,18 @@ func renderCompare(r CompareResult) string {
 	var what string
 	if r.SortKey == "total" {
 		what = "候補の合計"
+		if r.Filter.WithPanels {
+			what = "パネルがある候補の合計"
+		}
 	} else {
 		label, ok := classLabels[r.SortKey]
 		if !ok {
 			label = r.SortKey
 		}
 		what = "「" + label + "」"
+		if r.Filter.WithPanels {
+			what += "でパネルがある候補"
+		}
 	}
 	return fmt.Sprintf("%sの地区ごとの件数を比べました。%sが最も多いのは %s で、%s 件です。", scope, what, top.Name, commas(countOf(top.Counts, r.SortKey)))
 }
@@ -325,14 +370,20 @@ func renderCompareBrief(r CompareResult) string {
 	for i, it := range r.Items {
 		items[i] = AreaCount{Name: it.Name, Count: countOf(it.Counts, r.SortKey)}
 	}
-	subject := candidateSubject(r.Filter)
-	if items[0].Count == 0 {
+	subject, caveat := candidateSubject(r.Filter), ""
+	if r.Filter.WithPanels {
+		subject, caveat = subject+"のうち、"+foundPanels+"物", panelCaveat(items[0].Count)
+	}
+	switch {
+	case items[0].Count == 0 && r.Filter.WithPanels:
+		return subject + "は 0 件です。" + caveat
+	case items[0].Count == 0:
 		return subject + "はありません。"
 	}
 	if top := items[:sameCount(items)]; len(top) <= maxNamedAreas {
-		return subject + "が最も多いのは、" + namedCount(top) + "です。"
+		return subject + "が最も多いのは、" + namedCount(top) + "です。" + caveat
 	}
-	return fmt.Sprintf("%sは、最も多い地区で %s 件です。", subject, commas(items[0].Count))
+	return fmt.Sprintf("%sは、最も多い地区で %s 件です。", subject, commas(items[0].Count)) + caveat
 }
 
 func renderDetectionImage(r DetectionImageResult) string {

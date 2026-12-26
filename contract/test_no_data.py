@@ -16,6 +16,7 @@ NO_DATA_PATHS = [
     "/api/areas",
     "/api/candidates",
     "/api/candidates.geojson",
+    "/api/panels.geojson",
     "/api/metrics",
     "/api/candidates/c-1-2-3",
     "/api/candidates/c-1-2-3/image?year=2014",
