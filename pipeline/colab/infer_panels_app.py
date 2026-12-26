@@ -186,12 +186,53 @@ def _load_predict():
     return predict, environment
 
 
-# ---- 手元: 枠を重ねた画像 ----
+# ---- 手元: 枠を重ねた画像（pipeline/panels.py も使う） ----
 
-def _outline(draw, polygon, left, color, width):
-    """画素座標（512 px）のポリゴンの輪郭を、拡大した画像の左端 left から描く。"""
+def load_prob(colab_dir, x, y):
+    """地区 1 つのパネルの確率（512×512）。大きさか値が違えば、壊れた推論として止める。"""
+    import numpy as np
+
+    prob = np.load(Path(colab_dir, f"panel_{YEAR}_{x}_{y}.npy"), allow_pickle=False)
+    if prob.shape != (PHOTO_PX, PHOTO_PX):
+        raise ValueError(f"パネルの確率の大きさが違う: {prob.shape}（x={x} y={y}）")
+    if not (np.isfinite(prob).all() and prob.min() >= 0 and prob.max() <= 1):
+        raise ValueError(f"パネルの確率が 0〜1 の外か、NaN がある（x={x} y={y}）")
+    return prob
+
+
+def photo_twice(colab_dir, x, y):
+    """拡大した写真を左右に並べた画像。枠は右に描く。"""
+    from PIL import Image
+
+    with Image.open(Path(colab_dir, f"photo_{YEAR}_{x}_{y}.png")) as img:
+        photo = img.convert("RGB")
+    if photo.size != (PHOTO_PX, PHOTO_PX):
+        raise ValueError(f"写真の大きさが違う: {photo.size}（x={x} y={y}）")
+    side = PHOTO_PX * VIEW_SCALE
+    large = photo.resize((side, side), Image.BICUBIC)
+    view = Image.new("RGB", (side * 2, side))
+    view.paste(large, (0, 0))
+    view.paste(large, (side, 0))
+    return view
+
+
+def _outline(draw, polygon, color, width):
+    """画素座標（512 px）のポリゴンの輪郭を、右の写真に描く。"""
+    left = PHOTO_PX * VIEW_SCALE
     for ring in (polygon.exterior, *polygon.interiors):
         draw.line([(left + c * VIEW_SCALE, r * VIEW_SCALE) for c, r in ring.coords], fill=color, width=width)
+
+
+def outline_lonlat(draw, geometry, x, y, color, width):
+    """GeoJSON の形（経度・緯度）の輪郭を、右の写真に描く。"""
+    import shapely
+    from shapely.geometry import shape
+
+    from pipeline import geo, tilemath
+
+    to_pixel = ~tilemath.tile_transform(photos.ZOOM, x, y, PHOTO_PX)
+    for part in shapely.get_parts(geo.affine_geom(geo.lonlat_to_merc_geom(shape(geometry)), to_pixel)):
+        _outline(draw, part, color, width)
 
 
 def overlay(colab_dir, buildings_path, out_dir, log=print):
@@ -199,40 +240,26 @@ def overlay(colab_dir, buildings_path, out_dir, log=print):
 
     パネルの小さな塊は消さない（間違いも見るため）。塊の数と面積は目安で、精度ではない。
     """
-    import numpy as np
-    import shapely
-    from PIL import Image, ImageDraw
-    from shapely.geometry import shape
+    from PIL import ImageDraw
 
-    from pipeline import geo, tilemath, vectorize
+    from pipeline import tilemath, vectorize
 
     src, out = Path(colab_dir), Path(out_dir)
     areas = json.loads((src / "meta.json").read_text(encoding="utf-8"))["areas"]
     buildings = json.loads(Path(buildings_path).read_text(encoding="utf-8"))["features"]
     out.mkdir(parents=True, exist_ok=True)
-    side = PHOTO_PX * VIEW_SCALE
     for area in areas:
         x, y = area["x"], area["y"]
-        prob = np.load(src / f"panel_{YEAR}_{x}_{y}.npy", allow_pickle=False)
-        with Image.open(src / f"photo_{YEAR}_{x}_{y}.png") as img:
-            photo = img.convert("RGB")
-        if prob.shape != (PHOTO_PX, PHOTO_PX) or photo.size != (PHOTO_PX, PHOTO_PX):
-            raise ValueError(f"配列か写真の大きさが違う: {prob.shape}・{photo.size}（x={x} y={y}）")
-        large = photo.resize((side, side), Image.BICUBIC)
-        view = Image.new("RGB", (side * 2, side))
-        view.paste(large, (0, 0))
-        view.paste(large, (side, 0))
+        prob = load_prob(src, x, y)
+        view = photo_twice(src, x, y)
         draw = ImageDraw.Draw(view)
         area_id = tilemath.area_id(photos.ZOOM, x, y)
-        to_pixel = ~tilemath.tile_transform(photos.ZOOM, x, y, PHOTO_PX)
         for feature in buildings:
             if feature["properties"]["area_id"] == area_id:
-                merc = geo.lonlat_to_merc_geom(shape(feature["geometry"]))
-                for part in shapely.get_parts(geo.affine_geom(merc, to_pixel)):
-                    _outline(draw, part, side, BUILDING_COLOR, 1)
+                outline_lonlat(draw, feature["geometry"], x, y, BUILDING_COLOR, 1)
         mask, panels = vectorize.extract(prob, photos.ZOOM, x, y, threshold=THRESHOLD, min_blob_m2=0)
         for panel in panels:
-            _outline(draw, panel.polygon, side, PANEL_COLOR, 2)
+            _outline(draw, panel.polygon, PANEL_COLOR, 2)
         view.save(out / f"overlay_{x}_{y}.png")
         _, lat = tilemath.tile_center_lonlat(photos.ZOOM, x, y)
         m2 = int(mask.sum()) * tilemath.ground_resolution_m(photos.ZOOM, lat, PHOTO_PX) ** 2

@@ -1,10 +1,11 @@
 """合成データ（テスト用。kind="synthetic"）の入力と、期待どおりの out/ を作る。実データではない。
 
 2 地区（名前は「合成地区A」「合成地区B」）に、建物らしい矩形を人工的に置く。矩形ごとに、2014・2024 年の確率・写真・正解の建物データへの
-載り方を決め、3 分類の期待（truth.json）を残す。出力は仕様の契約どおりの形で、backend のローダー・画像切り出しのテストにも使える。
+載り方を決め、3 分類の期待（truth.json）を残す。パネルの確率も人工的に置く（PANELS）。出力は仕様の契約どおりの形で、backend のローダー・画像切り出しのテストにも使える。
   <out>/tiles/{2014,2024}/{x}_{y}.png        合成の写真（256×256）
   <out>/reference/buildings.geojson           正解の建物データ（GeoJSON。座標は経度・緯度）
   <out>/<run>/colab/                          meta.json・prob_{year}_{x}_{y}_s{100|150|200}.npy
+  <out>/<run>/panels/                         パネルの推論の形（meta.json・panel_2024_{x}_{y}.npy）
   <out>/<run>/geocode.json                    逆ジオコーダの応答の形（名前は合成と分かるもの）
   <out>/<run>/truth.json                      置いた矩形と、期待する分類
   <out>/<run>/out/                            run_postprocess の出力（run.json の kind は synthetic）
@@ -24,6 +25,7 @@ import numpy as np
 from PIL import Image
 
 from . import colabio, run_postprocess, tilemath
+from .colab import infer_panels_app
 
 Z = 18
 # (x, y, 名前, 逆ジオコーダの応答の市町村コード)。タイル番号も市町村も、合成の値（写真・確率はすべて合成）
@@ -71,6 +73,26 @@ OBJS: dict[str, list[Obj]] = {
 }
 
 
+CORE, WEAK = 0.95, 0.7  # パネルの確率。CORE は芯になる高さ、WEAK は形にだけ入る高さ（仕様 §5.1）
+# パネルを置く矩形（タイルの画素座標）と確率。後のものが上に重なる
+PANELS: dict[str, list[tuple[tuple[int, int, int, int], float]]] = {
+    "合成地区A": [
+        ((36, 36, 52, 48), WEAK),  # A_b1 の中。候補でない建物に 1 つ
+        ((40, 38, 48, 46), CORE),
+        ((166, 106, 182, 118), CORE),  # A_new の中。候補の上
+        ((56, 172, 134, 178), WEAK),  # A_omit から A_unc まで。1 つの形が 2 棟にまたがる
+        ((58, 172, 68, 178), CORE),
+        ((122, 172, 132, 178), CORE),
+    ],
+    "合成地区B": [
+        ((190, 60, 206, 70), WEAK),  # 建物の外
+        ((194, 62, 202, 68), CORE),
+        ((154, 154, 166, 166), WEAK),  # B_new2 の中。芯が無いので、パネルにしない
+    ],
+}
+PANEL_BUILDINGS = ("A_b1", "A_new", "A_omit", "A_unc")
+
+
 def _box_blur(a: np.ndarray, r: int) -> np.ndarray:
     if r <= 0:
         return a
@@ -104,6 +126,15 @@ def make_prob(objs: list[Obj], year: int, scale: float, rng: np.random.Generator
     field = _box_blur(field, int(round(BLUR_PX * scale)))
     field = field + rng.uniform(0.0, 0.06, size=field.shape)
     return np.clip(field, 0.0, 1.0).astype(np.float16)
+
+
+def make_panel_prob(rects) -> np.ndarray:
+    """パネルの確率（512×512）。境目を手で計算できるよう、ぼかしも雑音も入れない。"""
+    n = infer_panels_app.PHOTO_PX
+    prob = np.zeros((n, n), dtype=np.float16)
+    for rect, value in rects:
+        prob[_rect_mask(rect, n, n / tilemath.TILE_SIZE_PX)] = value
+    return prob
 
 
 def make_photo(objs: list[Obj], year: int, rng: np.random.Generator) -> Image.Image:
@@ -148,7 +179,7 @@ class UnsafeOutputError(ValueError):
 
 
 def _is_synthetic_meta(colab_dir: Path) -> bool:
-    """colab/ の記録が合成のものだけか。meta.json が kind=synthetic で、実データの meta_setup.json・meta_infer.json が無い。"""
+    """colab/（panels/ も同じ）の記録が合成のものだけか。meta.json が kind=synthetic で、実データの meta_setup.json・meta_infer.json が無い。"""
     names = sorted(p.name for p in colab_dir.glob("meta*.json"))
     if names != ["meta.json"]:
         return False
@@ -174,7 +205,7 @@ def check_output_dir(root, run: str = "run1") -> None:
     """出力先を上書きしてよいか確かめる。だめなら UnsafeOutputError（何も書かない）。
 
     実データの置き場そのもの（data/townscan）は不可。それ以外でも、colab/・geocode.json・truth.json・合成以外の正解の建物データが
-    既にあって、colab/ の記録が合成のもの（kind=synthetic）と確かめられなければ不可。空の場所と、前に合成で作った場所は可。
+    既にあって、colab/ の記録が合成のもの（kind=synthetic）と確かめられなければ不可（panels/ は、panels/ の記録で見る）。空の場所と、前に合成で作った場所は可。
     """
     root = Path(root)
     if not run or Path(run).name != run or run in (".", ".."):
@@ -190,6 +221,8 @@ def check_output_dir(root, run: str = "run1") -> None:
         found += [str(p) for p in (*colab_dir.glob("meta*.json"), *colab_dir.glob("prob_*.npy"))]
         found += [str(p) for p in (run_dir / "geocode.json", run_dir / "truth.json") if p.exists()]
         found += [str(p) for p in (root / "tiles").glob("*/*.png")]
+    if not _is_synthetic_meta(run_dir / "panels"):
+        found += [str(p) for p in (run_dir / "panels").glob("*")]
     found += [str(f) for f in sorted((root / "reference").glob("*.geojson")) if not _is_own_reference_file(f)]
     if found:
         shown = ", ".join(found[:5]) + (f" ほか {len(found) - 5} 件" if len(found) > 5 else "")
@@ -202,7 +235,9 @@ def make_synthetic_run(root, run: str = "run1", *, postprocess: bool = True, cre
     check_output_dir(root, run)  # 何かを書く前に確かめる
     run_dir = root / run
     colab_dir = run_dir / "colab"
-    colab_dir.mkdir(parents=True, exist_ok=True)
+    panels_dir = run_dir / "panels"
+    for d in (colab_dir, panels_dir):
+        d.mkdir(parents=True, exist_ok=True)
     reference_path = root / "reference" / REFERENCE_FILE
     reference_path.parent.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
@@ -220,6 +255,7 @@ def make_synthetic_run(root, run: str = "run1", *, postprocess: bool = True, cre
             make_photo(objs, year, rng).save(tdir / f"{x}_{y}.png")
             for s in colabio.SCALES:
                 np.save(colabio.prob_path(colab_dir, year, x, y, s), make_prob(objs, year, s, rng))
+        np.save(panels_dir / f"panel_{infer_panels_app.YEAR}_{x}_{y}.npy", make_panel_prob(PANELS[name]))
         for o in objs:
             cx, cy = (o.rect[0] + o.rect[2]) / 2, (o.rect[1] + o.rect[3]) / 2
             lon, lat = tilemath.pixel_to_lonlat(Z, x, y, cx, cy)
@@ -235,6 +271,7 @@ def make_synthetic_run(root, run: str = "run1", *, postprocess: bool = True, cre
                     "photo_2024": o.photo23,
                     "expected_class": o.expect[0] if o.expect else None,
                     "expected_reason": o.expect[1] if o.expect else None,
+                    "expected_panel": o.name in PANEL_BUILDINGS,
                 }
             )
 
@@ -247,13 +284,23 @@ def make_synthetic_run(root, run: str = "run1", *, postprocess: bool = True, cre
         "note": "合成データ（テスト用）。実データではない。",
     }
     (colab_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    panels_meta = {
+        "kind": "synthetic",
+        "target": "solar_panel",
+        "model": meta["model"],
+        "model_revision": "n/a",
+        "model_sha256": "n/a",
+        "areas": [{"x": t["x"], "y": t["y"]} for t in tiles_meta],
+        "note": meta["note"],
+    }
+    (panels_dir / "meta.json").write_text(json.dumps(panels_meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (run_dir / "geocode.json").write_text(json.dumps(geocodes, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (run_dir / "truth.json").write_text(json.dumps(truth, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     reference_path.write_text(make_reference_geojson(tiles_objs), encoding="utf-8")
 
     summary = None
     if postprocess:
-        summary = run_postprocess.run_postprocess(root, run, reference_path=reference_path, created=created, log=lambda _msg: None)
+        summary = run_postprocess.run_postprocess(root, run, reference_path=reference_path, created=created, panels_dir=panels_dir, log=lambda _msg: None)
     return {"root": str(root), "run_dir": str(run_dir), "truth": truth, "summary": summary}
 
 

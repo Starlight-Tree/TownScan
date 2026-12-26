@@ -3,6 +3,7 @@
 使い方（リポジトリの直下で。開発コンテナの venv: ~/.venvs/townscan）:
   python -m pipeline.run_postprocess [--data-root data/townscan] [--run fr2] (--fixed 倍率,閾値 | --reference 正解の建物.geojson)
       入力 <data-root>/<run>/colab（meta*.json・prob_*.npy）→ 出力 <data-root>/<run>/out。--fixed は精度を測らない
+      --panels <パネルの推論の出力> を付けると、パネルを 2024 年の建物と結びつけて panels.geojson も書く（仕様 §5.1）
       地区名は <data-root>/<run>/geocode.json（{area_id: 逆ジオコーダの応答}）があれば使う。外部へは通信しない。
   python -m pipeline.geocode --run-dir data/townscan/fr2   逆ジオコーダの取得（外部通信あり。メインが実行する）
   python -m pipeline.make_synthetic_run [出力先=data/townscan/synthetic]   合成データ（kind=synthetic）で入力と out/ を作る

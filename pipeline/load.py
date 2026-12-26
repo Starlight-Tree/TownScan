@@ -14,12 +14,14 @@ import math
 import os
 import re
 import sys
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
 
 from .db import apply_schema
@@ -32,7 +34,9 @@ REQUIRED_FILES = (
     "candidates.geojson",
     "eval.json",
 )
+PANELS_FILE = "panels.geojson"  # 仕様 §5.1。パネルを調べていない解析結果には無い（run.json の params.panels も無い）
 BUILDING_YEARS = (2014, 2024)
+PANEL_YEAR = 2024  # パネルを結びつける建物の年
 CLASSES = ("confirmed_new", "existing_omission", "uncertain")
 REASONS = ("new_absent_2014", "present_2014", "ambiguous", "edge", "small")
 RUN_KINDS = ("real", "synthetic")
@@ -178,6 +182,7 @@ class ParsedRun:
     buildings: list[tuple]
     candidates: list[tuple]
     metrics: dict
+    panels: list[tuple] | None = None  # None = 調べていない。建物は、DB の id でなく、地区の中の番号で持つ
     counts: dict[str, int] = field(default_factory=dict)
 
 
@@ -341,6 +346,78 @@ def _parse_candidates(raw: Any, run_id: str, area_ids: set[str]) -> list[tuple]:
     return rows
 
 
+def _parse_panels(raw: Any, run_id: str, area_ids: set[str], buildings: list[tuple], candidates: list[tuple]) -> list[tuple]:
+    pr = _Problems(PANELS_FILE)
+    n_buildings = Counter(area_id for _, area_id, year, *_ in buildings if year == PANEL_YEAR)
+    candidate_areas = {cid: area_id for cid, _, area_id, *_ in candidates}
+    rows: list[tuple] = []
+    seen: set[tuple] = set()
+    for i, f in enumerate(_parse_features(raw, pr)):
+        where = f"features[{i}]"
+        if not isinstance(f, dict) or not isinstance(f.get("properties"), dict):
+            pr.add(where, "properties を持つ Feature である必要があります")
+            continue
+        props = f["properties"]
+        pw = f"{where}.properties"
+        _check_geometry(f.get("geometry"), ("Polygon", "MultiPolygon"), f"{where}.geometry", pr)
+        area_m2 = _num_field(props, "area_m2", pw, pr, minimum=0)
+        prob_mean = _num_field(props, "prob_mean", pw, pr, minimum=0)
+        area_id = props.get("area_id")
+        if not isinstance(area_id, str) or area_id not in area_ids:
+            pr.add(f"{pw}.area_id", f"areas.json に無い地区です: {area_id!r}")
+            continue
+        building, cid = props.get("building"), props.get("candidate_id")
+        if building is not None:
+            if not _is_int(building) or not 0 <= building < n_buildings[area_id]:
+                have = f"{n_buildings[area_id]} 棟。番号は 0 から"
+                pr.add(f"{pw}.building", f"buildings_{PANEL_YEAR}.geojson の {area_id} に無い番号です: {building!r}（{have}）")
+            elif (area_id, building) in seen:
+                pr.add(f"{pw}.building", f"{area_id} の {building} が重複しています（建物ごとに 1 件）")
+            else:
+                seen.add((area_id, building))
+        if cid is not None:
+            if not isinstance(cid, str) or candidate_areas.get(cid) != area_id:
+                pr.add(f"{pw}.candidate_id", f"candidates.geojson の {area_id} に無い候補です: {cid!r}")
+            elif building is None:
+                pr.add(f"{pw}.candidate_id", "建物の外のパネルは、候補を持てません")
+        if not pr.total:
+            rows.append((run_id, area_id, building, cid, area_m2, prob_mean, Jsonb(f["geometry"])))
+    pr.raise_if_any()
+    return rows
+
+
+def _panel_counts(panels: list[tuple]) -> dict[str, int]:
+    """パネルがある建物の数と、建物の外の形の数。"""
+    outside = sum(building is None for _, _, building, *_ in panels)
+    return {"buildings": len(panels) - outside, "outside": outside}
+
+
+def _check_panel_params(info: Any, panels: list[tuple]) -> None:
+    """run.json の params.panels（モデル・設定・数）が、panels.geojson と合うか。"""
+    pr = _Problems("run.json")
+    if not isinstance(info, dict):
+        pr.add("params.panels", "オブジェクトである必要があります")
+        pr.raise_if_any()
+    for key in ("model", "model_revision", "model_sha256"):
+        if not (isinstance(info.get(key), str) and info[key]):
+            pr.add(f"params.panels.{key}", "空でない文字列である必要があります")
+    for key in ("core_threshold", "min_core_m2", "shape_threshold"):
+        _num_field(info, key, "params.panels", pr, minimum=0)
+    for key, found in _panel_counts(panels).items():
+        if info.get(key) != found:
+            pr.add(f"params.panels.{key}", f"{PANELS_FILE} の数（{found}）と合いません: {info.get(key)!r}")
+    pr.raise_if_any()
+
+
+def _has_panels(base: Path, params: dict) -> bool:
+    """パネルを調べた解析結果か。panels.geojson と params.panels の片方だけなら止める。"""
+    has_file, has_params = (base / PANELS_FILE).is_file(), "panels" in params
+    if has_file != has_params:
+        missing = "run.json の params.panels" if has_file else PANELS_FILE
+        raise LoadError(f"パネルの結果がそろっていません: {missing} がありません（{PANELS_FILE} と params.panels は、両方あるか、両方無いかのどちらか）")
+    return has_file
+
+
 def read_run_dir(out_dir: str | os.PathLike) -> ParsedRun:
     """出力ディレクトリを読み、すべて検査する。DB には触れない。"""
     base = Path(out_dir)
@@ -357,8 +434,15 @@ def read_run_dir(out_dir: str | os.PathLike) -> ParsedRun:
     if not isinstance(raw["eval.json"], dict):
         raise LoadError("eval.json が仕様と合いません: オブジェクトである必要があります")
 
-    parsed = ParsedRun(areas=areas, buildings=buildings, candidates=candidates, metrics=raw["eval.json"], **run)
+    panels = None
+    if _has_panels(base, run["params"]):
+        panels = _parse_panels(_read_json(base / PANELS_FILE), run["run_id"], area_ids, buildings, candidates)
+        _check_panel_params(run["params"]["panels"], panels)
+
+    parsed = ParsedRun(areas=areas, buildings=buildings, candidates=candidates, metrics=raw["eval.json"], panels=panels, **run)
     parsed.counts = {"areas": len(areas), "buildings": len(buildings), "candidates": len(candidates)}
+    if panels is not None:
+        parsed.counts["panels"] = len(panels)
     return parsed
 
 
@@ -398,6 +482,24 @@ def _insert_candidates(conn: psycopg.Connection, r: ParsedRun) -> None:
         )
 
 
+def _insert_panels(conn: psycopg.Connection, r: ParsedRun) -> None:
+    if not r.panels:
+        return
+    building_ids: dict[str, list[int]] = defaultdict(list)
+    with conn.cursor(row_factory=tuple_row) as cur:
+        # id は入れた順に増えるので、地区ごとの並びが buildings_2024.geojson の番号になる
+        cur.execute("SELECT area_id, id FROM buildings WHERE run_id = %s AND year = %s ORDER BY id", (r.run_id, PANEL_YEAR))
+        for area_id, building_id in cur:
+            building_ids[area_id].append(building_id)
+        cur.executemany(
+            "INSERT INTO panels (run_id, area_id, building_id, candidate_id, area_m2, prob_mean, geom) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            [
+                (run_id, area_id, None if building is None else building_ids[area_id][building], *rest)
+                for run_id, area_id, building, *rest in r.panels
+            ],
+        )
+
+
 def _insert_metrics(conn: psycopg.Connection, r: ParsedRun) -> None:
     conn.execute("INSERT INTO metrics (run_id, body) VALUES (%s, %s)", (r.run_id, Jsonb(r.metrics)))
 
@@ -411,6 +513,7 @@ def write_run(conn: psycopg.Connection, r: ParsedRun) -> dict[str, int]:
         _insert_areas(conn, r)
         _insert_buildings(conn, r)
         _insert_candidates(conn, r)
+        _insert_panels(conn, r)
         _insert_metrics(conn, r)
     return dict(r.counts)
 
@@ -443,9 +546,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"エラー: DB に接続できません（{type(exc).__name__}）。DATABASE_URL と db の起動を確認してください", file=sys.stderr)
         return 1
     c = parsed.counts
+    panels = ""
+    if parsed.panels is not None:
+        n = _panel_counts(parsed.panels)
+        panels = f"・パネルのある建物 {n['buildings']}・建物の外のパネル {n['outside']}"
     print(
         f"{verb}: run_id={parsed.run_id} kind={parsed.kind} "
-        f"地区 {c['areas']}・建物 {c['buildings']}・候補 {c['candidates']}"
+        f"地区 {c['areas']}・建物 {c['buildings']}・候補 {c['candidates']}{panels}"
     )
     if parsed.kind == "synthetic":
         print("注意: これは合成データ（テスト用）です。実データではありません。")

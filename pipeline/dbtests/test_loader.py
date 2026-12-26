@@ -13,7 +13,7 @@ from pipeline.db import apply_schema
 from pipeline.load import LoadError, main, read_run_dir, write_run
 from conftest import FIXTURE_RUN
 
-TABLES = ("runs", "areas", "buildings", "candidates", "metrics")
+TABLES = ("runs", "areas", "buildings", "candidates", "metrics", "panels")
 
 
 def current_run(conn) -> dict:
@@ -29,6 +29,38 @@ def edit_json(path, fn):
     data = json.loads(path.read_text(encoding="utf-8"))
     fn(data)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def add_panels(run_dir) -> None:
+    """合成データの写しに、パネルの結果（仕様 §5.1）を足す。形は、結びつく建物の形をそのまま使う（取り違えを、形で見分ける）。"""
+    load_json = lambda name: json.loads((run_dir / name).read_text(encoding="utf-8"))  # noqa: E731
+    areas = [a["id"] for a in load_json("areas.json")]
+    buildings = load_json("buildings_2024.geojson")["features"]
+
+    def panel(area_id, building, candidate_id=None):
+        in_area = [f for f in buildings if f["properties"]["area_id"] == area_id]
+        props = {"area_id": area_id, "building": building, "candidate_id": candidate_id, "area_m2": 12.5, "prob_mean": 0.8}
+        return {"type": "Feature", "properties": props, "geometry": in_area[building or 0]["geometry"]}
+
+    features = [
+        panel(areas[0], 0),
+        panel(areas[0], 3, "c-226249-105759-2"),
+        panel(areas[2], 4),
+        panel(areas[1], None),
+    ]
+    text = json.dumps({"type": "FeatureCollection", "features": features}, ensure_ascii=False)
+    (run_dir / "panels.geojson").write_text(text, encoding="utf-8")
+    params = {
+        "model": "synthetic", "model_revision": "n/a", "model_sha256": "n/a",
+        "core_threshold": 0.9, "min_core_m2": 2.0, "shape_threshold": 0.5, "buildings": 3, "outside": 1,
+    }  # fmt: skip
+    edit_json(run_dir / "run.json", lambda d: d["params"].update({"panels": params}))
+
+
+@pytest.fixture
+def panel_run(fixture_run):
+    add_panels(fixture_run)
+    return fixture_run
 
 
 # ---- DB なし（ファイルの検査） ----
@@ -180,6 +212,88 @@ def test_notes_list_is_joined(fixture_run):
     assert read_run_dir(fixture_run).notes == "一\n二"
 
 
+def test_a_run_without_panels_is_read_as_not_checked(capsys):
+    assert read_run_dir(FIXTURE_RUN).panels is None
+    assert main(["--run", str(FIXTURE_RUN), "--check"]) == 0
+    assert "パネル" not in capsys.readouterr().out
+
+
+def test_a_run_with_panels_is_checked_and_counted(panel_run, capsys):
+    parsed = read_run_dir(panel_run)
+    assert [(row[1], row[2], row[3]) for row in parsed.panels] == [
+        ("z18-226249-105759", 0, None),
+        ("z18-226249-105759", 3, "c-226249-105759-2"),
+        ("z18-226249-105760", 4, None),
+        ("z18-226250-105759", None, None),
+    ]
+    assert main(["--run", str(panel_run), "--check"]) == 0
+    assert "パネルのある建物 3・建物の外のパネル 1" in capsys.readouterr().out
+
+
+def test_zero_panels_is_not_the_same_as_not_checked(panel_run):
+    edit_json(panel_run / "panels.geojson", lambda d: d["features"].clear())
+    edit_json(panel_run / "run.json", lambda d: d["params"]["panels"].update({"buildings": 0, "outside": 0}))
+    assert read_run_dir(panel_run).panels == []
+
+
+@pytest.mark.parametrize(
+    "index, change, message",
+    [
+        (0, {"building": 5}, r"buildings_2024\.geojson の z18-226249-105759 に無い番号"),  # 5 棟なので 0〜4
+        (0, {"building": -1}, "無い番号"),
+        (0, {"building": 1.0}, "無い番号"),
+        (0, {"building": True}, "無い番号"),
+        (0, {"building": 3}, "重複"),
+        (0, {"area_id": "z18-1-1"}, "areas.json に無い地区"),
+        (0, {"area_id": ["x"]}, "areas.json に無い地区"),
+        (0, {"candidate_id": "c-226249-105759-9"}, "無い候補"),
+        (0, {"candidate_id": "c-226250-105759-1"}, "無い候補"),  # ほかの地区の候補
+        (0, {"candidate_id": 1}, "無い候補"),
+        (3, {"candidate_id": "c-226250-105759-1"}, "建物の外のパネル"),
+        (0, {"area_m2": None}, r"area_m2: 数値"),
+        (0, {"prob_mean": "0.8"}, r"prob_mean: 数値"),
+    ],
+)
+def test_broken_panel_properties_are_refused(panel_run, index, change, message):
+    edit_json(panel_run / "panels.geojson", lambda d: d["features"][index]["properties"].update(change))
+    with pytest.raises(LoadError, match=rf"(?s)panels\.geojson が仕様.*{message}"):
+        read_run_dir(panel_run)
+
+
+def test_broken_panel_files_are_refused(panel_run):
+    edit_json(panel_run / "panels.geojson", lambda d: d["features"][0].update({"geometry": {"type": "Point", "coordinates": [0, 0]}}))
+    with pytest.raises(LoadError, match=r"features\[0\]\.geometry"):
+        read_run_dir(panel_run)
+    (panel_run / "panels.geojson").write_text("{}", encoding="utf-8")
+    with pytest.raises(LoadError, match="FeatureCollection"):
+        read_run_dir(panel_run)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"buildings": 4}, r"params\.panels\.buildings: panels\.geojson の数（3）"),
+        ({"outside": 0}, r"params\.panels\.outside: panels\.geojson の数（1）"),
+        ({"model_sha256": None}, "model_sha256"),
+        ({"core_threshold": "0.9"}, "core_threshold"),
+    ],
+)
+def test_panel_params_must_match_the_file(panel_run, change, message):
+    edit_json(panel_run / "run.json", lambda d: d["params"]["panels"].update(change))
+    with pytest.raises(LoadError, match=message):
+        read_run_dir(panel_run)
+
+
+def test_panels_need_both_the_file_and_the_params(panel_run):
+    (panel_run / "panels.geojson").rename(panel_run / "kept.geojson")
+    with pytest.raises(LoadError, match=r"panels\.geojson がありません"):
+        read_run_dir(panel_run)
+    (panel_run / "kept.geojson").rename(panel_run / "panels.geojson")
+    edit_json(panel_run / "run.json", lambda d: d["params"].pop("panels"))
+    with pytest.raises(LoadError, match=r"params\.panels がありません"):
+        read_run_dir(panel_run)
+
+
 def test_cli_reports_error_and_returns_1(tmp_path, capsys):
     assert main(["--run", str(tmp_path / "none")]) == 1
     assert "エラー: ディレクトリがありません" in capsys.readouterr().err
@@ -202,7 +316,7 @@ def test_cli_without_database_url(monkeypatch, capsys):
 
 def test_load_writes_all_tables(conn):
     write_run(conn, read_run_dir(FIXTURE_RUN))
-    assert counts(conn) == {"runs": 1, "areas": 3, "buildings": 24, "candidates": 9, "metrics": 1}
+    assert counts(conn) == {"runs": 1, "areas": 3, "buildings": 24, "candidates": 9, "metrics": 1, "panels": 0}
     run = current_run(conn)
     assert run["run_id"] == "synthetic-test" and run["kind"] == "synthetic"
     assert run["notes"] == "合成データ（テスト用）。実データではない"
@@ -225,6 +339,40 @@ def test_reload_replaces_the_run(conn, fixture_run):
     write_run(conn, read_run_dir(fixture_run))
     assert counts(conn)["candidates"] == 8
     assert counts(conn)["runs"] == 1
+
+
+def test_panels_are_tied_to_the_numbered_buildings_and_not_doubled(conn, panel_run):
+    write_run(conn, read_run_dir(FIXTURE_RUN))  # 先に別の行があり、建物の id が 1 から始まらない
+    for _ in range(3):
+        write_run(conn, read_run_dir(panel_run))
+    assert counts(conn) == {"runs": 1, "areas": 3, "buildings": 24, "candidates": 9, "metrics": 1, "panels": 4}
+    rows = conn.execute(
+        "SELECT p.area_id, p.candidate_id, p.area_m2, p.prob_mean, b.year, b.area_id AS building_area, b.geom = p.geom AS same"
+        " FROM panels p LEFT JOIN buildings b ON b.id = p.building_id ORDER BY p.id"
+    ).fetchall()
+    assert [(r["area_id"], r["candidate_id"], r["year"], r["building_area"], r["same"]) for r in rows] == [
+        ("z18-226249-105759", None, 2024, "z18-226249-105759", True),
+        ("z18-226249-105759", "c-226249-105759-2", 2024, "z18-226249-105759", True),
+        ("z18-226249-105760", None, 2024, "z18-226249-105760", True),
+        ("z18-226250-105759", None, None, None, None),
+    ]
+    assert {(r["area_m2"], r["prob_mean"]) for r in rows} == {(12.5, 0.8)}
+
+
+def test_panels_are_replaced_when_the_run_is_loaded_without_them(conn, panel_run):
+    write_run(conn, read_run_dir(panel_run))
+    write_run(conn, read_run_dir(FIXTURE_RUN))
+    assert counts(conn)["panels"] == 0 and counts(conn)["buildings"] == 24
+
+
+def test_a_broken_panel_file_leaves_the_database_as_it_was(conn, db_url, panel_run, monkeypatch, capsys):
+    write_run(conn, read_run_dir(panel_run))
+    before = counts(conn)
+    edit_json(panel_run / "panels.geojson", lambda d: d["features"][0]["properties"].update({"building": 99}))
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    assert main(["--run", str(panel_run)]) == 1
+    assert "panels.geojson" in capsys.readouterr().err
+    assert counts(conn) == before
 
 
 def test_failure_in_the_middle_rolls_back_to_the_previous_state(conn, monkeypatch, fixture_run):

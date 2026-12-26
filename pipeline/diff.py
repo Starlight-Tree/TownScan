@@ -114,7 +114,7 @@ def build_candidates(
     kiban_lonlat: Sequence,
     params: DiffParams = DiffParams(),
 ) -> tuple[list[dict], dict]:
-    """地区 1 つの候補。戻り値は (候補のリスト, 数え上げ)。候補は {"geometry": lon/lat のポリゴン, "properties": {...}}。
+    """地区 1 つの候補。戻り値は (候補のリスト, 数え上げ)。候補は {"building": buildings_2024 の中の番号, "geometry": lon/lat のポリゴン, "properties": {...}}。
 
     id は number_candidates で振る。prob_2014 は 2014 年の確率の配列（建物を取り出した倍率と同じもの）。
     """
@@ -124,7 +124,7 @@ def build_candidates(
     stats = {"buildings_2024": len(buildings_2024), "in_kiban": 0, "dropped_small": 0, "candidates": 0, **{c: 0 for c in CLASSES}}
 
     cands = []
-    for b in buildings_2024:
+    for n, b in enumerate(buildings_2024):
         ov_kiban = round(overlap_fraction(b.geom_m, cover_kiban), 4)
         ov_2014, p90 = evidence_vs_2014(b.geom_m, b.geom_merc, cover_2014, p2014, z, x, y)
         area = round(b.area_m2, 2)
@@ -137,6 +137,7 @@ def build_candidates(
         c = b.geom_lonlat.centroid
         cands.append(
             {
+                "building": n,
                 "geometry": b.geom_lonlat,
                 "properties": {
                     "area_id": tilemath.area_id(z, x, y),

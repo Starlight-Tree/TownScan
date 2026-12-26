@@ -31,7 +31,7 @@ def synth(tmp_path_factory):
 
 def test_all_contract_files_are_written(synth):
     names = {p.name for p in synth["out"].iterdir()}
-    assert names == {"run.json", "areas.json", "buildings_2014.geojson", "buildings_2024.geojson", "candidates.geojson", "eval.json"}
+    assert names == {"run.json", "areas.json", "buildings_2014.geojson", "buildings_2024.geojson", "candidates.geojson", "eval.json", "panels.geojson"}
     # 入力の側（backend の画像切り出し・ローダーのテストが使う）
     root = synth["root"]
     for year in (2014, 2024):
@@ -202,9 +202,79 @@ def test_eval_json_optional_diagnostics(synth):
     assert any("参照の時期（推定）" in n and "FP" in n and "FN" in n for n in e["notes"])
 
 
+# ---- パネル（仕様 §5.1） ----
+
+def test_planted_panels_are_tied_to_the_expected_buildings(synth):
+    features = synth["load"]("panels.geojson")["features"]
+    buildings, cands = synth["load"]("buildings_2024.geojson")["features"], synth["load"]("candidates.geojson")["features"]
+    truth = {t["name"]: t for t in synth["truth"]}
+    by_building = {}
+    for f in features:
+        p = f["properties"]
+        assert set(p) == {"area_id", "building", "candidate_id", "area_m2", "prob_mean"}
+        if p["building"] is not None:
+            by_building[p["area_id"], p["building"]] = p
+    names = []
+    for name, t in truth.items():
+        in_area = [b for b in buildings if b["properties"]["area_id"] == t["area_id"]]
+        number = next((n for n, b in enumerate(in_area) if shape(b["geometry"]).contains(Point(*t["center"]))), None)
+        panel = by_building.get((t["area_id"], number))
+        assert (panel is not None) == t["expected_panel"], name
+        if panel:
+            names.append(name)
+            hit = _candidate_at(cands, t["center"])
+            assert panel["candidate_id"] == (hit["id"] if hit else None), name
+    assert len(by_building) == len(names) == 4
+    assert sum(p["candidate_id"] is None for p in by_building.values()) == 1  # 候補でない A_b1
+
+    # 面積は、置いた矩形の画素の数 × 1 画素の面積
+    x, y = make_synthetic_run.SYNTH_TILES[0][:2]
+    px_m2 = tilemath.ground_resolution_m(18, tilemath.tile_center_lonlat(18, x, y)[1]) ** 2
+    sizes = sorted(round(p["area_m2"] / px_m2) for p in by_building.values())
+    # A_omit 14×6、A_unc 14×6（建物の縁はぼかしで 1 画素ほどずれる）、A_b1 16×12、A_new 16×12
+    assert sizes == pytest.approx([84, 84, 192, 192], abs=7)
+    (outside,) = [f["properties"] for f in features if f["properties"]["building"] is None]
+    assert outside["candidate_id"] is None and outside["area_m2"] / px_m2 == pytest.approx(160, rel=0.01)  # 16×10
+    # B_new2 の上の、芯の無い所は出ない
+    assert {f["properties"]["area_id"] for f in features if f["properties"]["building"] is not None} == {truth["A_b1"]["area_id"]}
+    params = synth["load"]("run.json")["params"]["panels"]
+    assert (params["buildings"], params["outside"], params["core_threshold"]) == (4, 1, 0.9)
+    assert synth["res"]["summary"]["panels"] == {"buildings": 4, "outside": 1}
+
+
+def test_without_panels_nothing_else_changes(synth, tmp_path):
+    out = tmp_path / "out"
+    summary = run_postprocess.run_postprocess(synth["root"], reference_path=_ref(synth["root"]), out_dir=out, created=CREATED, log=lambda m: None)
+    assert "panels" not in summary
+    names = {p.name for p in synth["out"].iterdir()}
+    assert {p.name for p in out.iterdir()} == names - {"panels.geojson"}
+    for name in names - {"panels.geojson", "run.json"}:
+        assert (out / name).read_bytes() == (synth["out"] / name).read_bytes(), name
+    with_panels = synth["load"]("run.json")
+    del with_panels["params"]["panels"]
+    assert json.loads((out / "run.json").read_text(encoding="utf-8")) == with_panels
+
+
+def test_without_panels_a_folder_that_has_old_panels_is_refused(synth, tmp_path):
+    out = tmp_path / "out"
+    shutil.copytree(synth["out"], out)
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in out.iterdir()}
+    with pytest.raises(ValueError, match=r"panels\.geojson"):
+        run_postprocess.run_postprocess(synth["root"], reference_path=_ref(synth["root"]), out_dir=out, created=CREATED, log=lambda m: None)
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in out.iterdir()} == before  # 何も書かず、消さない
+
+
+def test_a_missing_panel_array_stops_before_writing(synth, tmp_path):
+    dst = _copy_input(synth, tmp_path)
+    next((dst / "run1" / "panels").glob("*.npy")).unlink()
+    with pytest.raises(FileNotFoundError):
+        run_postprocess.run_postprocess(dst, reference_path=_ref(dst), panels_dir=dst / "run1" / "panels", log=lambda m: None)
+    assert not (dst / "run1" / "out").exists()
+
+
 def test_synthetic_run_is_reproducible(synth, tmp_path):
     again = make_synthetic_run.make_synthetic_run(tmp_path, created=CREATED)
-    for name in ("candidates.geojson", "buildings_2024.geojson", "eval.json", "run.json", "areas.json"):
+    for name in ("candidates.geojson", "buildings_2024.geojson", "eval.json", "run.json", "areas.json", "panels.geojson"):
         assert (tmp_path / "run1" / "out" / name).read_text(encoding="utf-8") == (synth["out"] / name).read_text(encoding="utf-8"), name
     assert again["summary"]["candidates"] == 7
 
@@ -352,11 +422,11 @@ def test_missing_reference_file_is_an_error(synth, tmp_path):
 def test_cli_main_runs(synth, tmp_path, capsys):
     out = tmp_path / "cli_out"
     code = run_postprocess.main(
-        ["--data-root", str(synth["root"]), "--run", "run1", "--reference", str(_ref(synth["root"])), "--out", str(out), "--created", CREATED, "--new-p90-max", "0.5"]
+        ["--data-root", str(synth["root"]), "--run", "run1", "--reference", str(_ref(synth["root"])), "--out", str(out), "--created", CREATED, "--new-p90-max", "0.5", "--panels", str(synth["root"] / "run1" / "panels")]
     )
     assert code == 0
     printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert printed["kind"] == "synthetic" and printed["candidates"] == 7
+    assert printed["kind"] == "synthetic" and printed["candidates"] == 7 and printed["panels"] == {"buildings": 4, "outside": 1}
     run = json.loads((out / "run.json").read_text(encoding="utf-8"))
     assert run["params"]["diff"]["new_p90_max"] == 0.5  # 閾値は引数で変えられ、run.json に残る
     # p90 の上限を 0.5 に緩めると、A_unc（2014 の確率が 0.25 前後）が新規側に入る

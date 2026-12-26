@@ -69,3 +69,19 @@ CREATE TABLE IF NOT EXISTS metrics (
     run_id  text PRIMARY KEY REFERENCES runs (run_id) ON DELETE CASCADE,
     body    jsonb NOT NULL
 );
+
+-- 屋根の太陽光パネル（仕様 §5.1）。パネルがある建物ごとに 1 行と、どの建物にも当たらない形（building_id が NULL）。
+-- 行が無いだけでは「0 件」か「調べていない」か分からない。runs.params の panels の有無で見分ける。
+CREATE TABLE IF NOT EXISTS panels (
+    id            bigserial PRIMARY KEY,
+    run_id        text NOT NULL,
+    area_id       text NOT NULL,
+    building_id   bigint REFERENCES buildings (id) ON DELETE CASCADE,
+    candidate_id  text,
+    area_m2       double precision NOT NULL,
+    prob_mean     double precision NOT NULL,
+    geom          jsonb NOT NULL,
+    FOREIGN KEY (run_id, area_id) REFERENCES areas (run_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (run_id, candidate_id) REFERENCES candidates (run_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS panels_run_area_idx ON panels (run_id, area_id);

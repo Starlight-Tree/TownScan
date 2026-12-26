@@ -3,8 +3,9 @@
 入力: <data-root>/<run>/colab（meta*.json・prob_*.npy）、あれば <data-root>/<run>/geocode.json。
 評価するときは、正解の建物データ（GeoJSON。--reference）も要る。無いときは --fixed で倍率・閾値を固定する（精度は未測定）。
 地区名が取れない地区（geocode.json が無い・応答が想定外）は、name=「地区 {x}-{y}」・ward=「区不明」・name_source="fallback"（geocode.area_fields）。
-出力: <data-root>/<run>/out（run.json・areas.json・buildings_2014.geojson・buildings_2024.geojson・candidates.geojson・eval.json）。
-流れ: 評価（2014 年。調整用で倍率・閾値を選ぶ。--fixed なら飛ばす）→ 2 時点の建物ポリゴン → 差分と 3 分類。
+パネルを調べるときは、パネルの推論の出力（--panels。meta.json・panel_2024_*.npy）も読む（仕様 §5.1）。
+出力: <data-root>/<run>/out（run.json・areas.json・buildings_2014.geojson・buildings_2024.geojson・candidates.geojson・eval.json。--panels を渡せば panels.geojson も）。
+流れ: 評価（2014 年。調整用で倍率・閾値を選ぶ。--fixed なら飛ばす）→ 2 時点の建物ポリゴン → 差分と 3 分類 → パネル。
 """
 
 from __future__ import annotations
@@ -20,7 +21,8 @@ from shapely import STRtree
 from shapely.geometry import box, mapping
 from shapely.geometry.polygon import orient
 
-from . import colabio, diff, evaluate, geo, geocode, reference, tilemath, vectorize
+from . import colabio, diff, evaluate, geo, geocode, panels, reference, tilemath, vectorize
+from .colab import infer_panels_app
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_ROOT = REPO_ROOT / "data" / "townscan"
@@ -114,11 +116,14 @@ def run_postprocess(
     thresholds=evaluate.DEFAULT_THRESHOLDS,
     geocode_path=None,
     fixed: tuple[float, float] | None = None,
+    panels_dir=None,
     log: Callable[[str], None] = print,
 ) -> dict:
     """fixed=(倍率, 閾値) を渡すと、正解の建物データを使わない（精度は未測定。差分は写真だけで行う。ADR 0015）。
 
     fixed を渡さないときは reference_path（正解の建物の GeoJSON）が要る。既定の置き場は持たない（意図しないデータで評価しない）。
+    panels_dir（パネルの推論の出力）を渡さなければ、パネルは調べない（panels.geojson も run.json の params.panels も書かない）。
+    そのとき、出力先に前の panels.geojson があれば、何も書かずに止まる（消さない）。
     """
     if fixed is None and reference_path is None:
         raise ValueError("正解の建物データ（--reference）か、固定の値（--fixed 倍率,閾値）のどちらかが要る")
@@ -126,11 +131,15 @@ def run_postprocess(
     run_dir = data_root / run
     colab_dir = run_dir / "colab"
     out_dir = Path(out_dir) if out_dir else run_dir / "out"
+    old_panels = out_dir / "panels.geojson"
+    if not panels_dir and old_panels.exists():  # 残すと、新しい建物に前のパネルが付いた解析結果になる
+        raise ValueError(f"前の panels.geojson が残っている。パネルの推論の出力（--panels）を渡すか、別の出力先（--out）にする: {old_panels}")
     diff_params = diff_params or diff.DiffParams(drop_present_before=fixed is not None)
     geocode_path = Path(geocode_path) if geocode_path else run_dir / "geocode.json"
 
     meta = colabio.read_meta(colab_dir)
     kind = resolve_kind(meta, kind)
+    panels_meta = panels.load_meta(panels_dir, kind) if panels_dir else None
     if fixed is not None:
         scales = (fixed[0],)
     run_id = run_id or default_run_id(kind, run)
@@ -201,7 +210,7 @@ def run_postprocess(
 
     # 4. 選んだ値で 2 時点の建物 → 差分
     geocodes = _read_geocode(geocode_path)
-    areas, feats_2014, feats_2024, feats_cand = [], [], [], []
+    areas, feats_2014, feats_2024, feats_cand, feats_panel = [], [], [], [], []
     per_area_stats = {}
     for (z, x, y) in tiles:
         aid = tilemath.area_id(z, x, y)
@@ -221,6 +230,9 @@ def run_postprocess(
                 )
         for c in cands:
             feats_cand.append(_feature(c["geometry"], c["properties"], fid=c["id"]))
+        if panels_meta:
+            found = panels.find_panels(infer_panels_app.load_prob(panels_dir, x, y), z, x, y, b23, {c["building"]: c["id"] for c in cands})
+            feats_panel += [_feature(geometry, properties) for geometry, properties in found]
 
         info = geocode.area_fields(geocodes.get(aid), aid)  # 取れない地区にも、代わりの name・ward が入る
         if kind == "synthetic" and info["name_source"] == geocode.NAME_SOURCE:  # 合成の応答は、実の応答と区別する
@@ -271,6 +283,7 @@ def run_postprocess(
             "eval": eval_json["protocol"],
             "reference": {"file": Path(reference_path).name, "load": ref_stats.as_dict()} if ref_stats else None,
             "colab": colabio.colab_summary(meta),
+            **({"panels": panels.run_params(panels_meta, feats_panel)} if panels_meta else {}),
         },
         "tiles": [tilemath.area_id(*t) for t in tiles],
         "stats": per_area_stats,
@@ -283,8 +296,12 @@ def run_postprocess(
     _write_json(out_dir / "buildings_2014.geojson", _collection(feats_2014), compact=True)
     _write_json(out_dir / "buildings_2024.geojson", _collection(feats_2024), compact=True)
     _write_json(out_dir / "candidates.geojson", _collection(feats_cand), compact=True)
+    if panels_meta:
+        _write_json(out_dir / "panels.geojson", _collection(feats_panel), compact=True)
     _write_json(out_dir / "run.json", run_json)
     log(f"書き出し: {out_dir}（候補 {len(feats_cand)} 件: {total_by_class}）")
+    if panels_meta:
+        log(f"パネル: {panels.count_panels(feats_panel)}（buildings がパネルのある建物、outside が建物の外の形）")
     return {
         "out_dir": str(out_dir),
         "run_id": run_id,
@@ -297,6 +314,7 @@ def run_postprocess(
         "chosen": eval_json["chosen"],
         "holdout": eval_json.get("holdout"),
         "tune": eval_json.get("tune"),
+        **({"panels": panels.count_panels(feats_panel)} if panels_meta else {}),
     }
 
 
@@ -318,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--scales", type=_floats, default=evaluate.DEFAULT_SCALES)
     ap.add_argument("--thresholds", type=_floats, default=evaluate.DEFAULT_THRESHOLDS)
     ap.add_argument("--fixed", type=_floats, default=None, metavar="倍率,閾値", help="正解の建物データを使わず、この値で候補を作る（精度は未測定）")
+    ap.add_argument("--panels", default=None, metavar="フォルダ", help="パネルの推論の出力（例: data/townscan/pv1/colab）。省くとパネルは調べない")
     ap.add_argument("--kiban-ov-max", type=float, default=d.kiban_ov_max)
     ap.add_argument("--min-area-m2", type=float, default=d.min_area_m2)
     ap.add_argument("--omission-ov-2014-min", type=float, default=d.omission_ov_2014_min)
@@ -336,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         thresholds=a.thresholds,
         geocode_path=a.geocode,
         fixed=a.fixed,
+        panels_dir=a.panels,
         diff_params=diff.DiffParams(a.kiban_ov_max, a.min_area_m2, a.omission_ov_2014_min, a.new_ov_2014_max, a.new_p90_max, a.fixed is not None),
     )
     print(json.dumps(summary, ensure_ascii=False))

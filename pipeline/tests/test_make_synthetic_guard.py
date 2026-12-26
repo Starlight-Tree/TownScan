@@ -97,6 +97,14 @@ def test_real_data_in_the_default_synthetic_folder_is_not_touched_either(fake_re
             id="tiles_only",
         ),
         pytest.param(
+            lambda c, r: (
+                (c / "meta.json").write_text(json.dumps({"kind": "synthetic"}), encoding="utf-8"),
+                (r / "panels").mkdir(),
+                (r / "panels" / "meta.json").write_text(json.dumps({"target": "solar_panel"}), encoding="utf-8"),
+            ),
+            id="real_panels_beside_synthetic_colab",
+        ),
+        pytest.param(
             lambda c, r: ((r.parent / "reference").mkdir(), (r.parent / "reference" / REAL_REFERENCE_NAME).write_text('{"features": []}', encoding="utf-8")),
             id="another_reference_file",
         ),
