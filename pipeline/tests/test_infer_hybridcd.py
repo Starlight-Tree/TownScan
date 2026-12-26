@@ -60,6 +60,34 @@ def test_the_test_split_is_put_in_the_source_only_when_asked():
         hy.colab_source("infer", "train")
 
 
+PHOTOS = {"bytes": 3, "sha256": "0" * 64, "pairs": 1, "condition": "ign_tiles", "dataset": {"sha256": inf.DATASET["sha256"]}}
+
+
+def test_app_photos_have_their_own_tar_folder_and_condition():
+    assert hy.job_of("val", PHOTOS) == (hy.PHOTOS_TAR, f"{hy.OUT_DIR}_photos", {"ign_tiles": None})
+    assert f"\nPHOTOS = {PHOTOS!r}\n" in hy.colab_source("infer", photos=PHOTOS)
+    assert "\nPHOTOS = {" not in hy.colab_source("infer")
+
+
+def test_app_photos_are_only_for_the_pairs_of_val():
+    with pytest.raises(ValueError, match="val の組だけ"):
+        hy.colab_source("infer", "test", PHOTOS)
+    with pytest.raises(ValueError, match="val の組だけ"):
+        hy.colab_source("infer", photos={**PHOTOS, "dataset": {"sha256": inf.TEST_DATASET["sha256"]}})
+
+
+def test_a_tar_that_differs_from_its_record_is_not_used(tmp_path, monkeypatch, capsys):
+    tar = tmp_path / "photos.tar"
+    monkeypatch.setattr(hy, "PHOTOS_TAR", str(tar))
+    for content in (None, b"xyz"):
+        if content:
+            tar.write_bytes(content)
+        with pytest.raises(RuntimeError, match="送り直す"):
+            hy.run_part("data", photos=PHOTOS)
+    hy.run_part("data", photos={**PHOTOS, "sha256": inf.sha256_file(tar)})
+    assert capsys.readouterr().out.startswith("DATA {")
+
+
 def test_downloads_are_pinned():
     for spec in (hy.CODE, hy.WEIGHTS):
         assert spec["bytes"] > 0 and len(spec["sha256"]) == 64

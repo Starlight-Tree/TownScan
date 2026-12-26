@@ -5,16 +5,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import tarfile
 
 import numpy as np
 import pytest
+from PIL import Image
 from pyproj import Transformer
 from rasterio.features import rasterize
 from shapely.geometry import Polygon
 
-from pipeline import colabio, compare_fotbcd, evaluate_fotbcd as ev
+from pipeline import colabio, compare_fotbcd, evaluate_change, evaluate_fotbcd as ev
 from pipeline import fotbcd, fotbcd_tiles, tilemath
+from pipeline.colab import infer_fotbcd, infer_hybridcd
 
 from .test_fotbcd import doc, pair, write_tar
 
@@ -186,6 +190,84 @@ def test_list_and_conversion_are_separate_commands(tmp_path, extra, capsys):
     with pytest.raises(SystemExit):
         fotbcd_tiles.main(["--tar", str(tmp_path / "val-x.tar"), *extra])
     assert "--list だけ" in capsys.readouterr().err
+
+
+# ---- 写真を並べ直す（変化を直接見つけるモデルの入力） ----
+
+def write_photos(directory, p, before, after):
+    """タイルの写真（256 px）。建物は白、ほかは黒。"""
+    for x, y in fotbcd_tiles.pair_tiles(p):
+        for year, rects in ((2014, before), (2024, after)):
+            white = (_paint(p, x, y, rects)[::2, ::2] > 0.5).astype(np.uint8) * 255
+            Image.fromarray(np.repeat(white[..., None], 3, axis=2)).save(fotbcd_tiles.photo_path(directory, year, x, y))
+
+
+def photos_tar(inputs, out, **kw):
+    return fotbcd_tiles.convert_photos(inputs[0], inputs[1], out, log=lambda _: None, **{"dep": "92", **kw})
+
+
+def test_a_photo_is_enlarged_in_the_same_way_as_the_app(tmp_path):
+    small = Image.fromarray(np.random.default_rng(0).integers(0, 256, (256, 256, 3), dtype=np.uint8))
+    small.save(fotbcd_tiles.photo_path(tmp_path, 2024, 1, 2))
+    large = fotbcd_tiles.load_photo(tmp_path, 2024, 1, 2)
+    np.testing.assert_array_equal(large, np.asarray(small.resize((512, 512), Image.BICUBIC)))
+    small.resize((512, 512)).save(fotbcd_tiles.photo_path(tmp_path, 2014, 1, 2))
+    with pytest.raises(ValueError, match="写真の大きさが違う"):
+        fotbcd_tiles.load_photo(tmp_path, 2014, 1, 2)
+
+
+def test_photos_come_back_to_the_same_place_and_the_tar_is_reproducible(inputs, tmp_path):
+    write_photos(inputs[1], inputs[2], [OLD], [OLD, NEW])
+    record = photos_tar(inputs, tmp_path / "a.tar")
+    assert record["sha256"] == photos_tar(inputs, tmp_path / "b.tar")["sha256"]
+    assert record == {**json.loads((tmp_path / "a.tar.json").read_text(encoding="utf-8")), "file": "a.tar"}
+    data = (tmp_path / "a.tar").read_bytes()
+    assert (record["bytes"], record["sha256"], record["pairs"]) == (len(data), hashlib.sha256(data).hexdigest(), 1)
+    with tarfile.open(tmp_path / "a.tar") as tf:
+        assert tf.getnames() == [f"{KEY}.before.png", f"{KEY}.after.png"]
+        after = np.asarray(Image.open(tf.extractfile(f"{KEY}.after.png")))
+    assert after.shape == (512, 512, 3)
+    found, truth = after[..., 0] > 127, compare_fotbcd.truth_mask(inputs[2].refs("after"))
+    assert (found & truth).sum() / (found | truth).sum() > 0.95
+
+
+def test_a_missing_photo_or_an_existing_tar_stops(inputs, tmp_path):
+    with pytest.raises(FileNotFoundError, match="タイルの写真が"):
+        photos_tar(inputs, tmp_path / "a.tar")
+    assert not (tmp_path / "a.tar").exists()
+    write_photos(inputs[1], inputs[2], [], [])
+    photos_tar(inputs, tmp_path / "a.tar")
+    with pytest.raises(FileExistsError):
+        photos_tar(inputs, tmp_path / "a.tar")
+
+
+def test_the_change_model_is_compared_on_the_app_photos_end_to_end(inputs, tmp_path):
+    tar, colab, p = inputs
+    write_photos(colab, p, [OLD], [OLD, NEW])
+    common = ["--tar", str(tar), "--colab", str(colab), "--dep", "92"]
+    assert fotbcd_tiles.main([*common, "--out", str(tmp_path / "probs")]) == 0
+    assert fotbcd_tiles.main([*common, "--photos", str(tmp_path / "photos.tar")]) == 0
+    record = json.loads((tmp_path / "photos.tar.json").read_text(encoding="utf-8"))
+
+    def red_change(before, after):
+        return np.clip(np.abs(after[..., 0] - before[..., 0]) * infer_hybridcd.STD[0], 0, 1)
+
+    change, conditions = tmp_path / "change", {record["condition"]: None}
+    done = infer_hybridcd.run_infer(tmp_path / "photos.tar", change, red_change, conditions=conditions)
+    assert (done["done"], done["remaining"]) == (1, 0)
+    dataset = {**infer_fotbcd.DATASET, "sha256": ev._sha256(tar)}
+    infer_hybridcd.write_meta(change, {}, done["total"], dataset, conditions=conditions, photos=record)
+    out = tmp_path / "result.json"
+    argv = ["--tar", tar, "--buildings", tmp_path / "probs", "--building-threshold", 0.6, "--change", change / "ign_tiles"]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(evaluate_change, "excluded_pairs", lambda split, sha256: [])
+        assert evaluate_change.main([str(a) for a in [*argv, "--dep", "92", "--out", out]]) == 0
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert (result["dataset"]["dep"], result["dataset"]["pairs"]) == ("92", 1)
+    assert result["inference"]["change"]["photos"]["sha256"] == record["sha256"]
+    for method in ("current", "intersect", "building"):
+        m = result["methods"][method]["with_edge"]
+        assert (m["tp"], m["n_ref"], m["n_pred"]) == (1, 1, 1), method
 
 
 # ---- 組を絞る指定 ----

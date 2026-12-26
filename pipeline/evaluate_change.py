@@ -160,7 +160,15 @@ def excluded_pairs(split: str, sha256: str) -> list[tuple[str, str]]:
 
 
 def compare(
-    tar_path, buildings_dir, change_dir, building_threshold: float, *, split: str = "val", exclude=None, log: Callable[[str], None] = print
+    tar_path,
+    buildings_dir,
+    change_dir,
+    building_threshold: float,
+    *,
+    split: str = "val",
+    dep: str | None = None,
+    exclude=None,
+    log: Callable[[str], None] = print,
 ) -> dict:
     """入力が全部そろい、両方とも同じ tar・同じ条件から作られていることを確かめてから、計算を始める。"""
     tar_path = Path(tar_path)
@@ -170,7 +178,7 @@ def compare(
         raise ValueError(f"tar の名前が、分割 {split} で始まらない（分割の取り違えを防ぐ）: {tar_path.name}")
     sha256 = ev._sha256(tar_path)
     pairs = fotbcd.select_pairs(
-        fotbcd.read_pairs(tar_path), exclude=excluded_pairs(split, sha256) if exclude is None else exclude
+        fotbcd.read_pairs(tar_path), dep=dep, exclude=excluded_pairs(split, sha256) if exclude is None else exclude
     )
     missing = ev.missing_probs(buildings_dir, pairs, [fotbcd.SIZE_PX])
     missing += [p.name for p in (change_path(change_dir, pair.key) for pair in pairs) if not p.is_file()]
@@ -192,7 +200,14 @@ def compare(
         pixels.update(pixel_counts(pair, change))
     log(f"{split}: {len(pairs)} 組を数えた")
     return {
-        "dataset": {"name": "FOTBCD", "split": split, "file": tar_path.name, "sha256": sha256, "pairs": len(pairs)},
+        "dataset": {
+            "name": "FOTBCD",
+            "split": split,
+            "file": tar_path.name,
+            "sha256": sha256,
+            "pairs": len(pairs),
+            **({"dep": dep} if dep else {}),
+        },
         "used_for_tuning": split == "val",
         "protocol": {
             "building_threshold": building_threshold,
@@ -216,12 +231,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--buildings", required=True, help="建物の確率のフォルダ（infer_flairhub の条件ごと）")
     ap.add_argument("--building-threshold", type=float, required=True, help="今の方式の閾値（lowres は 0.6、native は 0.7）")
     ap.add_argument("--change", required=True, help="変化の確率のフォルダ（infer_hybridcd の条件ごと）")
+    ap.add_argument("--dep", metavar="県", help="この県の組だけを使う（val だけ。アプリの写真で測るとき）")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
+    if a.dep and a.split != "val":
+        ap.error("--dep は val だけ（test は、決めた組の全部で 1 回だけ測る）")
     out = Path(a.out)
     if a.split == "test" and out.exists():
         ap.error(f"test の結果がもうある（1 回だけ。上書きしない）: {out}")
-    result = compare(a.tar, a.buildings, a.change, a.building_threshold, split=a.split)
+    result = compare(a.tar, a.buildings, a.change, a.building_threshold, split=a.split, dep=a.dep)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"書き出し: {out}\n変化の画素の IoU: {result['change_pixels']['iou']}")

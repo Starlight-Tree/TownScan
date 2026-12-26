@@ -10,6 +10,8 @@
 出力: 変化（新築か取り壊し）の確率。新築と取り壊しは区別しない（採点の pipeline/evaluate_change.py が、後の写真の建物と重ねる）。
 条件は infer_flairhub.py と同じ native（0.2 m/px のまま）と lowres（256 px に縮小して 512 px に戻す）。
 出力: <条件>/{番号}_change_512.npy（float16）と <条件>/meta.json。
+アプリの写真（IGN の配信タイル）で測るときは、組の升目に並べ直した画像の tar（fotbcd_tiles --photos）を Colab へ送り、
+その記録を colab_source(PART, photos=記録) で渡す。条件は ign_tiles の 1 つ（拡大は、並べ直すときに済んでいる）。val だけ。
 
 PART は setup・data・infer（流れは infer_flairhub.py と同じ。実行役は colab_source(PART) の文字列を実行する）。
 先頭に行が付くので、このファイルでは from __future__ を使わない。
@@ -54,11 +56,23 @@ BATCH = 8  # 組の数（1 組は 256 px の 4 枚）
 CODE_PATH = "/content/hybridcd_model.py"
 WEIGHTS_PATH = "/content/hybridcd_best.pth"
 OUT_DIR = "/content/hybridcd_probs"
+PHOTOS_TAR = "/content/hybridcd_photos.tar"
 
 
-def colab_source(part, split="val"):
-    """Colab で 1 回に実行するソース。infer_fotbcd.py をモジュールとして読み込み、PART（test なら SPLIT も）を置いて、このファイルを続ける。"""
-    base.dataset_of(split)  # 流せない分割なら、Colab へ送る前に止める
+def job_of(split="val", photos=None):
+    """(画像の tar, 出力の置き場, 条件)。photos は、アプリの写真の tar の記録（fotbcd_tiles --photos が書く JSON）。"""
+    dataset = base.dataset_of(split)
+    if photos is None:
+        tar_path, out_dir, _ = base.work_paths(split, OUT_DIR, "")  # 詰める処理は無い（実行役が持ち帰る）
+        return tar_path, out_dir, CONDITIONS
+    if split != "val" or photos["dataset"]["sha256"] != dataset["sha256"]:
+        raise ValueError("アプリの写真で測るのは、val の組だけ")
+    return PHOTOS_TAR, f"{OUT_DIR}_photos", {photos["condition"]: None}
+
+
+def colab_source(part, split="val", photos=None):
+    """Colab で 1 回に実行するソース。infer_fotbcd.py をモジュールとして読み込み、PART（要るときは SPLIT・PHOTOS も）を置いて、このファイルを続ける。"""
+    job_of(split, photos)  # 流せない分割なら、Colab へ送る前に止める
     here = Path(__file__).resolve()
     shared = (here.parent / "infer_fotbcd.py").read_text(encoding="utf-8")
     return (
@@ -66,7 +80,10 @@ def colab_source(part, split="val"):
         "_shared = types.ModuleType('infer_fotbcd')\n"
         f"exec(compile({shared!r}, 'infer_fotbcd', 'exec'), _shared.__dict__)\n"
         "sys.modules['infer_fotbcd'] = _shared\n"
-        f"PART = {part!r}\n" + ("" if split == "val" else f"SPLIT = {split!r}\n") + here.read_text(encoding="utf-8")
+        f"PART = {part!r}\n"
+        + ("" if split == "val" else f"SPLIT = {split!r}\n")
+        + ("" if photos is None else f"PHOTOS = {photos!r}\n")
+        + here.read_text(encoding="utf-8")
     )
 
 
@@ -102,7 +119,7 @@ def from_tiles(tiles):
     return tiles.reshape(n, side, side, TILE_PX, TILE_PX).transpose(0, 1, 3, 2, 4).reshape(n, IMAGE_PX, IMAGE_PX)
 
 
-def run_infer(tar_path, out_dir, predict, *, batch=BATCH, budget_s=base.BUDGET_S, clock=time.monotonic):
+def run_infer(tar_path, out_dir, predict, *, conditions=CONDITIONS, batch=BATCH, budget_s=base.BUDGET_S, clock=time.monotonic):
     """まだ無い出力を推論して保存する。predict は 前と後の (M, 256, 256, 3) の正規化済み → (M, 256, 256) の変化の確率。
 
     時間の上限を超えたら、次の束を始めずに戻る（1 回の呼び出しで、少なくとも 1 束は進む）。
@@ -116,16 +133,16 @@ def run_infer(tar_path, out_dir, predict, *, batch=BATCH, budget_s=base.BUDGET_S
         members = base.image_members(tf)
         keys = sorted({key for key, _ in members})
         todo = {}
-        for condition in CONDITIONS:
+        for condition in conditions:
             (out / condition).mkdir(parents=True, exist_ok=True)
             todo[condition] = [k for k in keys if not (out / condition / output_name(k)).is_file()]
         pending = sum(len(v) for v in todo.values())
-        batches = ((c, todo[c][i : i + batch]) for c in CONDITIONS for i in range(0, len(todo[c]), batch))
+        batches = ((c, todo[c][i : i + batch]) for c in conditions for i in range(0, len(todo[c]), batch))
         for condition, items in batches:
             if done and clock() - start >= budget_s:
                 break
             before, after = (
-                to_tiles(np.stack([load_image(tf, members[(k, side)], CONDITIONS[condition]) for k in items]))
+                to_tiles(np.stack([load_image(tf, members[(k, side)], conditions[condition]) for k in items]))
                 for side in base.SIDES
             )
             probs = np.asarray(predict(before, after))
@@ -139,14 +156,14 @@ def run_infer(tar_path, out_dir, predict, *, batch=BATCH, budget_s=base.BUDGET_S
     return {
         "done": done,
         "remaining": pending - done,
-        "total": len(keys) * len(CONDITIONS),
+        "total": len(keys) * len(conditions),
         "seconds": round(clock() - start, 1),
     }
 
 
-def write_meta(out_dir, environment, total, dataset=base.DATASET):
+def write_meta(out_dir, environment, total, dataset=base.DATASET, *, conditions=CONDITIONS, photos=None):
     """条件ごとの meta.json。total は run_infer の total（条件の全部の合計）。"""
-    for condition, low_px in CONDITIONS.items():
+    for condition, low_px in conditions.items():
         meta = {
             "model": "HybridSiam-CD",
             "code": CODE,
@@ -160,7 +177,8 @@ def write_meta(out_dir, environment, total, dataset=base.DATASET):
             "sizes": [IMAGE_PX],
             "batch": BATCH,
             "dataset": dataset,
-            "arrays": total // len(CONDITIONS),
+            "arrays": total // len(conditions),
+            **({} if photos is None else {"photos": photos}),
             **environment,
         }
         Path(out_dir, condition, "meta.json").write_text(
@@ -202,9 +220,9 @@ def _load_predict():
     return predict, environment
 
 
-def run_part(part, split="val"):
+def run_part(part, split="val", photos=None):
     dataset = base.dataset_of(split)
-    tar_path, out_dir, _ = base.work_paths(split, OUT_DIR, "")  # 詰める処理は無い（実行役が持ち帰る）
+    tar_path, out_dir, conditions = job_of(split, photos)
     if part == "setup":
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", f"timm=={TIMM_VERSION}"], check=True)
         code_url = f"https://raw.githubusercontent.com/{CODE['repo']}/{CODE['revision']}/{CODE['file']}"
@@ -214,17 +232,21 @@ def run_part(part, split="val"):
         base.download(drive_url, WEIGHTS_PATH, nbytes=WEIGHTS["bytes"], sha256=WEIGHTS["sha256"])
         _, environment = _load_predict()
         print("SETUP", json.dumps(environment, ensure_ascii=False))
+    elif part == "data" and photos is not None:
+        if not base._matches(tar_path, photos["bytes"], photos["sha256"]):
+            raise RuntimeError("アプリの写真の tar が無いか、記録と違う。実行役が送り直す")
+        print("DATA", json.dumps({"pairs": photos["pairs"], "bytes": photos["bytes"], "sha256": "ok"}))
     elif part == "data":
         base.run_part("data", split)
     elif part == "infer":
         predict, environment = _load_predict()
-        result = run_infer(tar_path, out_dir, predict)
+        result = run_infer(tar_path, out_dir, predict, conditions=conditions)
         if result["remaining"] == 0:
-            write_meta(out_dir, environment, result["total"], dataset)
+            write_meta(out_dir, environment, result["total"], dataset, conditions=conditions, photos=photos)
         print("INFER", json.dumps(result))
     else:
         raise ValueError(f"PART は setup・data・infer のどれか: {part!r}")
 
 
 if "PART" in globals():  # Colab: colab_source が置く
-    run_part(globals()["PART"], globals().get("SPLIT", "val"))
+    run_part(globals()["PART"], globals().get("SPLIT", "val"), globals().get("PHOTOS"))

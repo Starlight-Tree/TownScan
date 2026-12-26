@@ -204,3 +204,15 @@ def test_broken_change_arrays_stop(tmp_path, bad):
     np.save(ec.change_path(tmp_path, "000000000"), bad)
     with pytest.raises(ValueError, match="変化の確率"):
         ec.load_change(tmp_path, "000000000")
+
+
+def test_one_department_can_be_measured_on_val_but_not_on_test(tmp_path, monkeypatch, capsys):
+    tar, buildings, change = make_inputs(tmp_path)
+    result = run(tar, buildings, change, dep="92")
+    assert (result["dataset"]["dep"], result["dataset"]["pairs"]) == ("92", 1)
+    assert list(result["methods"]["intersect"]["by_dep"]) == ["92"]
+    assert "dep" not in run(tar, buildings, change)["dataset"]
+    argv = ["--split", "test", "--tar", tar, "--buildings", buildings, "--building-threshold", 0.6, "--change", change]
+    with pytest.raises(SystemExit):
+        ec.main([str(a) for a in [*argv, "--dep", "92", "--out", tmp_path / "x.json"]])
+    assert "--dep は val だけ" in capsys.readouterr().err

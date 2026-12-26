@@ -545,6 +545,14 @@ python -m pipeline.evaluate_fotbcd --split val --tar data/fr/download/val-000000
   - 出力は `{番号}_{before|after}_512.npy` と `meta.json`（タイルの推論の記録に、`condition:"ign_tiles"` と並べ直し方、tar の `sha256` を足したもの）。
   - `--fixed 1.0,0.6` は、アプリの倍率 2.0・閾値 0.6 に当たる（§4.1）。
   - アプリとの違い: タイルの継ぎ目をまたぐ建物は、ここでは 1 つにつながる。アプリでは、タイルごとに切れる。
+  - **変化を直接見つけるモデルも、アプリの写真で比べられる（val だけ）。** 写真を同じ升目に並べ直して 1 つの tar にし（拡大はアプリの推論と同じ双三次。`tile_{year}_{x}_{y}.png` を使う）、推論（`infer_hybridcd.py` の `colab_source(PART, photos=<tar>.json の中身)`）に渡す。条件の名前は `ign_tiles`。比較は、上の並べ直した確率と合わせて、県を絞って流す。
+
+    ```
+    python -m pipeline.fotbcd_tiles --tar <val の tar> --colab <タイルの推論の出力> --photos <写真の tar> --dep 92 --exclude 92:000000439 92:000000529
+    python -m pipeline.evaluate_change --tar <val の tar> --buildings <並べ直した出力> --building-threshold 0.6 --change <変化の確率のフォルダ>/ign_tiles --dep 92 --out <結果の JSON>
+    ```
+
+    tar は、同じ入力なら同じ SHA-256 になる。大きさ・SHA-256・写真の出どころは `<tar>.json` に書き、推論はこれと照合してから使う。
   - 県 92 の 284 組の結果は `data/fr/eval_ign92.json`（Git には入れない）。値は [plan](plan.md) の F3c。
 
 ### 6.2 正解の建物データがあるときの評価（`--fixed` を付けないとき）
