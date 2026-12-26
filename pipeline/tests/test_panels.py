@@ -10,6 +10,7 @@ import json
 import numpy as np
 import pytest
 from PIL import Image
+from shapely.geometry import box
 
 from pipeline import geo, panels, tilemath, vectorize
 from pipeline.colab import infer_panels_app as app
@@ -144,11 +145,52 @@ def test_broken_probabilities_are_refused(tmp_path, bad, message):
 
 def test_run_params_record_the_model_the_setting_and_the_numbers():
     meta = {"target": "solar_panel", "model": "m", "model_revision": "r", "model_sha256": "s", "device": "T4"}
-    assert panels.run_params(meta, []) == {
+    assert panels.run_params(meta, [], [["z18-1-1", "z18-2-1"]]) == {
         "model": "m", "model_revision": "r", "model_sha256": "s",
         "core_threshold": 0.9, "min_core_m2": 2.0, "shape_threshold": 0.5,
-        "buildings": 0, "outside": 0,
+        "buildings": 0, "outside": 0, "split": [["z18-1-1", "z18-2-1"]],
     }  # fmt: skip
+
+
+# ---- 地区の境で切れた建物 ----
+
+EAST, SOUTH, DIAGONAL = (18, TILE[1] + 1, TILE[2]), (18, TILE[1], TILE[2] + 1), (18, TILE[1] + 1, TILE[2] + 1)
+
+
+def split(*placed):
+    """(地区, 512×512 の画素の矩形 x0, y0, x1, y1) を、パネルがある建物として置く。1 画素は 0.1968 m なので、1 m は 5.08 画素。"""
+    with_panels = {}
+    for tile, rect in placed:
+        with_panels.setdefault(tile, []).append(geo.affine_geom(box(*rect), tilemath.tile_transform(*tile, 512)))
+    return panels.find_split(with_panels)
+
+
+def test_buildings_touching_across_a_shared_edge_are_one_pair():
+    west_east = [["z18-132739-90287", "z18-132740-90287"]]
+    assert split((TILE, (400, 100, 512, 200)), (EAST, (0, 150, 90, 260))) == west_east  # 辺の上の 150〜200 が重なる
+    assert split((EAST, (0, 150, 90, 260)), (TILE, (400, 100, 512, 200))) == west_east  # 渡す順に依らない
+    assert split((TILE, (100, 400, 200, 512)), (SOUTH, (150, 0, 260, 90))) == [["z18-132739-90287", "z18-132739-90288"]]
+    # 簡略化で縁から離れても、1 m 以内（5 画素 = 0.98 m）なら 1 組。6 画素（1.18 m）は離れている
+    assert split((TILE, (400, 100, 507, 200)), (EAST, (5, 100, 90, 200))) == west_east
+    assert split((TILE, (400, 100, 506, 200)), (EAST, (0, 100, 90, 200))) == []
+    assert split((TILE, (400, 100, 512, 200)), (EAST, (6, 100, 90, 200))) == []
+
+
+def test_buildings_apart_along_the_edge_or_only_at_a_corner_are_not_a_pair():
+    assert split((TILE, (400, 100, 512, 200)), (EAST, (0, 210, 90, 300))) == []  # 同じ辺に接するが、範囲が離れている
+    assert split((TILE, (400, 100, 512, 200)), (EAST, (0, 200, 90, 300))) == []  # 角だけで接する
+    assert split((TILE, (400, 400, 512, 512)), (DIAGONAL, (0, 0, 90, 90))) == []  # 斜めの地区は、辺を共有しない
+    assert split((TILE, (100, 100, 200, 200)), (EAST, (100, 100, 200, 200))) == []
+    # 辺から離れた所の範囲は見ない: L 字の建物が辺に接するのは 100〜120 だけ
+    l_shape = box(400, 100, 512, 120).union(box(400, 100, 420, 300))
+    placed = {t: [geo.affine_geom(g, tilemath.tile_transform(*t, 512))] for t, g in ((TILE, l_shape), (EAST, box(0, 200, 90, 300)))}
+    assert panels.find_split(placed) == []
+    assert panels.find_split({}) == panels.find_split({TILE: [], EAST: []}) == []
+
+
+def test_every_split_building_is_its_own_pair():
+    pairs = split((TILE, (400, 100, 512, 200)), (TILE, (400, 300, 512, 400)), (EAST, (0, 100, 90, 200)), (EAST, (0, 300, 90, 400)))
+    assert pairs == [["z18-132739-90287", "z18-132740-90287"]] * 2
 
 
 # ---- 枠を重ねた画像 ----
@@ -173,12 +215,12 @@ def test_overlay_marks_the_buildings_with_panels(tmp_path):
     assert lines == [f"{AREA_ID}: パネルのある建物 1/2・建物の外 0"]
     view = np.asarray(Image.open(out / f"overlay_{x}_{y}.png"))
 
-    def box(color):
+    def bounds(color):
         rows, cols = np.nonzero((view == color).all(axis=2))
         return cols.min(), rows.min(), cols.max(), rows.max()
 
     # 右の写真は 1024 から始まり、2 倍
-    assert box(app.BUILDING_COLOR) == pytest.approx((1224, 200, 1624, 600), abs=2)  # BIG
-    assert box(panels.PANEL_BUILDING_COLOR) == pytest.approx((1664, 200, 1864, 400), abs=2)  # SMALL
-    assert box(app.PANEL_COLOR) == pytest.approx((1704, 240, 1744, 260), abs=2)
+    assert bounds(app.BUILDING_COLOR) == pytest.approx((1224, 200, 1624, 600), abs=2)  # BIG
+    assert bounds(panels.PANEL_BUILDING_COLOR) == pytest.approx((1664, 200, 1864, 400), abs=2)  # SMALL
+    assert bounds(app.PANEL_COLOR) == pytest.approx((1704, 240, 1744, 260), abs=2)
     assert (view[:, :1024] == 90).all()  # 左は写真のまま

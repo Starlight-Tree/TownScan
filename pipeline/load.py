@@ -393,7 +393,7 @@ def _panel_counts(panels: list[tuple]) -> dict[str, int]:
 
 
 def _check_panel_params(info: Any, panels: list[tuple]) -> None:
-    """run.json の params.panels（モデル・設定・数）が、panels.geojson と合うか。"""
+    """run.json の params.panels（モデル・設定・数・境で切れた組）が、panels.geojson と合うか。"""
     pr = _Problems("run.json")
     if not isinstance(info, dict):
         pr.add("params.panels", "オブジェクトである必要があります")
@@ -406,6 +406,16 @@ def _check_panel_params(info: Any, panels: list[tuple]) -> None:
     for key, found in _panel_counts(panels).items():
         if info.get(key) != found:
             pr.add(f"params.panels.{key}", f"{PANELS_FILE} の数（{found}）と合いません: {info.get(key)!r}")
+    # split が無いと、同じ建物を 2 回数えたことを画面で言えない。無いものは、後処理を流し直して作る
+    with_panels = {area_id for _, area_id, building, *_ in panels if building is not None}
+    split = info.get("split")
+    if not isinstance(split, list):
+        pr.add("params.panels.split", "地区の境で切れた建物の組の配列である必要があります（無ければ []。後処理 pipeline.run_postprocess を流し直してください）")
+        split = []
+    for i, pair in enumerate(split):
+        ok = isinstance(pair, list) and len(pair) == 2 and all(isinstance(a, str) for a in pair) and pair[0] != pair[1]
+        if not ok or not with_panels.issuperset(pair):
+            pr.add(f"params.panels.split[{i}]", f"パネルのある建物を持つ、別々の 2 地区の id である必要があります: {pair!r}")
     pr.raise_if_any()
 
 

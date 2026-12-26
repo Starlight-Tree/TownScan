@@ -3,6 +3,7 @@
 入力は pipeline/colab/infer_panels_app.py の出力（パネルの確率 512×512 と meta.json）。run_postprocess --panels が使う。
   芯: 確率 0.9 以上のつながりで、2 m² 以上のもの。「ある・ない」は芯だけで決める。
   形: 芯を含む、確率 0.5 以上のつながり。面積と枠に使う（芯だけでは実物より小さくなるため）。
+  境: 建物は地区ごとに数えるので、地区の境で切れた 1 棟を 2 回数えることがある。その組を記録する（数は変えない）。
 このアプリの写真での精度は測っていない。
 
 枠を重ねた画像（左が写真、右が枠つき）:
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -25,6 +27,7 @@ from .colab import infer_panels_app as app
 CORE_THRESHOLD = 0.9  # 芯の 2 つの値は、BDAPPV の val で選んだ設定（仕様 §6.3）
 MIN_CORE_M2 = 2.0
 SHAPE_THRESHOLD = 0.5  # 配布元の設定
+SPLIT_GAP_M = 1.0  # 地区の境で切れた建物とみなす、境からの隙間。建物の形は簡略化（0.3 m）で縁から少し離れる
 PANEL_BUILDING_COLOR = (0, 255, 0)
 
 
@@ -82,7 +85,34 @@ def count_panels(features: Sequence[dict]) -> dict:
     return {"buildings": buildings, "outside": len(features) - buildings}
 
 
-def run_params(meta: dict, features: Sequence[dict]) -> dict:
+def _spans_on_edge(geom, axis: int, edge: float, gap: float) -> list[tuple[float, float]]:
+    """形のうち、辺（axis=0 なら x=edge、1 なら y=edge）から gap 以内の部分の、辺に沿った範囲 [(始まり, 終わり)]。"""
+    bounds = list(geom.bounds)
+    bounds[axis], bounds[axis + 2] = edge - gap, edge + gap
+    parts = shapely.get_parts(shapely.clip_by_rect(geom, *bounds))
+    return [(p.bounds[1 - axis], p.bounds[3 - axis]) for p in parts if not p.is_empty]
+
+
+def find_split(with_panels: Mapping[tuple[int, int, int], Sequence]) -> list[list[str]]:
+    """同じ建物が地区の境で切れて、2 回数えられた組 [[地区 id, 地区 id]]。西と東、または北と南の順。
+
+    with_panels は {(z, x, y): パネルがある建物の形（EPSG:3857）}。辺を共有する 2 地区の建物が、どちらもその辺から SPLIT_GAP_M 以内にあり、
+    辺に沿った範囲が重なれば 1 組とする。
+    """
+    pairs = []
+    for (z, x, y), here in sorted(with_panels.items()):
+        _, south, east, _ = tilemath.tile_bounds_3857(z, x, y)
+        gap = SPLIT_GAP_M / math.cos(math.radians(tilemath.tile_center_lonlat(z, x, y)[1]))  # 地上の m → EPSG:3857 の m
+        for neighbor, axis, edge in (((z, x + 1, y), 0, east), ((z, x, y + 1), 1, south)):
+            for a in here:
+                for b in with_panels.get(neighbor, ()):
+                    spans_b = _spans_on_edge(b, axis, edge, gap)
+                    if any(lo < hi_b and lo_b < hi for lo, hi in _spans_on_edge(a, axis, edge, gap) for lo_b, hi_b in spans_b):
+                        pairs.append([tilemath.area_id(z, x, y), tilemath.area_id(*neighbor)])
+    return pairs
+
+
+def run_params(meta: dict, features: Sequence[dict], split: list[list[str]]) -> dict:
     """run.json の params.panels。この項目が無い解析結果は、パネルを調べていない（0 件とは違う）。"""
     return {
         **{k: meta[k] for k in ("model", "model_revision", "model_sha256")},
@@ -90,6 +120,7 @@ def run_params(meta: dict, features: Sequence[dict]) -> dict:
         "min_core_m2": MIN_CORE_M2,
         "shape_threshold": SHAPE_THRESHOLD,
         **count_panels(features),
+        "split": split,
     }
 
 

@@ -211,6 +211,7 @@ def run_postprocess(
     # 4. 選んだ値で 2 時点の建物 → 差分
     geocodes = _read_geocode(geocode_path)
     areas, feats_2014, feats_2024, feats_cand, feats_panel = [], [], [], [], []
+    with_panels = {}  # 地区 → パネルがある建物の形
     per_area_stats = {}
     for (z, x, y) in tiles:
         aid = tilemath.area_id(z, x, y)
@@ -233,6 +234,7 @@ def run_postprocess(
         if panels_meta:
             found = panels.find_panels(infer_panels_app.load_prob(panels_dir, x, y), z, x, y, b23, {c["building"]: c["id"] for c in cands})
             feats_panel += [_feature(geometry, properties) for geometry, properties in found]
+            with_panels[(z, x, y)] = [b23[p["building"]].geom_merc for _, p in found if p["building"] is not None]
 
         info = geocode.area_fields(geocodes.get(aid), aid)  # 取れない地区にも、代わりの name・ward が入る
         if kind == "synthetic" and info["name_source"] == geocode.NAME_SOURCE:  # 合成の応答は、実の応答と区別する
@@ -283,7 +285,7 @@ def run_postprocess(
             "eval": eval_json["protocol"],
             "reference": {"file": Path(reference_path).name, "load": ref_stats.as_dict()} if ref_stats else None,
             "colab": colabio.colab_summary(meta),
-            **({"panels": panels.run_params(panels_meta, feats_panel)} if panels_meta else {}),
+            **({"panels": panels.run_params(panels_meta, feats_panel, panels.find_split(with_panels))} if panels_meta else {}),
         },
         "tiles": [tilemath.area_id(*t) for t in tiles],
         "stats": per_area_stats,

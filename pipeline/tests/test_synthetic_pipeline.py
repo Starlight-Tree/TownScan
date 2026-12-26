@@ -239,6 +239,7 @@ def test_planted_panels_are_tied_to_the_expected_buildings(synth):
     assert {f["properties"]["area_id"] for f in features if f["properties"]["building"] is not None} == {truth["A_b1"]["area_id"]}
     params = synth["load"]("run.json")["params"]["panels"]
     assert (params["buildings"], params["outside"], params["core_threshold"]) == (4, 1, 0.9)
+    assert params["split"] == []  # 2 地区は隣り合うが、境に接する建物（A_edge）にはパネルが無い
     assert synth["res"]["summary"]["panels"] == {"buildings": 4, "outside": 1}
 
 

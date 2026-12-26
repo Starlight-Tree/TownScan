@@ -53,6 +53,7 @@ def add_panels(run_dir) -> None:
     params = {
         "model": "synthetic", "model_revision": "n/a", "model_sha256": "n/a",
         "core_threshold": 0.9, "min_core_m2": 2.0, "shape_threshold": 0.5, "buildings": 3, "outside": 1,
+        "split": [[areas[0], areas[2]]],
     }  # fmt: skip
     edit_json(run_dir / "run.json", lambda d: d["params"].update({"panels": params}))
 
@@ -232,7 +233,7 @@ def test_a_run_with_panels_is_checked_and_counted(panel_run, capsys):
 
 def test_zero_panels_is_not_the_same_as_not_checked(panel_run):
     edit_json(panel_run / "panels.geojson", lambda d: d["features"].clear())
-    edit_json(panel_run / "run.json", lambda d: d["params"]["panels"].update({"buildings": 0, "outside": 0}))
+    edit_json(panel_run / "run.json", lambda d: d["params"]["panels"].update({"buildings": 0, "outside": 0, "split": []}))
     assert read_run_dir(panel_run).panels == []
 
 
@@ -276,12 +277,23 @@ def test_broken_panel_files_are_refused(panel_run):
         ({"outside": 0}, r"params\.panels\.outside: panels\.geojson の数（1）"),
         ({"model_sha256": None}, "model_sha256"),
         ({"core_threshold": "0.9"}, "core_threshold"),
+        ({"split": None}, r"params\.panels\.split: 地区の境で切れた建物の組の配列"),
+        ({"split": ["z18-226249-105759"]}, r"params\.panels\.split\[0\]"),
+        ({"split": [["z18-226249-105759", "z18-226249-105759"]]}, r"split\[0\]: .*別々の 2 地区"),
+        ({"split": [["z18-226249-105759", "z18-226250-105759"]]}, r"split\[0\]"),  # 建物の外の形だけの地区
+        ({"split": [["z18-226249-105759", "z18-226249-105760"], [["z18-1-1"], "z18-2-2"]]}, r"split\[1\]"),
     ],
 )
 def test_panel_params_must_match_the_file(panel_run, change, message):
     edit_json(panel_run / "run.json", lambda d: d["params"]["panels"].update(change))
     with pytest.raises(LoadError, match=message):
         read_run_dir(panel_run)
+
+
+def test_a_panel_run_made_before_the_split_was_recorded_is_refused(panel_run, capsys):
+    edit_json(panel_run / "run.json", lambda d: d["params"]["panels"].pop("split"))
+    assert main(["--run", str(panel_run), "--check"]) == 1
+    assert "run_postprocess を流し直してください" in capsys.readouterr().err
 
 
 def test_panels_need_both_the_file_and_the_params(panel_run):
