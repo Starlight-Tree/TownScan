@@ -32,7 +32,7 @@ import { AreasProvider, useAreas } from '../lib/areas-context';
 import { formatNumber } from '../lib/format';
 import { useAsync } from '../lib/use-api';
 import { hasPanelReference, PANEL_REFERENCE } from '../lib/panel-reference';
-import { hasValidationReference, VALIDATION_COLUMNS } from '../lib/validation-reference';
+import { hasValidationReference, TEST_COLUMNS, VALIDATION_COLUMNS, type MeasuredOn } from '../lib/validation-reference';
 import { ProvenanceBox } from './chat/ProvenanceBox';
 
 const loadMetrics = (signal: AbortSignal) => getMetrics(signal);
@@ -143,14 +143,27 @@ function ValidationPanel({ title }: { title: string }) {
     <section className="panel" aria-labelledby="h-validation">
       <h2 id="h-validation" className="panel__title">{title}</h2>
       <p className="page__p">
-        <b>調整に使ったデータの値</b>です。このアプリの 12 地区で測った値ではありません。公開データ FOTBCD の検証用の場所（フランスの 3 つの県）で、同じモデルを測りました。最後の列だけは、県 92 の同じ場所を、このアプリと同じ IGN の配信の写真で測った値です。倍率と閾値もこのデータで選んだので、初めて見る写真では、これより低いことがあります。
+        <b>このアプリの 12 地区で測った値ではありません。</b>公開データ FOTBCD（フランスの 3 つの県の写真）で、同じモデルと設定を測りました。最後の列だけは、県 92 の同じ場所を、このアプリと同じ IGN の配信の写真で測った値です。
       </p>
-      <div className="table-scroll" role="region" aria-label="参考値の表（横にスクロールできます）" tabIndex={0}>
+      <ReferenceTable caption="調整に使っていないデータの値（テスト用の場所）" columns={TEST_COLUMNS} />
+      <ReferenceTable caption="調整に使ったデータの値（検証用の場所。倍率と閾値は、ここで選びました）" columns={VALIDATION_COLUMNS} />
+      <p className="page__small">
+        再現率は、正解の新築のうち、「前の写真では未検出」の候補が当たった割合です。精度は、その候補のうち、正解の新築だった割合です。県 92 は、正解の新築が少ない（41 件と 68 件）ので、割合は大まかな目安です。
+      </p>
+    </section>
+  );
+}
+
+function ReferenceTable({ caption, columns }: { caption: string; columns: readonly MeasuredOn[] }) {
+  return (
+    <div className="table-block">
+      <div className="table-scroll" role="region" aria-label={`${caption}（横にスクロールできます）`} tabIndex={0}>
         <table className="data-table">
+          <caption>{caption}</caption>
           <thead>
             <tr>
               <th scope="col">指標</th>
-              {VALIDATION_COLUMNS.map((c) => (
+              {columns.map((c) => (
                 <th key={c.label} scope="col">{c.label}</th>
               ))}
             </tr>
@@ -158,29 +171,26 @@ function ValidationPanel({ title }: { title: string }) {
           <tbody>
             <tr>
               <th scope="row">建物の抽出（後の写真・物体単位 F1）</th>
-              {VALIDATION_COLUMNS.map((c) => (
+              {columns.map((c) => (
                 <td key={c.label}>{formatNumber(c.f1)}</td>
               ))}
             </tr>
             <tr>
               <th scope="row">新築の再現率</th>
-              {VALIDATION_COLUMNS.map((c) => (
+              {columns.map((c) => (
                 <td key={c.label}>{ratio(c.matched, c.references)}</td>
               ))}
             </tr>
             <tr>
               <th scope="row">新築の精度</th>
-              {VALIDATION_COLUMNS.map((c) => (
+              {columns.map((c) => (
                 <td key={c.label}>{ratio(c.matched, c.candidates)}</td>
               ))}
             </tr>
           </tbody>
         </table>
       </div>
-      <p className="page__small">
-        再現率は、正解の新築のうち、「前の写真では未検出」の候補が当たった割合です。精度は、その候補のうち、正解の新築だった割合です。県 92 は、正解の新築が 68 件と少ないので、割合は大まかな目安です。
-      </p>
-    </section>
+    </div>
   );
 }
 

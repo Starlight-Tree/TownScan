@@ -131,17 +131,27 @@ describe('/accuracy', () => {
     expect(document.body).not.toHaveTextContent('調整用の地区の物体単位 F1 がいちばん高かった組');
   });
 
-  describe('別のデータ（FOTBCD の val）で測った参考値', () => {
+  describe('別のデータ（FOTBCD の test と val）で測った参考値', () => {
     const chosen = { scale: 2, threshold: 0.6, selected_by: 'fixed' };
     const unmeasured = { reference: null, new_building_recall: null, chosen, provenance: { ...provenance, run_kind: 'real', model: 'IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet' } };
 
-    it('参考値を測ったモデルと設定の解析結果なら、「調整に使ったデータの値」と断って出す。このアプリの写真では「未測定」のまま', async () => {
+    it('参考値を測ったモデルと設定の解析結果なら、調整に使っていないデータの値と、使ったデータの値を、分けて出す。このアプリの写真では「未測定」のまま', async () => {
       fetchMock.mockResolvedValue(jsonResponse(unmeasured));
       render(<AccuracyView />);
       const panel = await screen.findByRole('region', { name: '別のデータで測った参考値' });
-      expect(panel).toHaveTextContent('調整に使ったデータの値');
-      const rows = within(panel).getAllByRole('row').slice(1).map((r) => r.textContent);
-      expect(rows).toEqual([
+      expect(panel).toHaveTextContent('このアプリの 12 地区で測った値ではありません');
+      const tables = within(panel).getAllByRole('table');
+      expect(tables.map((t) => t.querySelector('caption')?.textContent)).toEqual([
+        '調整に使っていないデータの値（テスト用の場所）',
+        '調整に使ったデータの値（検証用の場所。倍率と閾値は、ここで選びました）',
+      ]);
+      const rows = tables.map((t) => within(t).getAllByRole('row').slice(1).map((r) => r.textContent));
+      expect(rows[0]).toEqual([
+        '建物の抽出（後の写真・物体単位 F1）0.7930.8290.807',
+        '新築の再現率0.663（1,091 件中 723 件）0.317（41 件中 13 件）0.317（41 件中 13 件）',
+        '新築の精度0.777（930 件中 723 件）0.224（58 件中 13 件）0.194（67 件中 13 件）',
+      ]);
+      expect(rows[1]).toEqual([
         '建物の抽出（後の写真・物体単位 F1）0.7940.8550.825',
         '新築の再現率0.617（1,078 件中 665 件）0.382（68 件中 26 件）0.397（68 件中 27 件）',
         '新築の精度0.787（845 件中 665 件）0.388（67 件中 26 件）0.338（80 件中 27 件）',
