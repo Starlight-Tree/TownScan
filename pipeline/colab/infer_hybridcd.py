@@ -1,4 +1,4 @@
-"""FOTBCD の val に、変化を直接見つけるモデル（HybridSiam-CD）をかけて、変化の確率を保存する（Colab の T4 で実行する）。
+"""FOTBCD に、変化を直接見つけるモデル（HybridSiam-CD）をかけて、変化の確率を保存する（Colab の T4 で実行する）。
 
 今の方式（前後の写真で別々に建物を見つけて比べる）と比べる試し。アプリの推論は変えていない。
 モデル: FOTBCD の作者の基準モデル（github abdelpy/FOTBCD-datasets。コードは MIT）。土台は DINOv3（衛星写真版の ViT-L）と ResNet34。
@@ -12,7 +12,8 @@
 出力: <条件>/{番号}_change_512.npy（float16）と <条件>/meta.json。
 
 PART は setup・data・infer（流れは infer_flairhub.py と同じ。実行役は colab_source(PART) の文字列を実行する）。
-先頭に行が付くので、このファイルでは from __future__ を使わない。test は扱わない（方式を val で決めたあとに 1 回だけ。ADR 0015）。
+先頭に行が付くので、このファイルでは from __future__ を使わない。
+test は 1 回だけ使う（ADR 0015）。colab_source(PART, "test") と書いたときだけ動く（条件は infer_fotbcd.py と同じ）。
 """
 
 import importlib.util
@@ -55,8 +56,9 @@ WEIGHTS_PATH = "/content/hybridcd_best.pth"
 OUT_DIR = "/content/hybridcd_probs"
 
 
-def colab_source(part):
-    """Colab で 1 回に実行するソース。infer_fotbcd.py をモジュールとして読み込み、PART を置いて、このファイルを続ける。"""
+def colab_source(part, split="val"):
+    """Colab で 1 回に実行するソース。infer_fotbcd.py をモジュールとして読み込み、PART（test なら SPLIT も）を置いて、このファイルを続ける。"""
+    base.dataset_of(split)  # 流せない分割なら、Colab へ送る前に止める
     here = Path(__file__).resolve()
     shared = (here.parent / "infer_fotbcd.py").read_text(encoding="utf-8")
     return (
@@ -64,7 +66,7 @@ def colab_source(part):
         "_shared = types.ModuleType('infer_fotbcd')\n"
         f"exec(compile({shared!r}, 'infer_fotbcd', 'exec'), _shared.__dict__)\n"
         "sys.modules['infer_fotbcd'] = _shared\n"
-        f"PART = {part!r}\n" + here.read_text(encoding="utf-8")
+        f"PART = {part!r}\n" + ("" if split == "val" else f"SPLIT = {split!r}\n") + here.read_text(encoding="utf-8")
     )
 
 
@@ -142,7 +144,7 @@ def run_infer(tar_path, out_dir, predict, *, batch=BATCH, budget_s=base.BUDGET_S
     }
 
 
-def write_meta(out_dir, environment, total):
+def write_meta(out_dir, environment, total, dataset=base.DATASET):
     """条件ごとの meta.json。total は run_infer の total（条件の全部の合計）。"""
     for condition, low_px in CONDITIONS.items():
         meta = {
@@ -157,7 +159,7 @@ def write_meta(out_dir, environment, total):
             "resize": f"PIL BICUBIC 512 -> {low_px} -> 512 px" if low_px else "none",
             "sizes": [IMAGE_PX],
             "batch": BATCH,
-            "dataset": base.DATASET,
+            "dataset": dataset,
             "arrays": total // len(CONDITIONS),
             **environment,
         }
@@ -200,7 +202,9 @@ def _load_predict():
     return predict, environment
 
 
-def run_part(part):
+def run_part(part, split="val"):
+    dataset = base.dataset_of(split)
+    tar_path, out_dir, _ = base.work_paths(split, OUT_DIR, "")  # 詰める処理は無い（実行役が持ち帰る）
     if part == "setup":
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", f"timm=={TIMM_VERSION}"], check=True)
         code_url = f"https://raw.githubusercontent.com/{CODE['repo']}/{CODE['revision']}/{CODE['file']}"
@@ -211,16 +215,16 @@ def run_part(part):
         _, environment = _load_predict()
         print("SETUP", json.dumps(environment, ensure_ascii=False))
     elif part == "data":
-        base.run_part("data")
+        base.run_part("data", split)
     elif part == "infer":
         predict, environment = _load_predict()
-        result = run_infer(base.TAR_PATH, OUT_DIR, predict)
+        result = run_infer(tar_path, out_dir, predict)
         if result["remaining"] == 0:
-            write_meta(OUT_DIR, environment, result["total"])
+            write_meta(out_dir, environment, result["total"], dataset)
         print("INFER", json.dumps(result))
     else:
         raise ValueError(f"PART は setup・data・infer のどれか: {part!r}")
 
 
 if "PART" in globals():  # Colab: colab_source が置く
-    run_part(globals()["PART"])
+    run_part(globals()["PART"], globals().get("SPLIT", "val"))

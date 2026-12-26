@@ -12,6 +12,7 @@ import pytest
 
 from pipeline import evaluate_change as ec
 from pipeline import evaluate_fotbcd as ev
+from pipeline.colab import infer_fotbcd
 
 from .test_fotbcd import doc, pair, prob, write_tar
 
@@ -91,7 +92,7 @@ def test_change_pixels_count_new_and_demolished():
 
 # ---- CLI ----
 
-OVERLAP = {"13": ("000000001",)}
+EXCLUDE = [("13", "000000001")]
 
 
 def make_inputs(tmp_path, name="val-000000.tar"):
@@ -115,7 +116,7 @@ def make_inputs(tmp_path, name="val-000000.tar"):
 
 def test_command_writes_the_result(tmp_path, monkeypatch, capsys):
     tar, buildings, change = make_inputs(tmp_path)
-    monkeypatch.setitem(ec.compare.__kwdefaults__, "overlap", OVERLAP)
+    monkeypatch.setitem(ec.compare.__kwdefaults__, "exclude", EXCLUDE)
     out = tmp_path / "out" / "change.json"
     argv = ["--tar", tar, "--buildings", buildings, "--building-threshold", 0.6, "--change", change, "--out", out]
     assert ec.main([str(a) for a in argv]) == 0
@@ -130,13 +131,56 @@ def test_command_writes_the_result(tmp_path, monkeypatch, capsys):
     assert "intersect（overall）: 新築の再現率 0.5" in capsys.readouterr().out
 
 
-def run(tar, buildings, change):
-    return ec.compare(tar, buildings, change, 0.6, overlap=OVERLAP, log=lambda _: None)
+def run(tar, buildings, change, threshold=0.6, **kwargs):
+    return ec.compare(tar, buildings, change, threshold, **{"exclude": EXCLUDE, "log": lambda _: None, **kwargs})
 
 
-def test_test_split_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="val だけ"):
-        run(*make_inputs(tmp_path, name="test-000000.tar"))
+def list_for(tar, tmp_path, monkeypatch, sha256=None):
+    listed = {"dataset": {"sha256": sha256 or ev._sha256(tar)}, "exclude": [":".join(e) for e in EXCLUDE]}
+    path = tmp_path / "overlap_test.json"
+    path.write_text(json.dumps(listed), encoding="utf-8")
+    monkeypatch.setattr(ec, "TEST_OVERLAP", path)
+
+
+def test_a_tar_of_the_other_split_stops(tmp_path):
+    inputs = make_inputs(tmp_path, name="test-000000.tar")
+    with pytest.raises(ValueError, match="取り違え"):
+        run(*inputs)
+
+
+def test_test_gives_the_same_counts_without_the_sweep_and_only_once(tmp_path, monkeypatch, capsys):
+    (tmp_path / "val").mkdir(), (tmp_path / "test").mkdir()
+    val = run(*make_inputs(tmp_path / "val"))
+    tar, buildings, change = make_inputs(tmp_path / "test", name="test-000000.tar")
+    list_for(tar, tmp_path, monkeypatch)
+    out = tmp_path / "change_test.json"
+    argv = ["--split", "test", "--tar", tar, "--buildings", buildings, "--building-threshold", 0.6, "--change", change, "--out", out]
+    argv = [str(a) for a in argv]
+    assert ec.main(argv) == 0
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert (result["dataset"]["split"], result["dataset"]["pairs"], result["used_for_tuning"]) == ("test", 2, False)
+    assert result["methods"] == val["methods"] and "sweep" in val and "sweep" not in result
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        ec.main(argv)
+    assert "上書きしない" in capsys.readouterr().err
+
+
+def test_test_accepts_only_the_threshold_decided_on_val(tmp_path):
+    with pytest.raises(ValueError, match="val で決めた値だけ"):
+        run(*make_inputs(tmp_path, name="test-000000.tar"), threshold=0.5, split="test")
+
+
+def test_the_excluded_pairs_of_test_must_come_from_the_same_tar(tmp_path, monkeypatch):
+    inputs = make_inputs(tmp_path, name="test-000000.tar")
+    list_for(inputs[0], tmp_path, monkeypatch, sha256="0" * 64)
+    with pytest.raises(ValueError, match="別の tar"):
+        run(*inputs, split="test", exclude=None)
+
+
+def test_the_committed_list_is_for_the_test_tar_that_is_inferred():
+    keys = ec.excluded_pairs("test", infer_fotbcd.TEST_DATASET["sha256"])
+    assert len(keys) == 12 and {dep for dep, _ in keys} == {"13", "29", "92"}
 
 
 def test_missing_outputs_stop(tmp_path):

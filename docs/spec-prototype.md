@@ -517,18 +517,20 @@ python -m pipeline.evaluate_fotbcd --split val --tar data/fr/download/val-000000
   - 倍率は、全部の組の配列があるものだけを使う（一部だけある倍率や、使える倍率が無いときは止める）。設定は、モデルごとに、上の評価と同じ規則（後の写真の建物の物体単位 F1）で選ぶ。調整に使ったデータの値になる。
   - 画素の指標は前後の合計で、除外と小さい塊の除去をしない。確率は 512 px へ PIL の双一次で拡大して `>= 閾値`。正解は、画素の中心が枠の中。
   - 出力は `dataset`（`pairs` と `excluded_keys`）・`used_for_tuning`・`models.{名前}`（`objects`＝上の評価の出力のうち `protocol`・`sweep`・`chosen`・`overall`・`by_dep`、`pixels`＝`sweep` と、選んだ設定の `overall`・`by_dep`、`inference`）・`notes`。
-- **変化を直接見つけるモデルとの比較（`pipeline/evaluate_change.py`。val だけ。アプリには入れていない試し）:** 前後の写真を一緒に見て「変わった所」を出すモデル（HybridSiam-CD）を、今の方式（前後で別々に建物を見つけて比べる）と、同じ 973 組・同じ指標で比べる。
+- **変化を直接見つけるモデルとの比較（`pipeline/evaluate_change.py`。アプリには入れていない試し）:** 前後の写真を一緒に見て「変わった所」を出すモデル（HybridSiam-CD）を、今の方式（前後で別々に建物を見つけて比べる）と、同じ組・同じ指標で比べる（val は 973 組、test は 967 組）。
 
   ```
   python -m pipeline.evaluate_change --tar <val の tar> --buildings <建物の確率のフォルダ> --building-threshold 0.6 --change <変化の確率のフォルダ> --out <結果の JSON>
+  python -m pipeline.evaluate_change --split test --tar <test の tar> …（ほかは同じ）
   ```
 
   - 推論（`pipeline/colab/infer_hybridcd.py`。Colab の T4）: 組み立てのコードと重みは、版・大きさ・SHA-256 を固定して照合する。重みは `weights_only=True` で読む。入力は作者の評価と同じ（256 px の 4 枚に切り、ImageNet の平均と標準偏差で正規化）。条件は FLAIR-HUB の比較と同じ `native`・`lowres`。出力は `<条件>/{番号}_change_512.npy`（変化の確率。float16）と `meta.json`。
   - 出力は「変わった（新築か取り壊し）」の 1 種類なので、後の写真の建物と重ねて新築の候補にする。主の `intersect` は、後の建物の画素のうち変化の画素だけを、あらためて塊にする。参考の `building` は、後の建物 1 つを、面積の半分以上が変化なら候補にする。
-  - 変化の閾値は 0.5（作者の評価と同じ。結果を見る前に決めた）。0.3〜0.7 の値は `sweep` に参考として残す。建物の閾値は、今の方式と同じ値を渡す。
+  - 変化の閾値は 0.5（作者の評価と同じ。結果を見る前に決めた）。val では、0.3〜0.7 の値を `sweep` に参考として残す。建物の閾値は、今の方式と同じ値を渡す。
   - 正解は、今の方式の除外で残ったものを、全部の方式で使う（再現率の分母がそろう）。候補からは、端に接するもの・20 m² 未満・数えない正解と半分以上重なるものを外す。
-  - 建物と変化で、写真の条件か tar が違えば止める。test は受け付けない。
-  - 出力は `methods.{current|intersect|building}`（`overall`・`with_edge` と、`by_dep.{県}` の同じ 2 つ）・`sweep`・`change_pixels`（変化の画素の IoU など。除外なし）・`protocol`・`inference`・`notes`。
+  - 建物と変化で、写真の条件か tar が違えば止める。
+  - test は 1 回だけ使う（ADR 0015）。推論は `colab_source(PART, "test")`、比較は `--split test` と書いたときだけ動く。外す組は `pipeline/flairhub_overlap_test.json`（同じ tar の物でなければ止める）、建物の閾値は val で決めた値（`lowres` 0.6・`native` 0.7）だけを受け付け、`sweep` は出さない。結果のファイルがもうあれば止める。
+  - 出力は `methods.{current|intersect|building}`（`overall`・`with_edge` と、`by_dep.{県}` の同じ 2 つ）・`sweep`（val だけ）・`change_pixels`（変化の画素の IoU など。除外なし）・`protocol`・`inference`・`notes`。
 - **アプリの写真で測る（`pipeline/fotbcd_tiles.py`）:** アプリと同じ IGN の配信タイルで推論した建物の確率を、組と同じ升目に並べ直す。計算は、上の評価をそのまま使う。
 
   ```

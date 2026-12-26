@@ -53,6 +53,13 @@ def test_colab_source_loads_the_shared_script_first(monkeypatch):
         sys.modules.pop("infer_fotbcd", None)
 
 
+def test_the_test_split_is_put_in_the_source_only_when_asked():
+    line = "\nSPLIT = 'test'\n"
+    assert line in hy.colab_source("infer", "test") and line not in hy.colab_source("infer")
+    with pytest.raises(ValueError, match="SPLIT"):
+        hy.colab_source("infer", "train")
+
+
 def test_downloads_are_pinned():
     for spec in (hy.CODE, hy.WEIGHTS):
         assert spec["bytes"] > 0 and len(spec["sha256"]) == 64
