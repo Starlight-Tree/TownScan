@@ -339,7 +339,7 @@ func resultView(r Result) map[string]any {
 var refusalFixed = map[string]string{
 	"out_of_scope":    msgChitchat,
 	"no_photo_period": msgYear,
-	"not_implemented": "その機能は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた候補の件数・一覧・写真の見比べ・精度です。",
+	"not_implemented": "その機能は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた候補の件数・一覧・写真の見比べ、太陽光パネルを見つけた建物の数、精度です。",
 	"no_data":         "該当するデータがありません。",
 }
 
