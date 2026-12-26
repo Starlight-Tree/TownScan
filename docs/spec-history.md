@@ -81,3 +81,5 @@
 改訂 2026-12-27（39）: FOTBCD の test を 1 回だけ測る準備をした（§6.1。plan の F4）。①FLAIR-HUB の学習・検証のパッチと重なる組を出す `pipeline/flairhub_overlap.py`。②推論のスクリプトに、test を明示したときだけ動く口（大きさと SHA-256 を書き込むまでは止まる）。既定の val の動き・指標・倍率 2.0・閾値 0.6 は変えない。test は未取得で、測っていない。
 
 改訂 2026-12-27（40）: FOTBCD の test を取得し、大きさと SHA-256 を配布ページと照合して書き込んだ（§6.1）。推論の前に、FLAIR-HUB の学習・検証のパッチと重なる 12 組を外すと決めた（`pipeline/flairhub_overlap_test.json`。979 組のうち。残りは 967 組）。同じ道具で、val の記録済みの 11 組と一致することを先に確かめた。推論と評価はまだしていない。
+
+改訂 2026-12-27（41）: 前後の写真から変化を直接見つけるモデル（HybridSiam-CD）を、FOTBCD の val で今の方式と比べる道具を足し、測った（§6.1。plan の F3d）。①推論 `pipeline/colab/infer_hybridcd.py`。②比較 `pipeline/evaluate_change.py`（val だけ）。値は plan の F3d。アプリの候補の決め方・指標の定義・倍率 2.0・閾値 0.6 は変えない。新しい型を採用するかは決めていない。test では測っていない。
