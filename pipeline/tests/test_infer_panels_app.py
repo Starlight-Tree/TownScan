@@ -154,6 +154,20 @@ def test_only_the_auxiliary_weights_are_dropped():
     assert app.used_weights(state) == {"backbone.conv1.weight": 1, "classifier.4.weight": 2, "other": 4}
 
 
+def test_one_run_reports_that_nothing_remains(tmp_path, monkeypatch, capsys):
+    """実行役は、remaining が 0 になるまで infer を繰り返す。パネルは 1 回で全部流す。"""
+    run_infer = app.run_infer
+    monkeypatch.setattr(app, "OUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr(app, "_load_predict", lambda: (red, {"device": "Apple M3 (MPS)"}))
+    monkeypatch.setattr(app, "run_infer", lambda *a: run_infer(*a, fetch=fake_fetch, sleep=lambda _: None))
+    app.run_part("infer", AREAS)
+    label, line = capsys.readouterr().out.strip().split(" ", 1)
+    progress = json.loads(line)
+    assert (label, progress["done"], progress["remaining"], progress["tiles"]) == ("INFER", 2, 0, 8)
+    assert progress["seconds"] >= 0
+    assert json.loads((tmp_path / "out" / "meta.json").read_text(encoding="utf-8"))["device"] == "Apple M3 (MPS)"
+
+
 # ---- 取り出し ----
 
 def test_pack_and_unpack_give_back_the_same_files(tmp_path):

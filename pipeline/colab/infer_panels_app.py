@@ -1,4 +1,4 @@
-"""アプリの地区の写真（IGN のタイル。2024 年の z19）に、屋根の太陽光パネルの分割モデルをかける（Colab の T4 で実行する。plan の §4.2 の段 1）。
+"""アプリの地区の写真（IGN のタイル。2024 年の z19）に、屋根の太陽光パネルの分割モデルをかける（NVIDIA の GPU か、Mac の GPU で実行する。plan の §4.2 の段 1）。
 
 パネルが見つかるかを目で見る小さな試し。アプリと解析結果 fr2 は変えない。
 モデル: gabrielkasmi/bdappv-models の deeplab_ign_best.pth（条件は ADR 0017）。
@@ -157,31 +157,30 @@ def used_weights(state):
 
 
 def _load_predict():
-    """T4 にモデルを読み込んで、predict と、記録する実行環境を返す。"""
+    """GPU にモデルを読み込んで、predict と、記録する実行環境を返す。"""
     import numpy as np
     import torch
     import torchvision
     from torchvision.models.segmentation import deeplabv3_resnet101
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("GPU が無い。T4 のランタイムで実行する")
+    device, device_name = photos.flair.pick_device(torch)
     if not base._matches(MODEL_PATH, MODEL["bytes"], MODEL["sha256"]):
         raise RuntimeError("モデルの重みが無いか、違う。先に PART=setup を実行する")
     # weights_backbone=None: 省くと、使わない ImageNet の重みを取りに行く
     model = deeplabv3_resnet101(weights=None, weights_backbone=None, num_classes=1, aux_loss=False)
     state = torch.load(MODEL_PATH, map_location="cpu", weights_only=True)  # ファイルに入ったコードを動かさない
     model.load_state_dict(used_weights(state), strict=True)
-    model.to("cuda").eval()
+    model.to(device).eval()
 
     def predict(batch):
-        t = torch.from_numpy(np.ascontiguousarray(batch.transpose(0, 3, 1, 2))).to("cuda")
+        t = torch.from_numpy(np.ascontiguousarray(batch.transpose(0, 3, 1, 2))).to(device)
         with torch.no_grad():
             return torch.sigmoid(model(t)["out"])[:, 0].cpu().numpy()
 
     environment = {
         "torch": torch.__version__,
         "torchvision": torchvision.__version__,
-        "device": torch.cuda.get_device_name(0),
+        "device": device_name,
     }
     return predict, environment
 
@@ -275,9 +274,11 @@ def run_part(part, tiles):
     elif part == "infer":
         predict, environment = _load_predict()
         Path(OUT_DIR, "meta.json").unlink(missing_ok=True)  # 途中で止まったときに、前の meta.json で詰めない
+        started = time.time()
         records = run_infer(tiles, OUT_DIR, predict)
         write_meta(OUT_DIR, environment, tiles, records)
-        print("INFER", json.dumps({"tiles": len(records), "bytes": sum(r["bytes"] for r in records)}))
+        progress = {"done": len(tiles), "remaining": 0, "seconds": round(time.time() - started, 1)}  # 区切らず、1 回で全部流す
+        print("INFER", json.dumps({**progress, "tiles": len(records), "bytes": sum(r["bytes"] for r in records)}))
     elif part == "pack":
         print("PACK", json.dumps(pack(OUT_DIR, PACK_DIR)))
     else:
