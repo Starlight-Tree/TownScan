@@ -5,6 +5,7 @@
 出力は colabio の形: prob_{year}_{x}_{y}_s200.npy（float16・512×512）・tile_{year}_{x}_{y}.png・meta.json。
 
 PART は setup・infer・pack。TILES は {"x", "y"} の一覧（順に意味がある）。
+infer は、時間の上限で区切って保存するので、remaining が 0 になるまで繰り返す（1 回の実行は約 300 秒まで）。
 実行役は colab_source(PART, TILES) の文字列を実行する（Colab には 1 回に 1 つの文字列しか送れない）。
 先頭に行が付くので、このファイルでは from __future__ を使わない。
 取り出したあとは、手元で照合して展開する（repo の直下で）:
@@ -84,44 +85,60 @@ def model_input(img):
     return (np.asarray(large, dtype=np.float32) - np.array(flair.MEAN, np.float32)) / np.array(flair.STD, np.float32)
 
 
-def run_infer(tiles, out_dir, predict, *, fetch=fetch_tile, sleep=time.sleep):
-    """地区の順・年の順に、取得して推論して保存する。取得の記録を返す。取れないタイルがあれば、そこで止める。"""
+def record_path(out_dir, year, x, y):
+    """1 枚の取得の記録。写真と確率のあとに書くので、これがあれば、その 1 枚は済み（tar には詰めない）。"""
+    return Path(out_dir, f"record_{year}_{x}_{y}.json")
+
+
+def run_infer(tiles, out_dir, predict, *, fetch=fetch_tile, sleep=time.sleep, budget_s=base.BUDGET_S, clock=time.monotonic):
+    """まだ済んでいない写真を、地区の順・年の順に、取得して推論して保存する。取れないタイルがあれば、そこで止める。
+
+    時間の上限を超えたら、次の 1 枚を始めずに戻る（1 回の呼び出しで、少なくとも 1 枚は進む）。戻り値は (進み, 済んだ分の取得の記録)。
+    """
     import numpy as np
     from PIL import Image
 
     if not tiles:
         raise ValueError("TILES が空")
+    start = clock()
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    records = []
-    for tile in tiles:
-        x, y = tile["x"], tile["y"]
-        for year in YEARS:
-            try:
-                data = fetch(tile_url(year, x, y))
-            finally:
-                sleep(INTERVAL_S)
-            img = Image.open(io.BytesIO(data)).convert("RGB")
-            if img.size != (TILE_PX, TILE_PX):
-                raise ValueError(f"タイルの大きさが違う: {img.size}（{year} 年 x={x} y={y}）")
-            probs = np.asarray(predict(model_input(img)[None]))
-            if probs.shape != (1, INPUT_PX, INPUT_PX):
-                raise ValueError(f"推論の出力の形が違う: {probs.shape}")
-            if not (np.isfinite(probs).all() and probs.min() >= 0 and probs.max() <= 1):
-                raise ValueError("推論の出力が 0〜1 の外か、NaN がある")
-            img.save(out / f"tile_{year}_{x}_{y}.png")
-            base._save(out / f"prob_{year}_{x}_{y}_{SCALE_KEY}.npy", probs[0].astype(np.float16))
-            records.append(
-                {
-                    "year": year,
-                    "x": x,
-                    "y": y,
-                    "fetched": True,
-                    "bytes": len(data),
-                    "source_sha256": hashlib.sha256(data).hexdigest(),
-                }
-            )
-    return records
+    photos = [(year, tile["x"], tile["y"]) for tile in tiles for year in YEARS]
+    todo = [photo for photo in photos if not record_path(out, *photo).is_file()]
+    done = 0
+    for year, x, y in todo:
+        if done and clock() - start >= budget_s:
+            break
+        try:
+            data = fetch(tile_url(year, x, y))
+        finally:
+            sleep(INTERVAL_S)
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        if img.size != (TILE_PX, TILE_PX):
+            raise ValueError(f"タイルの大きさが違う: {img.size}（{year} 年 x={x} y={y}）")
+        probs = np.asarray(predict(model_input(img)[None]))
+        if probs.shape != (1, INPUT_PX, INPUT_PX):
+            raise ValueError(f"推論の出力の形が違う: {probs.shape}")
+        if not (np.isfinite(probs).all() and probs.min() >= 0 and probs.max() <= 1):
+            raise ValueError("推論の出力が 0〜1 の外か、NaN がある")
+        img.save(out / f"tile_{year}_{x}_{y}.png")
+        base._save(out / f"prob_{year}_{x}_{y}_{SCALE_KEY}.npy", probs[0].astype(np.float16))
+        record = {
+            "year": year,
+            "x": x,
+            "y": y,
+            "fetched": True,
+            "bytes": len(data),
+            "source_sha256": hashlib.sha256(data).hexdigest(),
+        }
+        tmp = record_path(out, year, x, y).with_suffix(".tmp")
+        tmp.write_text(json.dumps(record), encoding="utf-8")
+        tmp.replace(record_path(out, year, x, y))  # 書きかけの記録を、済みと数えない
+        done += 1
+    finished = [path for photo in photos if (path := record_path(out, *photo)).is_file()]
+    records = [json.loads(path.read_text(encoding="utf-8")) for path in finished]
+    progress = {"done": done, "remaining": len(todo) - done, "total": len(photos), "seconds": round(clock() - start, 1)}
+    return progress, records
 
 
 def write_meta(out_dir, environment, records):
@@ -147,7 +164,7 @@ def pack(out_dir, pack_dir):
     """出力を tar にする。meta.json の取得の記録 1 件につき、写真と確率の 2 つがそろっていなければ止める。"""
     meta_path = Path(out_dir, "meta.json")
     if not meta_path.is_file():
-        raise ValueError("meta.json が無い。推論（PART=infer）が終わっていない")
+        raise ValueError("meta.json が無い。推論（PART=infer）が remaining 0 になっていない")
     records = json.loads(meta_path.read_text(encoding="utf-8"))["tiles"]
     return base.pack(out_dir, pack_dir, output_re=_OUTPUT_RE, expected=len(records) * 2 + 1)
 
@@ -162,9 +179,10 @@ def run_part(part, tiles):
     elif part == "infer":
         predict, environment = flair._load_predict()
         Path(OUT_DIR, "meta.json").unlink(missing_ok=True)  # 途中で止まったときに、前の meta.json で詰めない
-        records = run_infer(tiles, OUT_DIR, predict)
-        write_meta(OUT_DIR, environment, records)
-        print("INFER", json.dumps({"tiles": len(records), "bytes": sum(r["bytes"] for r in records)}))
+        progress, records = run_infer(tiles, OUT_DIR, predict)
+        if progress["remaining"] == 0:
+            write_meta(OUT_DIR, environment, records)
+        print("INFER", json.dumps({**progress, "bytes": sum(r["bytes"] for r in records)}))
     elif part == "pack":
         print("PACK", json.dumps(pack(OUT_DIR, PACK_DIR)))
     else:

@@ -43,7 +43,8 @@ def red(batch):
 
 def infer_all(out, **kwargs):
     kwargs = {"fetch": fake_fetch, "sleep": lambda _: None, **kwargs}
-    records = app.run_infer(TILES, out, kwargs.pop("predict", red), **kwargs)
+    progress, records = app.run_infer(TILES, out, kwargs.pop("predict", red), **kwargs)
+    assert progress["remaining"] == 0
     app.write_meta(out, {"device": "fake"}, records)
     return records
 
@@ -85,6 +86,44 @@ def test_each_tile_and_year_is_saved_in_the_given_order(tmp_path):
     assert prob[240, 240] == 1 and prob[20, 20] == 0
     saved = np.asarray(Image.open(tmp_path / "tile_2024_132739_90287.png"))
     np.testing.assert_array_equal(saved, np.asarray(Image.open(io.BytesIO(photo([(100, 100, 140, 140)])))))
+
+
+def test_infer_stops_at_the_budget_and_continues_to_the_same_output(tmp_path):
+    once, split = tmp_path / "once", tmp_path / "split"
+    want = infer_all(once)
+    seen = []
+
+    def fetch(url):
+        seen.append(url)
+        return fake_fetch(url)
+
+    def run(budget_s):
+        ticks = iter(range(1000))  # 時計は、見るたびに 1 秒進む
+        clock = lambda: next(ticks)  # noqa: E731
+        return app.run_infer(TILES, split, red, fetch=fetch, sleep=lambda _: None, budget_s=budget_s, clock=clock)
+
+    progress, records = run(2)
+    assert (progress["done"], progress["remaining"], progress["total"]) == (2, 2, COUNT)
+    assert records == want[:2]
+    progress, _ = run(0)  # 上限が 0 でも、1 枚は進む
+    assert (progress["done"], progress["remaining"]) == (1, 1)
+    progress, records = run(1000)
+    assert (progress["done"], progress["remaining"]) == (1, 0)
+    assert records == want
+    assert len(seen) == len(set(seen)) == COUNT  # 済んだ写真は、取り直さない
+    app.write_meta(split, {"device": "fake"}, records)
+    names = sorted(p.name for p in once.iterdir())
+    assert sorted(p.name for p in split.iterdir()) == names
+    assert all((split / name).read_bytes() == (once / name).read_bytes() for name in names)
+
+
+def test_a_photo_without_its_record_is_done_again(tmp_path):
+    infer_all(tmp_path)
+    app.record_path(tmp_path, 2024, 132739, 90287).unlink()
+    (tmp_path / "tile_2024_132739_90287.png").write_bytes(b"half")  # 記録を書く前に止まった
+    progress, records = app.run_infer(TILES, tmp_path, red, fetch=fake_fetch, sleep=lambda _: None)
+    assert (progress["done"], progress["remaining"], len(records)) == (1, 0, COUNT)
+    assert Image.open(tmp_path / "tile_2024_132739_90287.png").size == (256, 256)
 
 
 def test_wrong_tile_size_stops(tmp_path):
@@ -138,7 +177,7 @@ def test_pack_and_unpack_give_back_the_same_files(tmp_path):
     assert manifest["files_total"] == COUNT * 2 + 1
     assert app.cli(["unpack", str(tmp_path / "pack"), str(tmp_path / "back")]) == 0
     names = sorted(p.name for p in (tmp_path / "back").iterdir())
-    assert names == sorted(p.name for p in out.iterdir() if p.name != "stray.txt")
+    assert names == sorted(p.name for p in out.iterdir() if p.name != "stray.txt" and not p.name.startswith("record_"))
     assert all((tmp_path / "back" / n).read_bytes() == (out / n).read_bytes() for n in names)
     with pytest.raises(FileExistsError):
         app.unpack(tmp_path / "pack", tmp_path / "back")
