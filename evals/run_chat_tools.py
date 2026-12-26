@@ -2,7 +2,7 @@
 """チャットが、質問ごとに期待したツールを呼ぶかを測る（docs/plan.md の P4 の出口条件）。
 
 手元で動いている API（実データを読み込んだもの）に、1 問ずつ送る。判定するのは、呼んだツールの名前と、
-結果の絞り込み（範囲・分類）か断りの理由だけ。返答の本文は判定しない（人が読むときは --show-replies）。
+結果の絞り込み（範囲・分類）か断りの理由と話題（topic）だけ。返答の本文は判定しない（人が読むときは --show-replies）。
 
 何も付けないと、送らずに件数だけを出す。送るのは --run。API の LLM が実 Gemini のときは、
 質問文とツールの結果が Google へ送られるので、--real も要る。標準ライブラリだけで動く。
@@ -27,7 +27,8 @@ CALLS_PER_QUESTION = 2
 
 def judge(case: dict, reply: dict) -> list[str]:
     """期待と違う点の一覧（空なら合格）。"""
-    names = [c.get("name") for c in reply.get("tool_calls") or []]
+    calls = reply.get("tool_calls") or []
+    names = [c.get("name") for c in calls]
     if names != [case["tool"]]:
         return [f"ツール: 期待 {case['tool']} / 実際 {', '.join(map(str, names)) or 'なし'}"]
     results = reply.get("results") or []
@@ -40,6 +41,10 @@ def judge(case: dict, reply: dict) -> list[str]:
             problems.append(f"断りの理由: 期待 {'・'.join(case['reasons'])} / 実際 {result.get('reason') or result.get('type')}")
     elif result.get("type") == "refusal":
         problems.append(f"断った: {result.get('reason')}")
+    if "topic" in case:
+        got = (calls[0].get("args") or {}).get("topic")
+        if got != case["topic"]:
+            problems.append(f"topic: 期待 {case['topic']} / 実際 {got or 'なし'}")
     for key, want in (case.get("filter") or {}).items():
         got = (result.get("filter") or {}).get(key, "")
         if got != want:
