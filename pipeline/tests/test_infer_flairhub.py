@@ -9,6 +9,7 @@ import itertools
 import json
 import sys
 import tarfile
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -164,6 +165,43 @@ def test_pack_and_unpack_each_condition(tmp_path):
 
 def keys():
     return [prefix + "x.weight" for prefix in flair.STATE_PREFIXES.values()]
+
+
+def fake_torch(*, cuda, mps):
+    return SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: cuda, get_device_name=lambda _: "Tesla T4"),
+        backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: mps)),
+    )
+
+
+def test_nvidia_comes_before_the_mac_gpu(monkeypatch):
+    monkeypatch.setattr(flair.subprocess, "run", lambda *_, **__: SimpleNamespace(stdout="Apple M3\n"))
+    assert flair.pick_device(fake_torch(cuda=True, mps=True)) == ("cuda", "Tesla T4")
+    assert flair.pick_device(fake_torch(cuda=False, mps=True)) == ("mps", "Apple M3 (MPS)")
+    with pytest.raises(RuntimeError, match="GPU が無い"):
+        flair.pick_device(fake_torch(cuda=False, mps=False))
+
+
+class Tensor:
+    def __init__(self, value, device):
+        self.value, self.device = value, device
+
+    def to(self, device):
+        return Tensor(self.value, device)
+
+    def cpu(self):
+        return self.to("cpu")
+
+
+def test_a_layer_on_the_cpu_returns_to_the_gpu():
+    seen = []
+
+    def forward(x):
+        seen.append(x.device)
+        return Tensor(x.value + 1, x.device)
+
+    out = flair.on_cpu(forward)(Tensor(1, "mps"))
+    assert (seen, out.value, out.device) == (["cpu"], 2, "mps")
 
 
 def test_state_dict_is_split_and_unused_weights_are_dropped():

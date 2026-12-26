@@ -1,4 +1,4 @@
-"""FOTBCD の val に、IGN の FLAIR-HUB（土地被覆）をかけて、建物の確率を保存する（Colab の T4 で実行する）。
+"""FOTBCD の val に、IGN の FLAIR-HUB（土地被覆）をかけて、建物の確率を保存する（NVIDIA の GPU か、Mac の GPU で実行する）。
 
 今の WHU のモデル（infer_fotbcd.py）と比べる試し。アプリの推論は変えていない。
 モデル: IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet（Etalab 2.0。2026-11-27 にモデルカードと HF の API で確認）。
@@ -77,6 +77,21 @@ def colab_source(part, split="val"):
         "sys.modules['infer_fotbcd'] = _shared\n"
         f"PART = {part!r}\n" + ("" if split == "val" else f"SPLIT = {split!r}\n") + here.read_text(encoding="utf-8")
     )
+
+
+def pick_device(torch):
+    """使う GPU の (種類, 記録に残す名前)。NVIDIA を先に見て、無ければ Mac の GPU（MPS）。どちらも無ければ止める。"""
+    if torch.cuda.is_available():
+        return "cuda", torch.cuda.get_device_name(0)
+    if torch.backends.mps.is_available():
+        chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=True).stdout.strip()
+        return "mps", f"{chip} (MPS)"
+    raise RuntimeError("GPU が無い。NVIDIA の GPU か、Mac の GPU がある所で実行する")
+
+
+def on_cpu(forward):
+    """1 つの層の計算だけを CPU で行い、元の GPU に戻す。"""
+    return lambda x: forward(x.cpu()).to(x.device)
 
 
 def split_state_dict(state):
@@ -187,8 +202,7 @@ def _load_predict():
     import torch
     from safetensors.torch import load_file
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("GPU が無い。T4 のランタイムで実行する")
+    device, device_name = pick_device(torch)
     if (smp.__version__, timm.__version__) != (SMP_VERSION, TIMM_VERSION):
         raise RuntimeError(f"版が違う: smp {smp.__version__}・timm {timm.__version__}。新しいランタイムで PART=setup から実行する")
     if not base._matches(MODEL_PATH, MODEL["bytes"], MODEL["sha256"]):
@@ -213,10 +227,14 @@ def _load_predict():
     parts = split_state_dict(load_file(MODEL_PATH))
     for name, module in modules.items():
         module.load_state_dict(parts[name], strict=True)
-        module.to("cuda").eval()
+        module.to(device).eval()
+    if device == "mps":  # Mac の GPU は、割り切れない大きさへの縮小（16 → 3・6）を計算できない（PyTorch 2.14 で確認）
+        for layer in modules["decoder"].modules():
+            if isinstance(layer, torch.nn.AdaptiveAvgPool2d):
+                layer.forward = on_cpu(layer.forward)
 
     def predict(batch):
-        t = torch.from_numpy(np.ascontiguousarray(batch.transpose(0, 3, 1, 2))).to("cuda")
+        t = torch.from_numpy(np.ascontiguousarray(batch.transpose(0, 3, 1, 2))).to(device)
         with torch.no_grad():
             logits = modules["segmentation_head"](modules["decoder"](*modules["encoder"](t)))
             return torch.softmax(logits, dim=1)[:, BUILDING_CLASS].cpu().numpy()
@@ -225,7 +243,7 @@ def _load_predict():
         "torch": torch.__version__,
         "smp": smp.__version__,
         "timm": timm.__version__,
-        "device": torch.cuda.get_device_name(0),
+        "device": device_name,
     }
     return predict, environment
 
