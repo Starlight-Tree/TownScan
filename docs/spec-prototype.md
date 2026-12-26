@@ -262,6 +262,7 @@ data/townscan/
     buildings_2014.geojson / buildings_2024.geojson   建物ポリゴン（lon/lat）。properties: area_id, area_m2, prob_mean
     candidates.geojson                建物の候補（§5）
     eval.json                         評価（§6）
+    panels.geojson                    パネル（§5.1）。`fr3` から。無い解析結果もある
 ```
 
 - **FLAIR-HUB の推論（`pipeline/colab/infer_flairhub_app.py`。Colab の T4。解析結果 `fr2` から）:** モデル・組み立て・正規化は §6.1 の比較（`infer_flairhub.py`）と同じ。地区の z18 タイル（256 px）を IGN の公開タイル配信から取得し（1 枚ごとに 0.5 秒あける。User-Agent は `research-client/1.0`）、PIL の双三次で 512 px にして建物の確率を出す。出力は `prob_{year}_{x}_{y}_s200.npy`・`tile_{year}_{x}_{y}.png`・`meta.json`（`model`・版・正規化・`layers`・`tiles`。`tiles` の順は、渡した地区の順。地区名の「その2」の番号がこの順で決まる）。**1 枚でも取得できないか、大きさが 256 px でなければ止める。** 1 回の実行は時間の上限（240 秒）で区切り、残りが 0 になるまで続きから流す（済んだ 1 枚ごとに取得の記録 `record_{year}_{x}_{y}.json` を置いて見分ける。この記録は持ち帰らない）。`meta.json` は、残りが 0 になったときだけ書く。後処理は `--fixed 2.0,0.6`。値は FOTBCD の val で選んだもの（§6.1 の比較の条件 `lowres`・倍率 1.0・閾値 0.6 に当たる。ここの「倍率」は 256 px に対する比で、§6.1 は 512 px に対する比）。`lowres` は FOTBCD の画像を縮小して作った条件で、IGN の配信タイルでの精度は測っていない。
@@ -284,7 +285,7 @@ reason: "new_absent_2014" | "present_2014" | "ambiguous" | "edge"
 
 ### 4.3 DB（Postgres 17。拡張なし）
 
-`runs(run_id pk, kind, created_at, model, params jsonb, notes)`・`areas(id pk, run_id, z, x, y, west, south, east, north, centroid_lon, centroid_lat, name, ward, municipality, name_source)`・`buildings(id bigserial pk, run_id, area_id, year, area_m2, prob_mean, geom jsonb)`・`candidates(id text pk, run_id, area_id, class, area_m2, west, south, east, north, centroid_lon, centroid_lat, geom jsonb, evidence jsonb, reason)`・`metrics(run_id pk, body jsonb)`。`class` は CHECK 制約。ローダーは冪等（同じ run_id を入れ直すと置き換える。トランザクション）。表示する現在の run は「最新の created_at」。
+`runs(run_id pk, kind, created_at, model, params jsonb, notes)`・`areas(id pk, run_id, z, x, y, west, south, east, north, centroid_lon, centroid_lat, name, ward, municipality, name_source)`・`buildings(id bigserial pk, run_id, area_id, year, area_m2, prob_mean, geom jsonb)`・`candidates(id text pk, run_id, area_id, class, area_m2, west, south, east, north, centroid_lon, centroid_lat, geom jsonb, evidence jsonb, reason)`・`metrics(run_id pk, body jsonb)`・`panels(id bigserial pk, run_id, area_id, building_id null, candidate_id null, area_m2, prob_mean, geom jsonb)`（§5.1）。`class` は CHECK 制約。ローダーは冪等（同じ run_id を入れ直すと置き換える。トランザクション）。表示する現在の run は「最新の created_at」。
 
 **会話の履歴の表 2 つ**（§2.3。**実装済み**。表 2 つの追加は承認済み〔ユーザー、2026-11-25〕。Go の API にだけ入れる）: `conversations(user_id, id, title, created_at, updated_at)`（主キー `(user_id, id)`。`user_id` は `auth_user.id` への外部キー `conversations_user_fk`・`ON DELETE CASCADE`）と、`conversation_messages(user_id, conversation_id, seq, role, content, results jsonb, tool_calls jsonb, run_created_at)`（主キー `(user_id, conversation_id, seq)`。`conversations` への外部キーで `CASCADE`）。置き場は **`api/internal/store/sql/history.sql`**（Go だけが使う表。`pipeline/sql/` には置かない。`TestSchemaMatchesLoaderCopy` の対象にしない）。Go の API はすでに `schema.sql`・`auth.sql` を `go:embed` し、起動のたびに `ApplySchema` で、1 つのトランザクション・1 つの鍵で適用する（`api/internal/store/schema.go`。冪等）。履歴の `historySQL` は、その並びの `authSQL` のあとに流す（`auth_user` を参照するため、順序が要る）。何度流しても同じになる形（`IF NOT EXISTS`）で、`DROP`・`TRUNCATE` は書かない。設計の説明・書き込みの SQL の形は §2.3.2・§2.3.3。
 
@@ -422,6 +423,18 @@ ToolResult =
 **タイルの縁に接する建物も、同じ決まりで分ける**（改訂 26）。面積と重なりは、タイルの中に見えている部分の値で、面積は実際より小さい場合がある。20 m² の下限も、見えている部分にかける。2 年は同じ縁で切れる。縁に接するか（`edge_touch`）は、根拠の数字に残す。§6.1 の併記 `with_edge`（端の除外だけを外した値）が、この決まりに当たる。理由 `edge`（呼び名「端のため未判定」）は、この決まりでは出ない。前の決まりで作った解析結果（`fr1`）には入っているので、型・DB・API・画面は扱えるままにする。
 
 閾値は `run.json.params` に入れる。**この閾値は未検証の初期値**（正解データで確かめていない）と、UI の「このアプリの精度」に書く。名前に「確定」を使わない。UI の分類は「2014 年は未検出」「未判定」の 2 つ。未判定の 1 件ごとの呼び名は「端のため未判定」（`edge`）「要確認」（`ambiguous`）（呼び名の考え方は [ADR 0011](decisions/0011-class-labels-by-observation.md)）。分類 `existing_omission`（「2014 年も検出」）は、DB・API・型に残るが、この解析は出さず、画面の分類の切り替え・グラフ・分類の説明にも出さない。差し引く建物データを使う方式のコードは残る（`run_postprocess` に `--fixed` を付けないとき。そのときの入口は、建物データに載っていない塊で、`existing_omission` も出る）。
+
+### 5.1 パネル（`pipeline/panels.py`）
+
+2024 年の写真で見つけた屋根の太陽光パネルを、2024 年の建物（§5 の入口と同じ塊）と結びつける。**数えるのは、パネルがある建物の数**（パネルの枚数は数えない）。面積は参考。このアプリの写真でのパネルの精度は「未測定」（§6.3 の値は、別の写真の値）。
+
+- **入力:** 段 1 の推論の出力（`data/townscan/pv1/colab/`。z19 の 2×2 枚を並べた 512 px で、倍率 2.0 の建物の確率と同じ升目）。モデル・版・閾値は `run.json.params.panels` に残す。
+- **芯:** 確率 0.9 以上の画素を、上下左右のつながりでまとめ、面積 2 m² 以上のもの。§6.3 で選んだ設定と同じで、「ある・ない」は芯だけで決める。
+- **形:** 芯を含む、確率 0.5 以上のつながり。芯だけでは実物より小さくなるため（§6.3）、面積と枠にはこの形を使う。芯の無い形は捨てる。0.5 は配布元の設定で、この組み合わせの面積の正しさは測っていない。
+- **パネルがある建物:** 建物の中に、芯が 2 m² 以上入っている建物。芯がいくつもあれば、建物の中の面積を全部足した値で見る。1 つの形が 2 棟にまたがれば、それぞれの建物で判定する。
+- **`panels.geojson` の 1 件:** 建物ごとの「形のうち、建物の中の部分」。形がいくつあっても、建物 1 棟で 1 件にまとめる（離れていれば MultiPolygon）。だから、`building` に番号がある件数が、パネルがある建物の数になる。`properties` は `area_id`・`building`（`buildings_2024.geojson` の中の、その地区での順。0 から）・`candidate_id`（その建物が候補ならその id。違えば null）・`area_m2`・`prob_mean`。パネルがあると判定した建物のどれにもかからない形は、`building`・`candidate_id` を null にして、形の全体を 1 件にする（建物の外の物・建物の見落とし・パネルの間違い。建物の数には入れない）。建物にかかっていても、その建物の中の芯が 2 m² に足りなければ、これに入る。
+- **地区の境で切れた建物:** 地区ごとに 1 棟と数える。建物は地区ごとに取り出し、隣の地区とつなげないため（建物・候補の件数と同じ）。同じ建物を 2 回数えることがある。`fr3` のパネルがある建物では 1 組（`z18-132705-90274` と `z18-132706-90274`）。
+- 建物・候補の決め方は変えない。`panels.geojson` の無い解析結果（`fr2` まで）は、パネルを「調べていない」とし、0 件とは区別する（`run.json.params.panels` の有無で見分ける）。前の `panels.geojson` が残っている出力先に、`--panels` を付けずに作り直すと、何も書かずに止まる。
 
 ## 6. 評価（`pipeline/evaluate.py` → `eval.json`）
 
