@@ -142,9 +142,9 @@ describe('/accuracy', () => {
       expect(panel).toHaveTextContent('調整に使ったデータの値');
       const rows = within(panel).getAllByRole('row').slice(1).map((r) => r.textContent);
       expect(rows).toEqual([
-        '建物の抽出（後の写真・物体単位 F1）0.7940.855',
-        '新築の再現率0.617（1,078 件中 665 件）0.382（68 件中 26 件）',
-        '新築の精度0.787（845 件中 665 件）0.388（67 件中 26 件）',
+        '建物の抽出（後の写真・物体単位 F1）0.7940.8550.825',
+        '新築の再現率0.617（1,078 件中 665 件）0.382（68 件中 26 件）0.397（68 件中 27 件）',
+        '新築の精度0.787（845 件中 665 件）0.388（67 件中 26 件）0.338（80 件中 27 件）',
       ]);
       expect(screen.getByTestId('unmeasured')).toHaveTextContent('まだ測っていません');
       expect(screen.getAllByText('未測定')).toHaveLength(2);

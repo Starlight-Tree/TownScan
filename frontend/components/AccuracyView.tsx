@@ -125,7 +125,7 @@ function ValidationPanel() {
     <section className="panel" aria-labelledby="h-validation">
       <h2 id="h-validation" className="panel__title">別のデータで測った参考値</h2>
       <p className="page__p">
-        <b>調整に使ったデータの値</b>です。このアプリの写真で測った値ではありません。公開データ FOTBCD の検証用の写真（フランスの 3 つの県）で、同じモデルを測りました。倍率と閾値もこのデータで選んだので、初めて見る写真では、これより低いことがあります。
+        <b>調整に使ったデータの値</b>です。このアプリの 12 地区で測った値ではありません。公開データ FOTBCD の検証用の場所（フランスの 3 つの県）で、同じモデルを測りました。最後の列だけは、県 92 の同じ場所を、このアプリと同じ IGN の配信の写真で測った値です。倍率と閾値もこのデータで選んだので、初めて見る写真では、これより低いことがあります。
       </p>
       <div className="table-scroll" role="region" aria-label="参考値の表（横にスクロールできます）" tabIndex={0}>
         <table className="data-table">
@@ -160,7 +160,7 @@ function ValidationPanel() {
         </table>
       </div>
       <p className="page__small">
-        再現率は、正解の新築のうち、「前の写真では未検出」の候補が当たった割合です。精度は、その候補のうち、正解の新築だった割合です。
+        再現率は、正解の新築のうち、「前の写真では未検出」の候補が当たった割合です。精度は、その候補のうち、正解の新築だった割合です。県 92 は、正解の新築が 68 件と少ないので、割合は大まかな目安です。
       </p>
     </section>
   );
