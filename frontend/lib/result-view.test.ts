@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compare, count, countWards, mapFocus, table } from '../tests/fixtures';
+import { compare, count, countWards, countWithPanels, mapFocus, panelCount, table } from '../tests/fixtures';
 import {
   ALL_FILTER,
   RESULT_VIEW_LABELS,
@@ -10,6 +10,9 @@ import {
   isAllFilter,
   isWellFormedResult,
   multiAreaName,
+  selectAreaIn,
+  toggleClass,
+  togglePanels,
   widenFilterFor,
   type MapFilter,
 } from './result-view';
@@ -221,5 +224,65 @@ describe('widenFilterFor（強調・選択する候補が、絞り込みで隠�
     });
     const f = only('uncertain');
     expect(widenFilterFor(f, { class: 'mystery', area_id: 'a1' })).toBe(f);
+  });
+});
+
+describe('パネルがある候補だけ（withPanels）', () => {
+  const panels: MapFilter = { ...ALL_FILTER, withPanels: true };
+
+  it('filterFromResults: 件数も比較も、filter.with_panels が true のときだけ引き継ぐ。無い・false なら、項目を持たない', () => {
+    expect(filterFromResults([countWithPanels])).toEqual(panels);
+    expect(filterFromResults([{ ...compare, filter: { area_id: 'a1', with_panels: true } }])).toEqual({ ...panels, areaId: 'a1' });
+    expect(filterFromResults([{ ...count, filter: { cls: 'uncertain', area_ids: ['a1', 'a2'], scope: '中央区', with_panels: true } }])).toEqual({
+      areaId: '',
+      areaIds: ['a1', 'a2'],
+      scope: '中央区',
+      classes: new Set(['uncertain']),
+      withPanels: true,
+    });
+    for (const r of [count, compare, { ...count, filter: { with_panels: false } }, { ...compare, filter: { with_panels: 'yes' as unknown as boolean } }]) {
+      expect(filterFromResults([r])).not.toHaveProperty('withPanels');
+    }
+  });
+
+  it('filterFromResults: パネルの数の回答（panel_count）は、地区の条件だけを引き継ぐ。候補でない建物も数えているので、withPanels は付けない', () => {
+    expect(filterFromResults([panelCount])).toEqual(ALL_FILTER);
+    expect(filterFromResults([{ ...panelCount, filter: { area_id: 'a1', scope: 'テスト地区 01' } }])).toEqual({ ...ALL_FILTER, areaId: 'a1' });
+    const ward = filterFromResults([{ ...panelCount, filter: { area_ids: ['a1', 'a2'], scope: '中央区' } }]);
+    expect(ward).toEqual({ ...ALL_FILTER, areaIds: ['a1', 'a2'], scope: '中央区' });
+    expect(ward).not.toHaveProperty('withPanels');
+  });
+
+  it('isAllFilter: withPanels があれば「すべて」ではない（「条件を解除」が出る）。ALL_FILTER に戻せば外れる', () => {
+    expect(isAllFilter(panels)).toBe(false);
+    expect(ALL_FILTER).not.toHaveProperty('withPanels');
+  });
+
+  it('togglePanels: 付け外しだけをし、地区・分類は保つ。外したら、項目ごと消える', () => {
+    const f: MapFilter = { areaId: 'a1', classes: new Set(['uncertain']) };
+    expect(togglePanels(f)).toEqual({ ...f, withPanels: true });
+    expect(togglePanels(togglePanels(f))).toEqual(f);
+    expect(togglePanels(togglePanels(f))).not.toHaveProperty('withPanels');
+  });
+
+  it('分類・地区を替えても保つ。地区を 1 つ選ぶと、複数の地区の条件だけが消える', () => {
+    expect(toggleClass(panels, 'uncertain').withPanels).toBe(true);
+    expect(selectAreaIn({ ...panels, areaIds: ['a1', 'a2'], scope: '中央区' }, 'a1')).toEqual({ ...panels, areaId: 'a1' });
+    expect(selectAreaIn({ ...ALL_FILTER, areaId: 'a1' }, '')).toEqual(ALL_FILTER);
+    expect(selectAreaIn({ ...ALL_FILTER, areaId: 'a1' }, '')).not.toHaveProperty('withPanels');
+  });
+
+  it('widenFilterFor: パネルがある候補なら保つ。無い・分からない候補なら外す（地区・分類は、いまのまま）', () => {
+    const inside = { class: 'uncertain', area_id: 'a1' };
+    expect(widenFilterFor(panels, { ...inside, has_panel: true })).toBe(panels);
+    for (const candidate of [{ ...inside, has_panel: false }, inside]) {
+      const f = widenFilterFor({ ...panels, areaId: 'a1' }, candidate);
+      expect(f).toEqual({ ...ALL_FILTER, areaId: 'a1' });
+      expect(f).not.toHaveProperty('withPanels');
+    }
+  });
+
+  it('widenFilterFor: 地区の外の、パネルがある候補なら、地区だけを全地区に戻す', () => {
+    expect(widenFilterFor({ ...panels, areaId: 'a1' }, { class: 'uncertain', area_id: 'a2', has_panel: true })).toEqual(panels);
   });
 });

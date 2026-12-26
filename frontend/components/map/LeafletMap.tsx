@@ -5,7 +5,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type { AreaSummary, CandidateClass, CandidateFeature } from '../../lib/api-types';
+import type { AreaSummary, CandidateClass, CandidateFeature, PanelFeature } from '../../lib/api-types';
 import { CLASS_INFO, classText, isCandidateClass } from '../../lib/classes';
 import {
   areasBBox,
@@ -35,6 +35,8 @@ export interface LeafletMapProps {
   areas: AreaSummary[];
   features: CandidateFeature[];
   showFrames: boolean;
+  /** 太陽光パネルの形（水色の枠）。候補の形と同じ縮尺から描く。描かないときは渡さない */
+  panels?: PanelFeature[];
   selectedId: string | null;
   highlightIds: ReadonlySet<string>;
   focus: MapFocus | null;
@@ -183,7 +185,7 @@ function markerIcon(cls: CandidateClass, mark: Mark, plain: boolean): L.DivIcon 
 }
 
 export default function LeafletMap(props: LeafletMapProps) {
-  const { base, areas, features, showFrames, selectedId, highlightIds, focus } = props;
+  const { base, areas, features, showFrames, panels, selectedId, highlightIds, focus } = props;
   // 回答の中の図か。地図を作るときの値で決める（あとから替えない）
   const [guardWheel] = useState(props.guardWheel === true);
   const [plain] = useState(props.plain === true);
@@ -306,6 +308,8 @@ export default function LeafletMap(props: LeafletMapProps) {
     // 選択・強調の輪は専用の pane（印・輪郭の overlayPane=400 より下）に描く。縮小表示のあいだ輪郭のグループが地図から外れていると、
     // 輪を作った順が輪郭より後になり、拡大したとき輪が候補の縁と本線の上に出てしまう。pane で、描く順に依らず重なりを固定する
     map.createPane('ring').style.zIndex = '399';
+    // パネルの枠は、候補の形（400）より上、印（600）より下。選択・強調で候補の形が手前に来ても、隠れない
+    map.createPane('panels').style.zIndex = '450';
     mapRef.current = map;
     fittedRef.current = false;
     const onZoomEnd = () => callbacks.current.onZoom(map.getZoom());
@@ -530,6 +534,30 @@ export default function LeafletMap(props: LeafletMapProps) {
       entriesRef.current = new Map();
     };
   }, [features, themeVersion, refreshKeys, plain]);
+
+  // ---- 太陽光パネルの枠（縁 → 水色の線）。押せない: クリックは、下の候補の形が受ける ----
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !panels || panels.length === 0) return;
+    const group = L.layerGroup();
+    const casing = readCssColor('--frame-casing');
+    const line = readCssColor('--frame-panel');
+    for (const p of panels) {
+      const latlngs = toLatLngs(p.geometry) as L.LatLngExpression[][];
+      L.polygon(latlngs, { pane: 'panels', color: casing, weight: 6, fill: false, interactive: false }).addTo(group);
+      L.polygon(latlngs, { pane: 'panels', color: line, weight: 3, fillColor: line, fillOpacity: 0.2, interactive: false }).addTo(group);
+    }
+    const sync = () => {
+      if (map.getZoom() >= POLYGON_MIN_ZOOM) group.addTo(map);
+      else group.remove();
+    };
+    sync();
+    map.on('zoomend', sync);
+    return () => {
+      map.off('zoomend', sync);
+      group.remove();
+    };
+  }, [panels]);
 
   // ---- 選択・強調の見た目 ----
   // 輪（黄色）→ 縁 → 本線の順に重ねる。縁を間に挟むので、ライト・ダークのどちらの線の色も、黄色の上で見分けられる

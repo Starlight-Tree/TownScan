@@ -60,3 +60,12 @@ describe('compareSummary', () => {
     expect(compareSummary(odd)?.lead).toBe('どの地区にも、候補はありません。');
   });
 });
+
+describe('パネルがある候補だけの比較（filter.with_panels）', () => {
+  it('主語を「パネルがある候補」にする。0 件のとき、候補そのものが無いとは言わない', () => {
+    expect(compareSummary({ ...SAMPLE, filter: { with_panels: true } })?.lead).toBe('パネルがある候補が最も多いのは薄場一丁目で、6 件です。');
+    expect(compareSummary({ ...SAMPLE, filter: { with_panels: true, cls: 'confirmed_new' } })?.lead).toBe('「2014 年は未検出」でパネルがある候補が最も多いのは薄場一丁目で、3 件です。');
+    const none: CompareResult = { ...SAMPLE, filter: { with_panels: true }, items: [item('A', { total: 0 })] };
+    expect(compareSummary(none)?.lead).toBe('どの地区にも、パネルがある候補はありません。');
+  });
+});

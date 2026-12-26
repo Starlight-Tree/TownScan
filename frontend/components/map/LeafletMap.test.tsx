@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import L from 'leaflet';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CandidateFeature } from '../../lib/api-types';
-import { areas } from '../../tests/fixtures';
+import { areas, panelShapes } from '../../tests/fixtures';
 import { nextNonce } from '../../lib/map-config';
 import LeafletMap, { type LeafletMapProps } from './LeafletMap';
 
@@ -1223,5 +1223,39 @@ describe('回答の中の図（guardWheel）: ホイールで、ページのス�
       fireEvent.focusIn(host);
       fireEvent.focusOut(host, { relatedTarget: null });
     }).not.toThrow();
+  });
+});
+
+describe('パネルの枠（太陽光パネルの形）', () => {
+  const paths = (container: HTMLElement) => Array.from(container.querySelectorAll('.leaflet-panels-pane path'));
+
+  it('拡大しているとき、縁 + 水色の 2 本ずつで、候補の形より上の pane に描く。押せない（クリックは下の候補へ通る）', () => {
+    const { container } = render(<LeafletMap {...props({ panels: panelShapes.features })} />);
+    expect(paths(container)).toHaveLength(8);
+    expect(paths(container).map((p) => p.getAttribute('stroke')).slice(0, 2)).toEqual(['var(--frame-casing)', 'var(--frame-panel)']);
+    for (const p of paths(container)) expect(p).not.toHaveClass('leaflet-interactive');
+    // 候補の形（overlayPane は Leaflet の CSS の 400）より上、印（markerPane は 600）より下
+    const z = Number(container.querySelector<HTMLElement>('.leaflet-panels-pane')!.style.zIndex);
+    expect(z).toBeGreaterThan(400);
+    expect(z).toBeLessThan(600);
+    // 候補の形は、今までどおり
+    expect(container.querySelectorAll('.leaflet-overlay-pane path')).toHaveLength(8);
+  });
+
+  it('候補が印で出る縮尺（z17 未満）では描かず、拡大すると描く', () => {
+    const { container, rerender } = render(<LeafletMap {...props({ areas: wideAreas, panels: panelShapes.features })} />);
+    expect(container.querySelectorAll('.leaflet-marker-icon')).toHaveLength(3);
+    expect(paths(container)).toHaveLength(0);
+    act(() => rerender(<LeafletMap {...props({ areas: wideAreas, panels: panelShapes.features, focus: { bbox: [130.7, 32.8, 130.701, 32.801], ids: [], nonce: nextNonce() } })} />));
+    expect(paths(container)).toHaveLength(8);
+  });
+
+  it('渡さなければ描かない。外すと消える', () => {
+    const { container, rerender } = render(<LeafletMap {...props()} />);
+    expect(paths(container)).toHaveLength(0);
+    rerender(<LeafletMap {...props({ panels: panelShapes.features })} />);
+    expect(paths(container)).toHaveLength(8);
+    rerender(<LeafletMap {...props()} />);
+    expect(paths(container)).toHaveLength(0);
   });
 });

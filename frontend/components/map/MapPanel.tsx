@@ -2,7 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { AreaSummary, CandidateClass, CandidateFeature } from '../../lib/api-types';
+import { getPanelsGeoJson } from '../../lib/api';
+import type { AreaSummary, CandidateClass, CandidateFeature, PanelFeature } from '../../lib/api-types';
 import { isCandidateClass } from '../../lib/classes';
 import { formatNumber } from '../../lib/format';
 import {
@@ -15,11 +16,11 @@ import {
   type MapFocus,
   type TileStatus,
 } from '../../lib/map-config';
-import type { AsyncState } from '../../lib/use-api';
+import { useAsync, type AsyncState } from '../../lib/use-api';
 import { ClassBadge } from '../ClassBadge';
-import { allClassesShown } from '../chart/area-stats';
+import { allClassesShown, countsOf, panelsExamined } from '../chart/area-stats';
 import { CandidateList } from './CandidateList';
-import { ALL_FILTER, areaScopeIds, multiAreaName, type MapFilter } from '../../lib/result-view';
+import { ALL_FILTER, areaScopeIds, multiAreaName, selectAreaIn, type MapFilter } from '../../lib/result-view';
 import { SummaryStrip } from './SummaryStrip';
 
 // Leaflet は window を触るので、サーバー側では読み込まない
@@ -72,10 +73,15 @@ const TILE_NOTICE: Record<TileStatus, string | null> = {
 /** 回答の中の地図は、地区の枠を押しても絞り込まない（戻す操作を置いていないため。絞り込みは「拡大」の地図で） */
 const ignoreAreaSelect = () => {};
 
+const NO_PANELS: PanelFeature[] = [];
+/** パネルの形を読まないとき。終わらない読み込みにして、状態を動かさない */
+const notLoaded = () => new Promise<never>(() => {});
+
 export function MapPanel(props: Props) {
   const { areas, areasState, candidatesState, focus, selectedId, highlightIds } = props;
   const [base, setBase] = useState<BaseLayerId>('photo2024');
   const [showFrames, setShowFrames] = useState(true);
+  const [showPanels, setShowPanels] = useState(true);
   const [tileStatus, setTileStatus] = useState<TileStatus>('ok');
   const [zoom, setZoom] = useState(0);
   const [localFocus, setLocalFocus] = useState<MapFocus | null>(null);
@@ -88,6 +94,7 @@ export function MapPanel(props: Props) {
   };
   const areaId = filter.areaId;
   const visible = filter.classes;
+  const withPanels = filter.withPanels === true;
   // 対象の地区の集合（全地区なら null）。単一の地区も、複数の地区（区など）も、同じ集合で絞る
   const scope = useMemo(() => areaScopeIds(filter), [filter]);
   const multiName = multiAreaName(filter);
@@ -118,6 +125,13 @@ export function MapPanel(props: Props) {
     }
   }
 
+  // パネルの枠。パネルを調べた解析結果の、拡大ビューの地図だけ（回答の中の図では、読み込みもしない）。調べたのは 2024 年の写真だけなので、2014 年の写真には描かない
+  const examined = panelsExamined(areas);
+  const withPanelShapes = examined && !props.inline;
+  const { state: panelsState } = useAsync((signal) => (withPanelShapes ? getPanelsGeoJson(signal) : notLoaded()), [withPanelShapes ? 1 : 0]);
+  const panelsDrawable = showPanels && base !== 'photo2014';
+  const panels = panelsDrawable && panelsState.status === 'ready' ? panelsState.data.features : NO_PANELS;
+
   const allFeatures = candidatesState.status === 'ready' ? candidatesState.data : null;
   // 選択中の候補は、絞り込みで地図から外れていても、地図の候補データにあればカードに出す
   const selectedFeature = useMemo(
@@ -128,8 +142,10 @@ export function MapPanel(props: Props) {
   const selectedCard = props.onComparePhotos ? selectedFeature : null;
   const features = useMemo(() => {
     if (!allFeatures) return [];
-    return allFeatures.filter((f) => visible.has(f.properties.class) && (scope === null || scope.has(f.properties.area_id)));
-  }, [allFeatures, visible, scope]);
+    return allFeatures.filter(
+      (f) => visible.has(f.properties.class) && (scope === null || scope.has(f.properties.area_id)) && (!withPanels || f.properties.has_panel === true),
+    );
+  }, [allFeatures, visible, scope, withPanels]);
 
   /** 対象の地区が収まる範囲へ、地図を寄せる。地区の一覧に無ければ、動かさない */
   const fitTo = (target: ReadonlySet<string> | null) => {
@@ -140,8 +156,7 @@ export function MapPanel(props: Props) {
   const onAreaChange = (id: string) => {
     // 複数の地区の項目は、いまの条件の表示。選び直しても何も変えない
     if (id === MULTI_AREA_VALUE) return;
-    // 単一の地区（または全地区）へ変える。複数の地区の条件（areaIds・scope）は、ここで消す
-    const next: MapFilter = { areaId: id, classes: filter.classes };
+    const next = selectAreaIn(filter, id);
     changeFilter(next);
     // 詳細は地図に重ならず、拡大ビューの別の画面に出る。右端をあける必要は無い。「すべて」へ戻したときは、全地区が収まる範囲へ
     fitTo(areaScopeIds(next));
@@ -166,7 +181,10 @@ export function MapPanel(props: Props) {
 
   // 一覧の API が受ける分類は 1 つだけ。2 分類を表示しているときは、一覧は分類で絞れない（一覧の見出しで言う）
   const onlyClass: CandidateClass | null = visible.size === 1 ? ([...visible][0] ?? null) : null;
-  const notice = base === 'std' ? null : TILE_NOTICE[tileStatus];
+  const tileNotice = base === 'std' ? null : TILE_NOTICE[tileStatus];
+  // パネルの形の読み込みの失敗は、地図を止めず、下の帯に 1 文だけ出す
+  const panelNotice = panelsDrawable && panelsState.status === 'error' ? `パネルの枠を読み込めませんでした（${panelsState.error.message}）。` : null;
+  const notice = [tileNotice, panelNotice].filter(Boolean).join('') || null;
 
   // 読み込み中・失敗は、地図の上に小さく 1 つだけ重ねる（地図を覆わない）。候補と地区の一覧が両方失敗したら、1 つにまとめて、再試行で両方を取り直す
   const candidatesError = candidatesState.status === 'error' ? candidatesState.error : null;
@@ -206,6 +224,12 @@ export function MapPanel(props: Props) {
           <input type="checkbox" checked={showFrames} onChange={(e) => setShowFrames(e.target.checked)} />
           解析した地区の枠
         </label>
+        {examined && (
+          <label className="check">
+            <input type="checkbox" checked={showPanels} disabled={base === 'photo2014'} onChange={(e) => setShowPanels(e.target.checked)} />
+            パネルの枠
+          </label>
+        )}
         <div className="map-toolbar__group map-toolbar__group--area">
           <label htmlFor={areaSelectId} className="map-toolbar__label">
             地区
@@ -221,7 +245,7 @@ export function MapPanel(props: Props) {
             <option value="">すべて（{areas.length} 地区）</option>
             {areas.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name}（{a.ward}）　{formatNumber(a.counts.total)} 件
+                {a.name}（{a.ward}）　{formatNumber((countsOf(a, withPanels) ?? a.counts).total)} 件
               </option>
             ))}
           </select>
@@ -248,6 +272,7 @@ export function MapPanel(props: Props) {
           areas={areas}
           features={features}
           showFrames={showFrames}
+          panels={panels}
           selectedId={selectedId}
           highlightIds={highlightIds}
           focus={activeFocus}
@@ -318,23 +343,31 @@ export function MapPanel(props: Props) {
             </button>
           )}
           <span className="map-status__hint">印・形を選ぶと「写真を比べる」が出ます。</span>
-          {props.inline && !allClassesShown(visible) && <span className="map-status__note">一部の候補に絞って表示しています。</span>}
+          {props.inline && (!allClassesShown(visible) || withPanels) && <span className="map-status__note">一部の候補に絞って表示しています。</span>}
+          {panels.length > 0 && zoom >= POLYGON_MIN_ZOOM && (
+            <span className="map-status__hint">水色の枠は、モデルが見つけたパネルです（見まちがいや見落としがありえます）。</span>
+          )}
+          {withPanelShapes && base === 'photo2014' && <span className="map-status__hint">パネルは 2024 年の写真だけで調べています。</span>}
           {/* いつも描き、文だけを替える。読み上げは、いつも DOM にある領域の文が替わったときが確実（文と同時に挿入された領域は、読まれないことがある）。空のあいだは、何も見えず、場所も取らない */}
           <span className="map-status__note" role="status">
             {notice}
           </span>
           {zoom > 0 && zoom < POLYGON_MIN_ZOOM && features.length > 0 && (
-            <span className="map-status__note map-status__note--soft">候補は印で表示しています。拡大すると建物の形が見えます。</span>
+            <span className="map-status__note map-status__note--soft">候補は印で表示しています。拡大すると建物の形{panels.length > 0 && 'とパネルの枠'}が見えます。</span>
           )}
           {candidatesState.status === 'ready' && features.length === 0 && (
             <span className="map-status__note">
-              {candidatesState.data.length === 0 ? '表示できる候補がありません。' : `条件に合う候補がありません${props.inline ? '' : '（分類の選択を確かめてください）'}。`}
+              {candidatesState.data.length === 0
+                ? '表示できる候補がありません。'
+                : withPanels && !examined
+                  ? 'この解析結果では、太陽光パネルを調べていません。'
+                  : `条件に合う候補がありません${props.inline ? '' : `（分類${withPanels ? 'とパネル' : ''}の選択を確かめてください）`}。`}
             </span>
           )}
         </p>
       </div>
 
-      {!props.inline && <CandidateList areaId={listAreaId} multiArea={multiArea} cls={onlyClass} onSelect={props.onOpen} />}
+      {!props.inline && <CandidateList areaId={listAreaId} multiArea={multiArea} cls={onlyClass} withPanels={filter.withPanels} onSelect={props.onOpen} />}
     </div>
   );
 }

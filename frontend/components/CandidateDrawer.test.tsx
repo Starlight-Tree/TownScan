@@ -231,7 +231,7 @@ describe('候補の詳細（結果領域の「写真の比較」に埋め込む�
     const imgs = await screen.findAllByRole('img');
     expect(imgs.map((i) => i.getAttribute('src'))).toEqual([
       '/api/candidates/c-1-2-1/image?year=2014&size=512',
-      '/api/candidates/c-1-2-1/image?year=2024&size=512',
+      '/api/candidates/c-1-2-1/image?year=2024&size=512&panels=true',
     ]);
   });
 
@@ -252,5 +252,53 @@ describe('候補の詳細（結果領域の「写真の比較」に埋め込む�
       expect(body).not.toMatch(/z-index/);
       expect(body).not.toMatch(/box-shadow/);
     }
+  });
+});
+
+describe('屋根の太陽光パネル', () => {
+  const show = async (over: Partial<typeof detail>) => {
+    fetchMock.mockResolvedValue(jsonResponse({ ...detail, ...over }));
+    render(<CandidateDrawer candidateId="c-1-2-1" onShowOnMap={() => {}} />);
+    return screen.findByRole('region', { name: '屋根の太陽光パネル' });
+  };
+  const NOTE = '見まちがいや見落としがありえます（検出の正しさは測っていません）。';
+  const urls = () => screen.getAllByRole('img').map((i) => i.getAttribute('src'));
+  const toggle = () => screen.queryByRole('checkbox', { name: 'モデルが見つけたパネル（2024 年の写真だけ）' });
+  const PHOTO_2014 = '/api/candidates/c-1-2-1/image?year=2014&size=512';
+  const PHOTO_2024 = '/api/candidates/c-1-2-1/image?year=2024&size=512';
+
+  it('見つけた候補: 面積（整数の参考値）と、正しさを測っていないこと。写真の節の次に置く', async () => {
+    const section = await show({ panel: { area_m2: 178.09 } });
+    expect(section).toHaveTextContent('モデルが 2024 年の写真から見つけました。面積は約 178 m²（参考値）。');
+    expect(section).toHaveTextContent(NOTE);
+    expect(section.previousElementSibling).toBe(screen.getByRole('region', { name: '2014 年と 2024 年の写真' }));
+  });
+
+  it('見つけていない候補（null）: 無いとは言い切らない。写真の凡例は出さない', async () => {
+    const section = await show({ panel: null });
+    expect(section).toHaveTextContent('モデルは 2024 年の写真から見つけていません。');
+    expect(section).toHaveTextContent(NOTE);
+    expect(section).not.toHaveTextContent('m²');
+    expect(toggle()).toBeNull();
+    expect(screen.queryByText('この候補')).not.toBeInTheDocument();
+  });
+
+  it('項目が無い（調べていない解析結果）: 調べていないとだけ言う。写真の凡例は出さない', async () => {
+    const section = await show({});
+    expect(section).toHaveTextContent('この解析結果では調べていません。');
+    expect(section).not.toHaveTextContent('見つけ');
+    expect(section).not.toHaveTextContent('見まちがい');
+    expect(toggle()).toBeNull();
+  });
+
+  it('写真の下に、候補の線とパネルの線の凡例。パネルの側はチェックボックスで、外すと枠の無い写真に替わる（2014 年の写真は変わらない）', async () => {
+    await show({ panel: { area_m2: 178.09 } });
+    expect(screen.getByText('この候補').querySelector('.line-key')).toHaveAttribute('data-class', 'confirmed_new');
+    expect(toggle()).toBeChecked();
+    expect(urls()).toEqual([PHOTO_2014, `${PHOTO_2024}&panels=true`]);
+    await userEvent.click(toggle()!);
+    expect(urls()).toEqual([PHOTO_2014, PHOTO_2024]);
+    await userEvent.click(toggle()!);
+    expect(urls()).toEqual([PHOTO_2014, `${PHOTO_2024}&panels=true`]);
   });
 });

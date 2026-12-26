@@ -29,6 +29,7 @@ import { CandidateFeaturesContext } from '../lib/candidates-context';
 import { AnswerFigure, type FigureActions, type FigureData } from './AnswerFigure';
 import { CandidateDrawer } from './CandidateDrawer';
 import { AreaChartView } from './chart/AreaChartView';
+import { PanelChartView } from './chart/PanelChartView';
 import { ChatPanel } from './chat/ChatPanel';
 import type { ChatActions } from './chat/types';
 import { ExpandedView } from './ExpandedView';
@@ -256,6 +257,13 @@ export function HomeClient() {
 
   const chatHidden = current !== undefined && !showChat;
 
+  // グラフの画面。候補のグラフとパネルのグラフを縦に並べる。パネルについての回答なら、パネルを上に（並びは回答で決まる）
+  const charts = current && [
+    <AreaChartView key="candidates" areas={areas} filter={current.filter} onFilterChange={changeFilter} onShowMap={showMap} />,
+    <PanelChartView key="panels" areas={areas} filter={current.filter} onFilterChange={changeFilter} />,
+  ];
+  if (current?.panelsFirst) charts?.reverse();
+
   /**
    * タブの帯から選ぶ。チャットのタブは、チャットを見せるだけ（拡大ビューは開いたまま）。
    * ほかは、その画面を選ぶ。拡大ビューがまだ開いていないとき（最初の画面など）は、回答を持たない拡大ビュー（全地区）を、その画面で開く（押したタブへ、閉じたあとのフォーカスを戻す）
@@ -344,7 +352,7 @@ export function HomeClient() {
                     onClearSelection={closeDrawer}
                   />
                 ),
-                chart: <AreaChartView areas={areas} filter={current.filter} onFilterChange={changeFilter} onShowMap={showMap} />,
+                chart: charts,
                 photos: (
                   <PhotosPanel
                     selected={current.selected}

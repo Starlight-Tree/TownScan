@@ -61,7 +61,7 @@ vi.mock('./chart/AreaChartView', () => ({
 }));
 
 const answer = { id: 'm7', results: [count] };
-const state: AnswerView = { view: 'map', filter: ALL_FILTER, highlightIds: NO_IDS, selected: null, mapFocus: null, pendingFocusId: null };
+const state: AnswerView = { view: 'map', filter: ALL_FILTER, highlightIds: NO_IDS, selected: null, mapFocus: null, pendingFocusId: null, panelsFirst: false };
 
 const ready = { status: 'ready' } as const;
 function data(over: Partial<FigureData> = {}): FigureData {

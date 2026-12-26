@@ -70,6 +70,11 @@ export function classText(cls: CandidateClass, reason?: string): string {
   return held ?? CLASS_INFO[cls].short;
 }
 
+/** パネルがある候補だけに絞ったときの、候補の呼び名（API の題と同じ言い方） */
+export function panelCandidateName(cls: CandidateClass | null): string {
+  return cls ? `「${CLASS_INFO[cls].short}」でパネルがある候補` : 'パネルがある候補';
+}
+
 export function isCandidateClass(value: unknown): value is CandidateClass {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(CLASS_INFO, value);
 }

@@ -18,6 +18,7 @@ import { formatSentAt } from '../../lib/sentAt';
 import { useHealth } from '../HealthProvider';
 import { useHistory } from '../HistoryProvider';
 import { usePublishConversationStatus, useRegisterConversationOpen, useRegisterNewConversation } from '../NewConversation';
+import { panelsExamined } from '../chart/area-stats';
 import { TILE_SIDE_TEXT } from './area-scale';
 import { ClassDefinitions } from './ClassGuide';
 import { Composer } from './Composer';
@@ -129,6 +130,7 @@ export function ChatPanel({ actions, renderFigure, onNewConversation, onAnswer }
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const { areas } = useAreas();
   // 会話の履歴（ログイン中だけ。ログインしていなければ、ここの値は使わず、履歴の API も /api/auth/token も呼ばない）
   const history = useHistory();
   const historyRef = useRef(history);
@@ -442,7 +444,7 @@ export function ChatPanel({ actions, renderFigure, onNewConversation, onAnswer }
   const lastAnswer = !sending && !failure && lastEntry?.role === 'assistant' ? lastEntry : null;
   const switches =
     lastAnswer && runCheck(lastAnswer, currentRun) === 'fresh'
-      ? planAnswer(lastAnswer.results ?? []).switches.filter((s) => s.kind !== 'show' || !revealed.has(`${lastAnswer.id}:${s.index}`))
+      ? planAnswer(lastAnswer.results ?? [], panelsExamined(areas)).switches.filter((s) => s.kind !== 'show' || !revealed.has(`${lastAnswer.id}:${s.index}`))
       : [];
 
   // 開き直した会話に、別の解析結果に基づく回答があるか（health の読み込みを待っている間は、注意書きは出さない）

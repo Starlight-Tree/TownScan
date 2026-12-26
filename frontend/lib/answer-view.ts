@@ -35,6 +35,8 @@ export interface AnswerView {
   mapFocus: MapFocus | null;
   /** 詳細を開いたとき、地図の候補データにまだ形が無ければ、詳細が届いてから寄せる候補 */
   pendingFocusId: string | null;
+  /** グラフの画面で、パネルのグラフを候補のグラフより上に置くか。パネルについての回答なら true。回答で決まり、絞り込みを替えても変わらない */
+  panelsFirst: boolean;
 }
 
 /** 状態を持つ回答（チャットの回答 1 件）。results は、その回答の道具の結果 */
@@ -102,6 +104,11 @@ function selectCandidate(state: AnswerView, id: string, focus: boolean, ctx: Ans
   };
 }
 
+/** パネルについての回答か（パネルの数、またはパネルがある候補だけの件数・比較がある） */
+function isAboutPanels(results: readonly ToolResult[]): boolean {
+  return results.some((r) => r.type === 'panel_count' || ((r.type === 'count' || r.type === 'compare') && r.filter?.with_panels === true));
+}
+
 /**
  * 回答の結果から決める、はじめて開くときの状態（絞り込みは「回答の条件」、強調・選択は map_focus・検出画像の候補。寄せ先は、それらの範囲か、条件の地区）。
  * 回答が届いたことでは、何も開かず、何も替えない。ここは、その回答の拡大ビューを、はじめて開くときだけ使う
@@ -116,6 +123,7 @@ export function initialAnswerView(results: readonly ToolResult[], ctx: AnswerCon
     selected: null,
     mapFocus: null,
     pendingFocusId: null,
+    panelsFirst: isAboutPanels(readable),
   };
   // 地図の表示（最後のもの）: 候補を強調し、その範囲へ寄せる。強調する候補が、絞り込みで隠れないように広げる
   const focus = [...readable].reverse().find((r) => r.type === 'map_focus' && isShowableMapFocus(r));
@@ -248,8 +256,11 @@ export interface AnswerPlan {
   switches: DisplaySwitch[];
 }
 
-/** 回答の結果から、出す表示（1 つ）と、切り替えの候補を決める。同じ結果の組には、いつも同じ答えを返す */
-export function planAnswer(results: readonly ToolResult[]): AnswerPlan {
+/**
+ * 回答の結果から、出す表示（1 つ）と、切り替えの候補を決める。同じ結果の組には、いつも同じ答えを返す。
+ * panelsOnMap は、地図とグラフにパネルを出せるか（地区の一覧にパネルの数があるか）。出せなければ、パネルの数の回答から、地図・グラフを勧めない
+ */
+export function planAnswer(results: readonly ToolResult[], panelsOnMap = true): AnswerPlan {
   const ranked = results
     .flatMap((result, index) => {
       const rank = displayRank(result);
@@ -280,13 +291,12 @@ export function planAnswer(results: readonly ToolResult[]): AnswerPlan {
   }
 
   const r = first.result;
-  if (r.type === 'count') {
+  if (r.type === 'count' || (r.type === 'panel_count' && panelsOnMap)) {
     open('map');
     open('chart');
   } else if (r.type === 'table') {
     open('map', { type: 'candidates', ids: r.rows.map((row) => row.id as string) });
   } else if (r.type !== 'map_focus' && r.type !== 'panel_count') {
-    // パネルは、まだ地図とグラフに無いので、同じ対象の地図・グラフを勧めない
     open('map');
   }
 
@@ -321,9 +331,9 @@ export function detailLoaded(state: AnswerView, detail: CandidateDetail): Answer
   return { ...state, pendingFocusId: null, mapFocus: fit(detail.bbox, [detail.id]) };
 }
 
-/** 詳細の「地図で見る」: 詳細の分類・地区で絞り込みを広げ（地図の候補データに無い候補でも、詳細は届いている）、その候補へ寄せて、地図へ */
+/** 詳細の「地図で見る」: 詳細の分類・地区・パネルの有無で絞り込みを広げ（地図の候補データに無い候補でも、詳細は届いている）、その候補へ寄せて、地図へ */
 export function showDetailOnMap(state: AnswerView, detail: CandidateDetail): AnswerView {
-  return { ...state, filter: widenFilterFor(state.filter, detail), mapFocus: fit(detail.bbox, [detail.id]), view: 'map' };
+  return { ...state, filter: widenFilterFor(state.filter, { ...detail, has_panel: !!detail.panel }), mapFocus: fit(detail.bbox, [detail.id]), view: 'map' };
 }
 
 /** グラフの「地図で見る」: 地図へ切り替え、いまの条件の地区（なければ全地区）が収まる範囲へ寄せる */

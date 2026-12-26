@@ -4,14 +4,15 @@ import { useId, type CSSProperties } from 'react';
 import type { AreaSummary, CandidateClass } from '../../lib/api-types';
 import { CLASS_INFO, CLASS_ORDER } from '../../lib/classes';
 import { formatNumber } from '../../lib/format';
-import { areaScopeIds, isAllFilter, multiAreaName, toggleClass, type MapFilter } from '../../lib/result-view';
+import { areaScopeIds, isAllFilter, multiAreaName, selectAreaIn, toggleClass, type MapFilter } from '../../lib/result-view';
 import { ClassSwatch } from '../ClassBadge';
-import { allClassesShown, buildRows, type AreaRow } from './area-stats';
+import { allClassesShown, buildRows, panelsExamined, type AreaRow } from './area-stats';
+import { ChartRow } from './ChartRow';
 
 interface Props {
   areas: AreaSummary[];
   /**
-   * 地図・チャットと共有する絞り込み（地区・分類）。行を選ぶと地区の絞り込みを、凡例を押すと分類の絞り込みを変える。
+   * 地図・チャットと共有する絞り込み（地区・分類・パネル）。行を選ぶと地区の絞り込みを、凡例を押すと分類の絞り込みを変える。
    * 複数の地区（区など。areaIds）の条件のときは、その地区の行だけを出し、行を押すと 1 つの地区に絞り直す
    */
   filter: MapFilter;
@@ -52,15 +53,17 @@ export function AreaChartView({ areas, filter, onFilterChange, onShowMap, inline
   // 複数の地区（区など）の条件のときだけ、行をその地区に限る。単一の地区は、全行を出して、選んだ行を目立たせる（押し直すと戻せる）
   const multiName = multiAreaName(filter);
   const multiIds = multiName === null ? null : areaScopeIds(filter);
-  const rows = buildRows(areas, classes).filter((r) => multiIds === null || multiIds.has(r.area.id));
+  const rows = buildRows(areas, classes, filter.withPanels).filter((r) => multiIds === null || multiIds.has(r.area.id));
   const scale = Math.max(1, ...rows.map((r) => Math.max(r.total, r.stack)));
   // 0 件の地区は、棒が空の行を並べず、1 行にまとめる（縦に長くなり、件数のある地区が埋もれる）。選んでいる地区は、押し直して戻せるよう、0 件でも行に残す
   const barRows = rows.filter((r) => r.total > 0 || r.area.id === areaId);
   const zeroRows = rows.filter((r) => r.total <= 0 && r.area.id !== areaId);
   const empty = areas.length === 0;
+  // 「パネルがある候補だけ」の条件なのに、パネルを調べていない解析結果。0 件の行を並べず、調べていないと言う
+  const unexamined = filter.withPanels === true && !panelsExamined(areas);
 
   // 複数の地区の条件（areaIds・scope）は、1 つの地区を選んだ時点で消す（フィルターを丸ごと写さない）
-  const selectArea = (id: string) => onFilterChange({ areaId: areaId === id ? '' : id, classes });
+  const selectArea = (id: string) => onFilterChange(selectAreaIn(filter, areaId === id ? '' : id));
 
   return (
     // 外側の tabpanel は「グラフ」。ここは見出しの名前（「地区ごとの件数」）で、重ならない名前にする。
@@ -88,9 +91,9 @@ export function AreaChartView({ areas, filter, onFilterChange, onShowMap, inline
         </p>
       </header>
 
-      {empty ? (
+      {empty || unexamined ? (
         <p className="empty-note" role="status">
-          表示できる地区がありません
+          {empty ? '表示できる地区がありません' : 'この解析結果では、太陽光パネルを調べていません。'}
         </p>
       ) : (
         <>
@@ -112,10 +115,10 @@ export function AreaChartView({ areas, filter, onFilterChange, onShowMap, inline
             </>
           )}
           {/* 回答の中の図は凡例が無いので、絞り込んでいるときは、そのことを言う */}
-          {inline && !allClassesShown(classes) && <p className="area-chart__gloss">一部の候補に絞って表示しています。</p>}
+          {inline && (!allClassesShown(classes) || filter.withPanels) && <p className="area-chart__gloss">一部の候補に絞って表示しています。</p>}
           {onShowMap && !isAllFilter(filter) && (
             <div className="area-chart__linked">
-              <span>いまの絞り込み{inline ? '' : '（地区・分類）'}は、地図にも反映されています。</span>
+              <span>いまの絞り込み{inline ? '' : `（地区・分類${filter.withPanels ? '・パネルがある候補だけ' : ''}）`}は、地図にも反映されています。</span>
               <button type="button" className="btn btn--small" onClick={onShowMap}>
                 地図で見る
               </button>
@@ -130,47 +133,33 @@ export function AreaChartView({ areas, filter, onFilterChange, onShowMap, inline
             <>
               {barRows.length > 0 && (
               <ol className="area-chart__rows">
-                {barRows.map((row) => {
-                  const selected = row.area.id === areaId;
-                  return (
-                    <li key={row.area.id}>
-                      <button
-                        type="button"
-                        className="area-chart__row"
-                        aria-pressed={selected}
-                        aria-label={inline ? `${row.area.name}（${row.area.ward}）、${formatNumber(row.total)} 件` : rowLabel(row, classes)}
-                        onClick={() => selectArea(row.area.id)}
-                      >
-                        <span className="area-chart__name">
-                          {row.area.name}
-                          <span className="area-chart__ward">（{row.area.ward}）</span>
-                        </span>
-                        <span className="area-chart__bar" aria-hidden="true">
-                          {inline ? (
-                            row.total > 0 && <span className="area-chart__seg area-chart__seg--plain" style={{ width: `${(row.total * 100) / scale}%` }} />
-                          ) : (
-                            shown.map((c) =>
-                              row.byClass[c] > 0 ? (
-                              <span
-                                key={c}
-                                className="area-chart__seg"
-                                data-class={c}
-                                title={`${CLASS_INFO[c].short} ${formatNumber(row.byClass[c])} 件`}
-                                style={{ width: `${(row.byClass[c] * 100) / scale}%`, '--c': CLASS_INFO[c].color } as CSSProperties}
-                              >
-                                {showSegmentCount(row.byClass[c], scale) && <span className="area-chart__seg-n">{formatNumber(row.byClass[c])}</span>}
-                              </span>
-                              ) : null,
-                            )
-                          )}
-                        </span>
-                        <span className="area-chart__total">
-                          <strong>{formatNumber(row.total)}</strong> 件
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
+                {barRows.map((row) => (
+                  <ChartRow
+                    key={row.area.id}
+                    area={row.area}
+                    total={row.total}
+                    unit="件"
+                    selected={row.area.id === areaId}
+                    label={inline ? `${row.area.name}（${row.area.ward}）、${formatNumber(row.total)} 件` : rowLabel(row, classes)}
+                    onClick={() => selectArea(row.area.id)}
+                  >
+                    {inline
+                      ? row.total > 0 && <span className="area-chart__seg area-chart__seg--plain" style={{ width: `${(row.total * 100) / scale}%` }} />
+                      : shown.map((c) =>
+                          row.byClass[c] > 0 ? (
+                            <span
+                              key={c}
+                              className="area-chart__seg"
+                              data-class={c}
+                              title={`${CLASS_INFO[c].short} ${formatNumber(row.byClass[c])} 件`}
+                              style={{ width: `${(row.byClass[c] * 100) / scale}%`, '--c': CLASS_INFO[c].color } as CSSProperties}
+                            >
+                              {showSegmentCount(row.byClass[c], scale) && <span className="area-chart__seg-n">{formatNumber(row.byClass[c])}</span>}
+                            </span>
+                          ) : null,
+                        )}
+                  </ChartRow>
+                ))}
               </ol>
               )}
               {barRows.length === 0 && (

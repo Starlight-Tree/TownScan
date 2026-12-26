@@ -8,6 +8,7 @@ import type {
   ChatResponse,
   HealthResponse,
   MetricsResponse,
+  PanelFeatureCollection,
 } from './api-types';
 
 // ブラウザのコードは、同じオリジンの /api/* だけを呼ぶ（転送は proxy.ts）。絶対 URL は書かない。
@@ -98,10 +99,11 @@ export async function getAreas(signal?: AbortSignal): Promise<AreaSummary[]> {
 }
 
 export function getCandidates(
-  params: { area_id?: string | null; cls?: string | null; limit?: number; offset?: number },
+  { with_panels, ...params }: { area_id?: string | null; cls?: string | null; with_panels?: boolean; limit?: number; offset?: number },
   signal?: AbortSignal,
 ): Promise<CandidateList> {
-  return request(`/candidates${query({ ...params, sort: 'area_desc' })}`, { signal });
+  // with_panels は true のときだけ付ける（API は、ほかの値を受けない）
+  return request(`/candidates${query({ ...params, with_panels: with_panels ? 'true' : null, sort: 'area_desc' })}`, { signal });
 }
 
 export function getCandidatesGeoJson(
@@ -109,6 +111,11 @@ export function getCandidatesGeoJson(
   signal?: AbortSignal,
 ): Promise<CandidateFeatureCollection> {
   return request(`/candidates.geojson${query(params)}`, { signal });
+}
+
+/** 建物に結びついた太陽光パネルの形。パネルを調べていない解析結果では 404（panels_not_examined） */
+export function getPanelsGeoJson(signal?: AbortSignal): Promise<PanelFeatureCollection> {
+  return request('/panels.geojson', { signal });
 }
 
 export function getCandidate(id: string, signal?: AbortSignal): Promise<CandidateDetail> {
@@ -125,6 +132,11 @@ const PHOTO_YEARS = [2014, 2024] as const;
 /** 候補の 2014 年と 2024 年の写真の組（年と URL） */
 export function candidateImagePair(id: string): { year: number; url: string }[] {
   return PHOTO_YEARS.map((year) => ({ year, url: candidateImageUrl(id, year) }));
+}
+
+/** 候補の写真に、パネルの枠を重ねるよう頼む（枠は API が描く）。パネルを調べたのは 2024 年の写真だけなので、2014 年の URL は変えない */
+export function withPanelFrames(photo: { year: number; url: string }): { year: number; url: string } {
+  return photo.year === 2024 ? { ...photo, url: `${photo.url}&panels=true` } : photo;
 }
 
 export function getMetrics(signal?: AbortSignal): Promise<MetricsResponse> {

@@ -2,6 +2,7 @@ import type {
   AccuracyResult,
   AreaSummary,
   CandidateDetail,
+  CandidateFeature,
   CompareResult,
   CountResult,
   DetectionImageResult,
@@ -9,6 +10,7 @@ import type {
   MapFocusResult,
   MetricsResponse,
   PanelCountResult,
+  PanelFeatureCollection,
   Provenance,
   RefusalResult,
   TableResult,
@@ -144,6 +146,73 @@ export const areas: AreaSummary[] = [
     counts: { confirmed_new: 5, existing_omission: 0, uncertain: 1, total: 6 },
   },
 ];
+
+const box = (lon: number, lat: number): CandidateFeature['geometry'] => ({
+  type: 'Polygon',
+  coordinates: [[[lon, lat], [lon + 0.0001, lat], [lon + 0.0001, lat + 0.0001], [lon, lat + 0.0001], [lon, lat]]],
+});
+const panelFeature = (id: string, cls: CandidateFeature['properties']['class'], area_m2: number, area_id: string, lon: number, has_panel: boolean): CandidateFeature => ({
+  type: 'Feature',
+  id,
+  geometry: box(lon, 32.8),
+  properties: { id, class: cls, area_m2, area_id, has_panel },
+});
+
+/**
+ * 太陽光パネルを調べた解析結果の、2 地区と候補 5 件。パネルがある候補は 3 件（地区 01 に 2、地区 02 に 1）。
+ * 地区 02 には、候補でない建物のパネルがもう 1 棟ある（候補の数には入らない）
+ */
+export const panelAreas: AreaSummary[] = [
+  {
+    ...areas[0]!,
+    counts: { confirmed_new: 2, existing_omission: 0, uncertain: 1, total: 3 },
+    panels: { buildings: 2, candidates: { confirmed_new: 1, existing_omission: 0, uncertain: 1, total: 2 } },
+  },
+  {
+    id: 'z18-2-2',
+    name: 'テスト地区 02',
+    ward: '東区',
+    bbox: [130.8, 32.8, 130.801, 32.801],
+    centroid: [130.8005, 32.8005],
+    counts: { confirmed_new: 1, existing_omission: 0, uncertain: 1, total: 2 },
+    panels: { buildings: 2, candidates: { confirmed_new: 1, existing_omission: 0, uncertain: 0, total: 1 } },
+  },
+];
+
+export const panelFeatures: CandidateFeature[] = [
+  panelFeature('c-1-2-1', 'confirmed_new', 200, 'z18-1-2', 130.7, true),
+  panelFeature('c-1-2-2', 'confirmed_new', 150, 'z18-1-2', 130.7003, false),
+  panelFeature('c-1-2-3', 'uncertain', 90, 'z18-1-2', 130.7006, true),
+  panelFeature('c-2-2-1', 'confirmed_new', 300, 'z18-2-2', 130.8, true),
+  panelFeature('c-2-2-2', 'uncertain', 60, 'z18-2-2', 130.8003, false),
+];
+
+/** GET /api/panels.geojson。最後の 1 棟は、候補でない建物のパネル */
+export const panelShapes: PanelFeatureCollection = {
+  type: 'FeatureCollection',
+  features: [
+    { type: 'Feature', geometry: box(130.70002, 32.80002), properties: { area_id: 'z18-1-2', candidate_id: 'c-1-2-1', area_m2: 40.5 } },
+    { type: 'Feature', geometry: box(130.70062, 32.80002), properties: { area_id: 'z18-1-2', candidate_id: 'c-1-2-3', area_m2: 20 } },
+    { type: 'Feature', geometry: box(130.80002, 32.80002), properties: { area_id: 'z18-2-2', candidate_id: 'c-2-2-1', area_m2: 80 } },
+    { type: 'Feature', geometry: box(130.8006, 32.8006), properties: { area_id: 'z18-2-2', candidate_id: null, area_m2: 33 } },
+  ],
+};
+
+/** パネルがある候補の件数（全地区）。panelFeatures と同じ数 */
+export const countWithPanels: CountResult = {
+  type: 'count',
+  title: 'パネルがある候補の件数（全地区）',
+  total: 3,
+  breakdown: [
+    { key: 'confirmed_new', label: '2014 年は未検出', value: 2 },
+    { key: 'existing_omission', label: '2014 年も検出', value: 0 },
+    { key: 'uncertain', label: '未判定', value: 1 },
+  ],
+  before_panels: 5,
+  split_buildings: 0,
+  filter: { with_panels: true, scope: '全地区' },
+  provenance,
+};
 
 export const health: HealthResponse = {
   status: 'ok',

@@ -42,6 +42,13 @@ export interface AreaSummary {
   bbox: BBox;
   centroid: LonLat;
   counts: ClassCounts;
+  /** 太陽光パネルを調べた解析結果だけにある（0 でもある）。無いのは「調べていない」で、0 ではない */
+  panels?: {
+    /** パネルを見つけた建物の数（候補でない建物も入る） */
+    buildings: number;
+    /** そのうち候補である物の、分類ごとの数 */
+    candidates: ClassCounts;
+  };
 }
 
 // ---- /api/candidates ----
@@ -94,6 +101,8 @@ export interface CandidateDetail extends CandidateSummary {
   explanation_key?: string;
   /** 実 API が説明文も返すとき（仕様には無い追加）。画面が文言を持たないキーのときの代わりに使う */
   explanation?: string;
+  /** 屋根の太陽光パネル（2024 年の写真）。null は見つけていない、項目が無いのは調べていない解析結果 */
+  panel?: { area_m2: number } | null;
   images: CandidateImage[];
   provenance: Provenance;
 }
@@ -112,6 +121,8 @@ export interface CandidateFeatureProperties {
   area_m2: number;
   area_id: string;
   reason?: CandidateReason;
+  /** モデルがパネルを見つけた候補か。パネルを調べた解析結果だけにある */
+  has_panel?: boolean;
 }
 
 export interface CandidateFeature {
@@ -124,6 +135,19 @@ export interface CandidateFeature {
 export interface CandidateFeatureCollection {
   type: 'FeatureCollection';
   features: CandidateFeature[];
+}
+
+// ---- /api/panels.geojson（パネルを調べた解析結果だけ。建物に結びついた物だけ） ----
+
+export interface PanelFeature {
+  type: 'Feature';
+  geometry: CandidateGeometry;
+  properties: { area_id: string; candidate_id: string | null; area_m2: number };
+}
+
+export interface PanelFeatureCollection {
+  type: 'FeatureCollection';
+  features: PanelFeature[];
 }
 
 // ---- /api/metrics（eval.json の内容 + provenance。pipeline が細部を決めるため、数値の入れ物は緩く持つ） ----
@@ -160,6 +184,8 @@ export interface MetricsResponse {
   new_building_recall: number | null;
   notes?: string[];
   provenance?: Partial<Provenance>;
+  /** 太陽光パネルを調べたモデルと設定。調べた解析結果だけにある */
+  panels?: { model?: string; model_revision?: string; core_threshold?: number; min_core_m2?: number };
   [key: string]: unknown;
 }
 
@@ -186,6 +212,8 @@ export interface ResultFilter {
   area_id?: string | null;
   area_ids?: string[] | null;
   cls?: CandidateClass | null;
+  /** パネルがある候補だけに絞ったとき（true のときだけ付く） */
+  with_panels?: boolean;
   scope?: string | null;
 }
 
@@ -198,6 +226,9 @@ export interface CountResult {
   overall?: { total: number; uncertain: number };
   /** 未判定を理由で分けた内訳（未判定を数えないとき・古い保存済みの回答には無い） */
   held?: Array<{ key: string; label: string; value: number }>;
+  /** with_panels のときだけ: パネルで絞る前の件数と、区画の境で切れて 2 回数えている建物の数（どちらも本文が言う） */
+  before_panels?: number;
+  split_buildings?: number;
   filter: ResultFilter;
   provenance: Provenance;
 }

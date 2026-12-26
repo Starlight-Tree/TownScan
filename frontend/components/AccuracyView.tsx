@@ -31,6 +31,7 @@ import {
 import { AreasProvider, useAreas } from '../lib/areas-context';
 import { formatNumber } from '../lib/format';
 import { useAsync } from '../lib/use-api';
+import { hasPanelReference, PANEL_REFERENCE } from '../lib/panel-reference';
 import { hasValidationReference, VALIDATION_COLUMNS } from '../lib/validation-reference';
 import { ProvenanceBox } from './chat/ProvenanceBox';
 
@@ -96,13 +97,12 @@ function Unmeasured({ m }: { m: MetricsResponse }) {
       )}
       <ul className="metric-grid metric-grid--big">
         {['建物の抽出（物体単位 F1）', '新築の再現率'].map((label) => (
-          <li key={label} className="metric-tile metric-tile--none">
-            <span className="metric-tile__label">{label}</span>
-            <span className="metric-tile__value metric-tile__value--none">未測定</span>
-          </li>
+          <UnmeasuredTile key={label} label={label} />
         ))}
+        {m.panels && <UnmeasuredTile label={PANEL_TILE} />}
       </ul>
-      {hasValidationReference(m) && <ValidationPanel />}
+      {hasValidationReference(m) && <ValidationPanel title={m.panels ? `建物と新築：${REFERENCE_TITLE}` : REFERENCE_TITLE} />}
+      {hasPanelReference(m) && <PanelReferencePanel />}
       <section className="panel" aria-labelledby="h-thresholds">
         <h2 id="h-thresholds" className="panel__title">分類の閾値は、未検証の初期値です</h2>
         <p className="page__p">「2014 年は未検出」と「未判定」を分ける閾値は、このアプリの写真では正解データで確かめていません。このアプリの分類の当たり率は、まだ出せません。</p>
@@ -111,19 +111,37 @@ function Unmeasured({ m }: { m: MetricsResponse }) {
   );
 }
 
-/** 別のデータで測った参考値。このアプリの写真の精度と取り違えないよう、「未測定」の下に、断りを先に書いて出す */
-function ValidationPanel() {
-  const ratio = (matched: number, total: number) => (
+/** 太陽光パネルを調べた解析結果の、要点の項目。このアプリの写真では測っていない */
+const PANEL_TILE = '太陽光パネルのある建物';
+
+function UnmeasuredTile({ label }: { label: string }) {
+  return (
+    <li className="metric-tile metric-tile--none">
+      <span className="metric-tile__label">{label}</span>
+      <span className="metric-tile__value metric-tile__value--none">未測定</span>
+    </li>
+  );
+}
+
+const REFERENCE_TITLE = '別のデータで測った参考値';
+
+/** 割合と、その元の数 */
+function ratio(matched: number, total: number, unit = '件') {
+  return (
     <>
       {formatNumber(matched / total)}
       <span className="data-table__sub">
-        （{formatNumber(total)} 件中 {formatNumber(matched)} 件）
+        （{formatNumber(total)} {unit}中 {formatNumber(matched)} {unit}）
       </span>
     </>
   );
+}
+
+/** 別のデータで測った参考値。このアプリの写真の精度と取り違えないよう、「未測定」の下に、断りを先に書いて出す */
+function ValidationPanel({ title }: { title: string }) {
   return (
     <section className="panel" aria-labelledby="h-validation">
-      <h2 id="h-validation" className="panel__title">別のデータで測った参考値</h2>
+      <h2 id="h-validation" className="panel__title">{title}</h2>
       <p className="page__p">
         <b>調整に使ったデータの値</b>です。このアプリの 12 地区で測った値ではありません。公開データ FOTBCD の検証用の場所（フランスの 3 つの県）で、同じモデルを測りました。最後の列だけは、県 92 の同じ場所を、このアプリと同じ IGN の配信の写真で測った値です。倍率と閾値もこのデータで選んだので、初めて見る写真では、これより低いことがあります。
       </p>
@@ -162,6 +180,44 @@ function ValidationPanel() {
       <p className="page__small">
         再現率は、正解の新築のうち、「前の写真では未検出」の候補が当たった割合です。精度は、その候補のうち、正解の新築だった割合です。県 92 は、正解の新築が 68 件と少ないので、割合は大まかな目安です。
       </p>
+    </section>
+  );
+}
+
+/** 太陽光パネルのモデルを、別のデータで測った参考値（lib/panel-reference.ts）。断りを先に書いて出す */
+function PanelReferencePanel() {
+  const p = PANEL_REFERENCE;
+  const rows: Array<[label: string, value: ReactNode]> = [
+    ['パネルの有無（F1）', formatNumber(p.f1)],
+    ['パネルがある写真で「ある」と答えた割合', ratio(p.found, p.withPanels, '枚')],
+    ['「ある」と答えた写真に、本当にあった割合', ratio(p.found, p.answered, '枚')],
+    ['パネルが無い写真で「ある」と答えた割合', ratio(p.falseAlarms, p.withoutPanels, '枚')],
+  ];
+  return (
+    <section className="panel" aria-labelledby="h-panel-reference">
+      <h2 id="h-panel-reference" className="panel__title">太陽光パネル：{REFERENCE_TITLE}</h2>
+      <p className="page__p">
+        <b>このアプリの写真での値ではありません。</b>公開データ BDAPPV のテスト用の写真 {formatNumber(p.photos)} 枚（IGN の写真。調整には使っていません）で、同じモデルと設定を測りました。写真 1 枚ごとに「パネルがあるか」を当てた値で、建物ごとに数えた値ではありません。
+      </p>
+      <div className="table-scroll" role="region" aria-label="太陽光パネルの参考値の表（横にスクロールできます）" tabIndex={0}>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">指標</th>
+              <th scope="col">BDAPPV のテスト用の写真</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, value]) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td>{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="page__small">無いのに「ある」と答えることが、4 枚に 1 枚ほどあります。</p>
     </section>
   );
 }
@@ -229,7 +285,9 @@ function MetricsSummary({ m }: { m: MetricsResponse }) {
             「詳しい測定」の表の「建物の抽出の再現率」とは別の値です。
           </span>
         </li>
+        {m.panels && <UnmeasuredTile label={PANEL_TILE} />}
       </ul>
+      {hasPanelReference(m) && <PanelReferencePanel />}
 
       <section className="panel" aria-labelledby="h-thresholds">
         <h2 id="h-thresholds" className="panel__title">分類の閾値は、未検証の初期値です</h2>
@@ -604,7 +662,7 @@ function Limits({ m }: { m?: MetricsResponse }) {
           <div>
             <b>正解が無い</b>
             <br />
-            このアプリの写真では、建物の抽出と新築の精度を、まだ測っていません。
+            このアプリの写真では、{m.panels ? '建物の抽出・新築・太陽光パネルの' : '建物の抽出と新築の'}精度を、まだ測っていません。
           </div>
         )}
         <div>
@@ -615,7 +673,7 @@ function Limits({ m }: { m?: MetricsResponse }) {
         <div>
           <b>未実装のもの</b>
           <br />
-          衛星の「変化の当たり」（Google Earth Engine）、新築の候補と太陽光パネルの掛け合わせ、人による確認・確定、公開は、まだありません。
+          衛星の「変化の当たり」（Google Earth Engine）、人による確認・確定、公開は、まだありません。
         </div>
         {m?.holdout && <AbsentLimit m={m} />}
         {m?.reference && <ReferenceLimit />}

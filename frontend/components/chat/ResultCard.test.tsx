@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccuracyResult, CandidateClass, CandidateFeature, CandidateReason, CompareResult, CountResult, PanelCountResult, TableResult, ToolResult } from '../../lib/api-types';
 import { CandidateFeaturesContext } from '../../lib/candidates-context';
-import { ALL_RESULTS, accuracy, compare, count, countWards, detectionImage, mapFocus, panelCount, refusal, table } from '../../tests/fixtures';
+import { ALL_RESULTS, accuracy, compare, count, countWards, countWithPanels, detectionImage, mapFocus, panelCount, panelFeatures, refusal, table } from '../../tests/fixtures';
 import { ResultCard } from './ResultCard';
 import type { ResultActions } from './types';
 
@@ -134,6 +134,21 @@ describe('結果カード: 型ごとの描画', () => {
       expect(ids()).toEqual(['c-9-9-9']);
       expect(headings()).toEqual([]);
       expect(screen.queryByRole('button', { name: /件を表示/ })).not.toBeInTheDocument();
+    });
+
+    it('パネルがある候補だけに絞った件数は、パネルがある候補のカードだけを並べる（分類の順 → 面積の大きい順）', () => {
+      show(countWithPanels, { data: panelFeatures });
+      expect(photoCards().map((c) => c.textContent!.match(/c-\d-\d-\d/)![0])).toEqual(['c-2-2-1', 'c-1-2-1', 'c-1-2-3']);
+      expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent('パネルがある候補 3 件（全地区）');
+    });
+
+    it('写真を出せないとき（0 件など）の見出しも「パネルがある候補」。分類があれば、分類も言う', () => {
+      const { unmount } = show({ ...countWithPanels, total: 0 }, { data: panelFeatures });
+      expect(document.querySelector('.photo-card')).toBeNull();
+      expect(screen.getByRole('heading')).toHaveTextContent('パネルがある候補 0 件（全地区）');
+      unmount();
+      show({ ...countWithPanels, total: 1, filter: { with_panels: true, cls: 'uncertain' } }, { data: null });
+      expect(screen.getByRole('heading')).toHaveTextContent('「未判定」でパネルがある候補 1 件（全地区）');
     });
 
     it('候補の数が結果の件数と合わないとき・別の解析結果の回答・候補データが無いときは、写真を出さない（件数の文は出る）', () => {
@@ -684,5 +699,60 @@ describe('結果カード: 回答の本文と同じ文は、カードで繰り�
   it('検出画像: 本文に説明が無ければ、カードに出す', () => {
     render(<ResultCard result={detectionImage} actions={makeActions()} answerText="写真です。" />);
     expect(screen.getByText(detectionImage.caption)).toBeInTheDocument();
+  });
+});
+
+describe('候補の写真に重ねるパネルの枠と凡例', () => {
+  const KEY = 'モデルが見つけたパネル';
+  const show = (result: ToolResult, data: CandidateFeature[] | null = panelFeatures, staleRun = false) =>
+    render(
+      <CandidateFeaturesContext.Provider value={data}>
+        <ResultCard result={result} actions={makeActions()} staleRun={staleRun} />
+      </CandidateFeaturesContext.Provider>,
+    );
+  const urls = () => screen.getAllByRole('img').map((i) => i.getAttribute('src')!);
+  const rows = (...ids: string[]) => ({ ...table, total: ids.length, shown: ids.length, rows: ids.map((id) => ({ id, class: 'confirmed_new', area_m2: 100 })) });
+
+  it('件数・一覧・検出画像の、2024 年の写真の URL にだけ panels=true を付ける。調べていない解析結果でも同じ', () => {
+    for (const [result, data] of [[countWithPanels, panelFeatures], [table, panelFeatures], [detectionImage, panelFeatures], [detectionImage, null]] as const) {
+      const { unmount } = show(result, data);
+      expect(urls().length).toBeGreaterThan(0);
+      for (const url of urls()) expect(url.includes('panels=true'), url).toBe(url.includes('year=2024'));
+      unmount();
+    }
+  });
+
+  it('凡例は、カードの並びの下、出典の前に 1 行（水色の線の印つき）', () => {
+    show(countWithPanels);
+    const key = screen.getByText(KEY);
+    expect(key.querySelector('.line-key')).not.toBeNull();
+    const after = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(document.querySelector('.photo-grid')!, key)).toBe(true);
+    expect(after(key, screen.getByText('出典：IGN'))).toBe(true);
+  });
+
+  it('凡例は、出ているカードのどれかにパネルがあるときだけ。5 件目が隠れているあいだは出さず、開くと出す', async () => {
+    const extra = [...panelFeatures, ...[1, 2].map((n) => ({ ...panelFeatures[1]!, properties: { ...panelFeatures[1]!.properties, id: `c-5-5-${n}` } }))];
+    show(rows('c-1-2-2', 'c-2-2-2', 'c-5-5-1', 'c-5-5-2', 'c-1-2-1'), extra);
+    expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '全 5 件を表示' }));
+    expect(screen.getByText(KEY)).toBeInTheDocument();
+  });
+
+  it('検出画像も、その候補にパネルがあるときだけ凡例を出す', () => {
+    const { unmount } = show(detectionImage);
+    expect(screen.getByText(KEY)).toBeInTheDocument();
+    unmount();
+    show({ ...detectionImage, candidate_id: 'c-1-2-2' });
+    expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+  });
+
+  it('調べていない解析結果・候補データが無い・別の解析結果の回答では、凡例を出さない', () => {
+    const old = panelFeatures.map((f) => ({ ...f, properties: { ...f.properties, has_panel: undefined } }));
+    for (const [data, stale] of [[old, false], [null, false], [panelFeatures, true]] as const) {
+      const { unmount } = show(rows('c-1-2-1'), data, stale);
+      expect(screen.queryByText(KEY)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 });

@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
-import { candidateImagePair, getCandidate } from '../lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { candidateImagePair, getCandidate, withPanelFrames } from '../lib/api';
 import type { CandidateDetail } from '../lib/api-types';
 import { useAreas } from '../lib/areas-context';
 import { CLASS_INFO, EVIDENCE_FIELDS, isCandidateClass, reasonText } from '../lib/classes';
-import { formatArea, formatLonLat, formatProb, formatRatio } from '../lib/format';
+import { formatArea, formatLonLat, formatNumber, formatProb, formatRatio } from '../lib/format';
 import { useAsync } from '../lib/use-api';
 import { CandidateImage } from './CandidateImage';
 import { ClassBadge } from './ClassBadge';
@@ -113,6 +113,8 @@ export function CandidateDrawer({ candidateId, onShowOnMap, onLoaded, autoFocus 
 
 function DetailBody({ detail, onShowOnMap }: { detail: CandidateDetail; onShowOnMap: (d: CandidateDetail) => void }) {
   const { nameOf } = useAreas();
+  // 2024 年の写真に、パネルの枠を重ねるか（重ねた写真は API が作る）
+  const [showPanel, setShowPanel] = useState(true);
   const cls = isCandidateClass(detail.class) ? detail.class : null;
   const images =
     detail.images && detail.images.length > 0
@@ -134,10 +136,39 @@ function DetailBody({ detail, onShowOnMap }: { detail: CandidateDetail; onShowOn
         <h3 className="drawer__h">同じ場所の写真（輪郭が、この候補）</h3>
         <div className="image-pair">
           {images.map((img) => (
-            <CandidateImage key={img.year} src={img.url} year={img.year} candidateId={detail.id} />
+            <CandidateImage key={img.year} src={showPanel ? withPanelFrames(img).url : img.url} year={img.year} candidateId={detail.id} />
           ))}
         </div>
+        {detail.panel && (
+          <div className="drawer__small frame-key">
+            <span>
+              <span className="line-key" data-class={cls ?? undefined} aria-hidden="true" />
+              この候補
+            </span>
+            <label className="check">
+              <input type="checkbox" checked={showPanel} onChange={(e) => setShowPanel(e.target.checked)} />
+              <span className="line-key" aria-hidden="true" />
+              モデルが見つけたパネル（2024 年の写真だけ）
+            </label>
+          </div>
+        )}
         <p className="drawer__small">出典：IGN（フランス国土地理院）。撮影は 2014 年が 5〜6 月、2024 年が 8 月です。</p>
+      </section>
+
+      <section aria-label="屋根の太陽光パネル">
+        <h3 className="drawer__h">屋根の太陽光パネル</h3>
+        {detail.panel === undefined ? (
+          <p className="drawer__p">この解析結果では調べていません。</p>
+        ) : (
+          <>
+            <p className="drawer__p">
+              {detail.panel
+                ? `モデルが 2024 年の写真から見つけました。面積は約 ${formatNumber(Math.round(detail.panel.area_m2))} m²（参考値）。`
+                : 'モデルは 2024 年の写真から見つけていません。'}
+            </p>
+            <p className="drawer__small">見まちがいや見落としがありえます（検出の正しさは測っていません）。</p>
+          </>
+        )}
       </section>
 
       <section aria-label="分類の説明">

@@ -23,13 +23,15 @@ export interface MapFilter {
    */
   areaIds?: readonly string[];
   scope?: string;
+  /** パネルがある候補だけに絞っているか。絞っていないときは、項目ごと無い */
+  withPanels?: true;
 }
 
 export const ALL_FILTER: MapFilter = { areaId: '', classes: new Set(CLASS_ORDER) };
 
 export function isAllFilter(f: MapFilter): boolean {
   // 数ではなく中身で見る（画面に出さない分類が混じっても、「すべて」と取り違えない）
-  return f.areaId === '' && !(f.areaIds && f.areaIds.length > 0) && CLASS_ORDER.every((c) => f.classes.has(c));
+  return f.areaId === '' && !f.withPanels && !(f.areaIds && f.areaIds.length > 0) && CLASS_ORDER.every((c) => f.classes.has(c));
 }
 
 /** 絞り込みの対象の地区の id。全地区なら null（areaIds があればそれ、なければ areaId） */
@@ -39,12 +41,23 @@ export function areaScopeIds(f: MapFilter): ReadonlySet<string> | null {
   return null;
 }
 
-/** 分類 1 つの表示を切り替えた絞り込み。地区の条件（areaId・areaIds・scope）は、いまのまま */
+/** 分類 1 つの表示を切り替えた絞り込み。ほかの条件（地区・パネル）は、いまのまま */
 export function toggleClass(f: MapFilter, c: CandidateClass): MapFilter {
   const next = new Set(f.classes);
   if (next.has(c)) next.delete(c);
   else next.add(c);
   return { ...f, classes: next };
+}
+
+/** 「パネルがある候補だけ」を付け外しした絞り込み。ほかの条件は、いまのまま */
+export function togglePanels(f: MapFilter): MapFilter {
+  const { withPanels, ...rest } = f;
+  return withPanels ? rest : { ...rest, withPanels: true };
+}
+
+/** 地区を 1 つ（'' なら全地区）に替えた絞り込み。複数の地区の条件（areaIds・scope）は消し、分類とパネルの条件は保つ */
+export function selectAreaIn(f: MapFilter, areaId: string): MapFilter {
+  return { areaId, classes: f.classes, ...(f.withPanels ? { withPanels: true } : {}) };
 }
 
 /**
@@ -87,11 +100,18 @@ function areaPart(filter: ResultFilter | null | undefined): Pick<MapFilter, 'are
   return { areaId: typeof f?.area_id === 'string' ? f.area_id : '' };
 }
 
+/** 結果の絞り込み条件の、パネルの部分 */
+function panelPart(filter: ResultFilter | null | undefined): Pick<MapFilter, 'withPanels'> {
+  return filter?.with_panels === true ? { withPanels: true } : {};
+}
+
 /**
- * 回答の件数（count）・比較（compare）の結果が持つ絞り込み条件を、地図・グラフの絞り込みに直す。
+ * 回答の件数（count）・比較（compare）・パネルの数（panel_count）の結果が持つ絞り込み条件を、地図・グラフの絞り込みに直す。
  * - 地区は、area_ids（複数。区など）・area_id（1 つ）・どちらも無ければ全地区。
+ * - パネルは、filter.with_panels が true のときだけ（count も compare も）。
+ * - パネルの数（panel_count）は、地区の条件だけ。候補でない建物も数えているので、「パネルがある候補だけ」にはしない。
  * - 分類は、count は filter.cls（未知の文字列は「すべて」）。compare は常にすべて: 比較のカードは 3 分類と合計を出し、filter.cls は並べ替えの分類にすぎない。
- * - 複数あれば、あとのものを採る。count も compare も無ければ null（いまの絞り込みのまま）。
+ * - 複数あれば、あとのものを採る。count・compare・panel_count のどれも無ければ null（いまの絞り込みのまま）。
  * - 表（table）は条件を写さない: 表は絞り込みの条件（filter）を持たないので、地図・グラフの絞り込みの元にならない（表の「詳細」は、候補を選んで開く）。
  * 数字は結果の値をそのまま使い、ここでは数えない。
  */
@@ -100,8 +120,10 @@ export function filterFromResults(results: readonly ToolResult[]): MapFilter | n
   for (const r of results) {
     if (r.type === 'count') {
       const cls = r.filter?.cls;
-      found = { ...areaPart(r.filter), classes: isCandidateClass(cls) ? new Set<CandidateClass>([cls]) : new Set(CLASS_ORDER) };
+      found = { ...areaPart(r.filter), classes: isCandidateClass(cls) ? new Set<CandidateClass>([cls]) : new Set(CLASS_ORDER), ...panelPart(r.filter) };
     } else if (r.type === 'compare') {
+      found = { ...areaPart(r.filter), classes: new Set(CLASS_ORDER), ...panelPart(r.filter) };
+    } else if (r.type === 'panel_count') {
       found = { ...areaPart(r.filter), classes: new Set(CLASS_ORDER) };
     }
   }
@@ -109,16 +131,16 @@ export function filterFromResults(results: readonly ToolResult[]): MapFilter | n
 }
 
 /**
- * 候補（分類・地区）が絞り込みの外にあるとき、その候補が入るように広げた絞り込みを返す。すでに入っていれば、同じものをそのまま返す。
- * 分類が無ければ足す。地区が対象の地区に無ければ、地区の絞り込みを全地区に戻す（areaId・areaIds・scope を消す）。
+ * 候補（分類・地区・パネル）が絞り込みの外にあるとき、その候補が入るように広げた絞り込みを返す。すでに入っていれば、同じものをそのまま返す。
+ * 分類が無ければ足す。パネルがある候補だけに絞っていて、パネルの無い（調べていない）候補なら、その条件を外す。地区が対象の地区に無ければ、地区の絞り込みを全地区に戻す（areaId・areaIds・scope を消す）。
  * 強調・選択した候補が、絞り込みで隠れて描かれないのを防ぐ
  */
-export function widenFilterFor(f: MapFilter, candidate: { class: string; area_id: string }): MapFilter {
-  let next = f;
+export function widenFilterFor(f: MapFilter, candidate: { class: string; area_id: string; has_panel?: boolean }): MapFilter {
+  let next = f.withPanels && !candidate.has_panel ? togglePanels(f) : f;
   if (isCandidateClass(candidate.class) && !next.classes.has(candidate.class)) {
     next = { ...next, classes: new Set<CandidateClass>([...next.classes, candidate.class]) };
   }
   const scope = areaScopeIds(next);
-  if (scope && !scope.has(candidate.area_id)) next = { areaId: '', classes: next.classes };
+  if (scope && !scope.has(candidate.area_id)) next = selectAreaIn(next, '');
   return next;
 }

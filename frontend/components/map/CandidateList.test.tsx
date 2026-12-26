@@ -83,3 +83,15 @@ describe('候補の一覧', () => {
     expect(api.getCandidates).toHaveBeenCalledWith({ area_id: 'a', cls: null, limit: 30 }, expect.anything());
   });
 });
+
+describe('パネルがある候補だけ（withPanels）', () => {
+  it('with_panels を付けて読み、付け外しで取り直す。付けないときは、引数を渡さない', async () => {
+    const { rerender } = render(<CandidateList areaId="a" cls={null} withPanels onSelect={vi.fn()} />);
+    await userEvent.click(heading());
+    await waitFor(() => expect(screen.getByRole('list')).toBeInTheDocument());
+    expect(api.getCandidates).toHaveBeenLastCalledWith({ area_id: 'a', cls: null, with_panels: true, limit: 30 }, expect.anything());
+    rerender(<CandidateList areaId="a" cls={null} onSelect={vi.fn()} />);
+    await waitFor(() => expect(api.getCandidates).toHaveBeenCalledTimes(2));
+    expect(api.getCandidates.mock.calls[1]![0].with_panels).toBeUndefined();
+  });
+});

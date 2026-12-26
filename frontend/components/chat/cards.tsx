@@ -15,11 +15,11 @@ import type {
   TableCell,
   TableResult,
 } from '../../lib/api-types';
-import { CLASS_INFO, isCandidateClass, refusalTitle } from '../../lib/classes';
+import { CLASS_INFO, isCandidateClass, panelCandidateName, refusalTitle } from '../../lib/classes';
 import { countRank } from '../../lib/count-order';
 import { compareSummary } from '../../lib/compare-summary';
 import { isCandidateList, isShowableMapFocus } from '../../lib/answer-view';
-import { candidateImagePair } from '../../lib/api';
+import { candidateImagePair, withPanelFrames } from '../../lib/api';
 import { formatNumber } from '../../lib/format';
 import { ALL_FILTER, areaLabel, areaScopeIds, filterFromResults } from '../../lib/result-view';
 import { CandidateFeaturesContext } from '../../lib/candidates-context';
@@ -88,13 +88,27 @@ function PhotoCredit() {
   return <p className="result-card__note">出典：IGN</p>;
 }
 
+/** 写真に重ねた水色の枠の凡例。写真を出している候補のどれかに、パネルがあるときだけ */
+function PanelKey({ ids }: { ids: string[] }) {
+  const features = useContext(CandidateFeaturesContext);
+  if (!features?.some((f) => f.properties.has_panel === true && ids.includes(f.properties.id))) return null;
+  return (
+    <p className="result-card__note frame-key">
+      <span>
+        <span className="line-key" aria-hidden="true" />
+        モデルが見つけたパネル
+      </span>
+    </p>
+  );
+}
+
 function PhotoCard({ item, actions, staleRun }: { item: PhotoItem; actions: ResultActions; staleRun: boolean }) {
   return (
     <li className="photo-card">
       {!staleRun && (
         <div className="image-pair">
           {candidateImagePair(item.id).map((img) => (
-            <CandidateImage key={img.year} src={img.url} year={img.year} candidateId={item.id} />
+            <CandidateImage key={img.year} src={withPanelFrames(img).url} year={img.year} candidateId={item.id} />
           ))}
         </div>
       )}
@@ -130,6 +144,7 @@ function PhotoCards({ items, label, actions, staleRun = false }: { items: PhotoI
           {open ? `先頭の ${PHOTO_FIRST} 件だけ表示` : `全 ${formatNumber(items.length)} 件を表示`}
         </button>
       )}
+      {!staleRun && <PanelKey ids={shown.map((item) => item.id)} />}
       {!staleRun && <PhotoCredit />}
     </>
   );
@@ -161,7 +176,10 @@ export function CountCard({
       ? null
       : features
           // 分類を指定しない件数は、API の合計と同じく全部の分類（画面の表示用の分類で絞ると、合計と合わなくなる）
-          .filter((f) => (!scope || scope.has(f.properties.area_id)) && (cls === null || f.properties.class === cls))
+          .filter(
+            (f) =>
+              (!scope || scope.has(f.properties.area_id)) && (cls === null || f.properties.class === cls) && (!filter.withPanels || f.properties.has_panel === true),
+          )
           .sort(
               (a, b) =>
                 countRank(a.properties) - countRank(b.properties) ||
@@ -177,7 +195,7 @@ export function CountCard({
       quiet={table !== null}
       heading={
         <>
-          {cls ? CLASS_INFO[cls].short : '候補'} <span className="count-value">{formatNumber(result.total)}</span> 件（{areaText}）
+          {filter.withPanels ? panelCandidateName(cls) : cls ? CLASS_INFO[cls].short : '候補'} <span className="count-value">{formatNumber(result.total)}</span> 件（{areaText}）
         </>
       }
     >
@@ -347,7 +365,7 @@ export function DetectionImageCard({
         <div className="photo-open">
           <div className="image-pair">
             {images.map((img) => (
-              <CandidateImage key={img.year} src={img.url} year={img.year} candidateId={result.candidate_id} />
+              <CandidateImage key={img.year} src={withPanelFrames(img).url} year={img.year} candidateId={result.candidate_id} />
             ))}
           </div>
           <button type="button" className="photo-open__hit" onClick={() => actions.openCandidate(result.candidate_id)}>
@@ -356,6 +374,7 @@ export function DetectionImageCard({
         </div>
       )}
       {!saidInAnswer(answerText, result.caption) && <p className="result-card__text">{result.caption}</p>}
+      {!staleRun && <PanelKey ids={[result.candidate_id]} />}
       {!staleRun && <PhotoCredit />}
     </CardFrame>
   );

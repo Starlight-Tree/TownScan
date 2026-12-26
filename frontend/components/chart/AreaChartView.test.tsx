@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AreaSummary, CandidateClass } from '../../lib/api-types';
 import { ALL_FILTER, type MapFilter } from '../../lib/result-view';
+import { panelAreas } from '../../tests/fixtures';
 import { AreaChartView, showSegmentCount } from './AreaChartView';
 
 function area(id: string, name: string, ward: string, counts: [number, number, number]): AreaSummary {
@@ -353,5 +354,32 @@ describe('グラフの操作が地図とつながっていることの案内', (
     all.unmount();
     view({ areaId: 'a', classes: ALL_FILTER.classes });
     expect(screen.queryByRole('button', { name: '地図で見る' })).not.toBeInTheDocument();
+  });
+});
+
+describe('パネルがある候補だけ（withPanels）', () => {
+  const panels: MapFilter = { ...ALL_FILTER, withPanels: true };
+  const totals = () => rowButtons().map((r) => r.querySelector('.area-chart__total strong')?.textContent);
+
+  it('行・合計は、パネルがある候補の数。行を押しても、条件を保つ', async () => {
+    const onFilterChange = vi.fn();
+    render(<AreaChartView areas={panelAreas} filter={panels} onFilterChange={onFilterChange} onShowMap={vi.fn()} />);
+    expect(totals()).toEqual(['2', '1']);
+    expect(screen.getByText(/いまの絞り込み/)).toHaveTextContent('いまの絞り込み（地区・分類・パネルがある候補だけ）は、地図にも反映されています。');
+    await userEvent.click(rowButtons()[0]!);
+    expect(onFilterChange).toHaveBeenCalledWith({ ...panels, areaId: 'z18-1-2' });
+  });
+
+  it('回答の中の図も同じ数で、絞っていることを言う', () => {
+    render(<AreaChartView inline areas={panelAreas} filter={panels} onFilterChange={vi.fn()} />);
+    expect(totals()).toEqual(['2', '1']);
+    expect(screen.getByText('一部の候補に絞って表示しています。')).toBeInTheDocument();
+  });
+
+  it('調べていない解析結果では、0 件の行を並べず、調べていないと言う', () => {
+    setup(panels);
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('この解析結果では、太陽光パネルを調べていません。');
+    expect(document.querySelector('.area-chart__zero')).toBeNull();
   });
 });

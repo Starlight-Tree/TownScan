@@ -70,6 +70,10 @@
   --frame-building: #ffffff;
   --frame-panel: #00e5ff;
   --frame-casing: #10151c;
+  /* 候補の写真の輪郭の色（凡例）。輪郭は API が写真に描く（api/internal/imaging/outline.go と同じ値）。画面の分類の色（--class-*）とは違う。写真の上なのでライトとダークで同じ */
+  --outline-new: #e6461e;
+  --outline-omit: #1e6ee6;
+  --outline-unc: #f5be00;
 }
 
 /* ダークの値は、OS 追従（手動でライトを選んでいない間）と、手動でダークを選んだとき（data-theme）の 2 か所に、同じ内容を書く。CSS では共有できないので、変えるときは両方（theme.test.ts が一致を確かめる）。
@@ -124,6 +128,9 @@
     --frame-building: #ffffff;
     --frame-panel: #00e5ff;
     --frame-casing: #10151c;
+    --outline-new: #e6461e;
+    --outline-omit: #1e6ee6;
+    --outline-unc: #f5be00;
   }
 }
 
@@ -176,6 +183,9 @@
   --frame-building: #ffffff;
   --frame-panel: #00e5ff;
   --frame-casing: #10151c;
+  --outline-new: #e6461e;
+  --outline-omit: #1e6ee6;
+  --outline-unc: #f5be00;
 }
 
 /* ブラウザー側の部品（スクロールバー・フォーム）の配色も、選んだテーマに合わせる */
@@ -625,6 +635,12 @@ p.banner {
   min-height: 44px;
   font-size: 13px;
   cursor: pointer;
+}
+
+/* 押せないあいだ（2014 年の写真での「パネルの枠」） */
+.check:has(input:disabled) {
+  color: var(--muted);
+  cursor: default;
 }
 
 .check input,
@@ -2034,6 +2050,27 @@ p.banner {
   border: 2.5px solid var(--frame-panel);
 }
 
+/* 線の色の印（写真・地図に描いたパネルの枠。data-class があれば、写真に描いた候補の輪郭）。明るい地でも見えるよう、写真の枠と同じ暗い縁を付ける */
+.line-key {
+  flex: none;
+  width: 14px;
+  height: 3px;
+  background: var(--frame-panel);
+  box-shadow: 0 0 0 1px var(--frame-casing);
+}
+
+.line-key[data-class='confirmed_new'] {
+  background: var(--outline-new);
+}
+
+.line-key[data-class='existing_omission'] {
+  background: var(--outline-omit);
+}
+
+.line-key[data-class='uncertain'] {
+  background: var(--outline-unc);
+}
+
 /* ---- 地図 ----
    縦の flex。地図（.map-stage）が、上下の帯の残りの高さをすべて取る。帯（地図の種類・集計・現在表示・一覧）は、中身の高さのまま縮めない。
    窓が低く、中身が収まらないときだけ、パネルがスクロールする（地図は min-height より小さくしない） */
@@ -2573,6 +2610,12 @@ p.banner {
 .area-chart__seg--plain {
   border: 0;
   background: var(--primary);
+}
+
+/* パネルを見つけた建物のグラフ: 分類の色と重ならない水色の 1 色 */
+.area-chart__seg--panel {
+  border: 2px solid color-mix(in srgb, var(--frame-panel) 60%, var(--frame-casing));
+  background: color-mix(in srgb, var(--frame-panel) 35%, var(--surface));
 }
 
 /* 区間の中の件数。模様（斜線・水玉）の上に直接書くと読めないので、地色の小さな札に載せる */

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, candidateImageUrl, getAreas, getCandidates, getCandidatesGeoJson, getCandidate, getHealth, postChat } from './api';
+import { ApiError, candidateImageUrl, getAreas, getCandidates, getCandidatesGeoJson, getCandidate, getHealth, getPanelsGeoJson, postChat, withPanelFrames } from './api';
 import { areas, health, jsonResponse } from '../tests/fixtures';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -35,9 +35,27 @@ describe('API クライアント', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toBe('/api/candidates?sort=area_desc');
   });
 
+  it('with_panels は true のときだけ付ける（ほかの値は、API が 422 で断る）', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ total: 0, items: [] }));
+    await getCandidates({ area_id: 'z18-1-2', with_panels: true });
+    await getCandidates({ with_panels: false });
+    expect(fetchMock.mock.calls.map(([u]) => String(u))).toEqual(['/api/candidates?area_id=z18-1-2&with_panels=true&sort=area_desc', '/api/candidates?sort=area_desc']);
+  });
+
+  it('パネルの形は /api/panels.geojson（引数なし）', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ type: 'FeatureCollection', features: [] }));
+    await getPanelsGeoJson();
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/panels.geojson');
+  });
+
   it('画像の URL は同じオリジンの相対パス', () => {
     expect(candidateImageUrl('c-1-2-3', 2014)).toBe('/api/candidates/c-1-2-3/image?year=2014&size=512');
     expect(candidateImageUrl('c-1-2-3', 2024, 256)).toBe('/api/candidates/c-1-2-3/image?year=2024&size=256');
+  });
+
+  it('withPanelFrames: パネルの枠を頼む引数は、2024 年の写真の URL にだけ付ける', () => {
+    expect(withPanelFrames({ year: 2014, url: '/api/candidates/c-1-2-3/image?year=2014&size=512' }).url).toBe('/api/candidates/c-1-2-3/image?year=2014&size=512');
+    expect(withPanelFrames({ year: 2024, url: '/api/candidates/c-1-2-3/image?year=2024&size=512' }).url).toBe('/api/candidates/c-1-2-3/image?year=2024&size=512&panels=true');
   });
 
   it('地区の一覧は、配列でも {items} でも受ける', async () => {

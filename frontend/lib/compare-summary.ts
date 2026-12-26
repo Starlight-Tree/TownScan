@@ -1,5 +1,5 @@
 import type { CandidateClass, CompareResult } from './api-types';
-import { CLASS_INFO, isCandidateClass } from './classes';
+import { CLASS_INFO, isCandidateClass, panelCandidateName } from './classes';
 import { formatNumber } from './format';
 
 /**
@@ -52,7 +52,8 @@ export function compareSummary(result: CompareResult, answerText?: string): Comp
 
   const basis = (p: (typeof perItem)[number]) => (sortCls ? p.byClass[sortCls] : p.total);
   const max = Math.max(...perItem.map(basis));
-  const subject = sortCls ? `${CLASS_INFO[sortCls].short}の候補` : '候補';
+  const subject =
+    result.filter?.with_panels === true ? panelCandidateName(sortCls) : sortCls ? `${CLASS_INFO[sortCls].short}の候補` : '候補';
 
   if (max <= 0) {
     return { lead: answerText?.includes('ありません') ? null : `どの地区にも、${subject}はありません。`, sub: null };

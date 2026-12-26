@@ -18,11 +18,13 @@ interface Props {
    */
   multiArea?: boolean;
   cls: CandidateClass | null;
+  /** パネルがある候補だけにするか */
+  withPanels?: boolean;
   onSelect: (id: string) => void;
 }
 
 /** 地図の印を使えない人（キーボード・スクリーンリーダー）のための、面積順の一覧 */
-export function CandidateList({ areaId, multiArea = false, cls, onSelect }: Props) {
+export function CandidateList({ areaId, multiArea = false, cls, withPanels, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   return (
     <details className="cand-list" onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -33,18 +35,18 @@ export function CandidateList({ areaId, multiArea = false, cls, onSelect }: Prop
         (multiArea ? (
           <p className="empty-note">地区を 1 つに絞ると、一覧が出ます。</p>
         ) : (
-          <CandidateListBody areaId={areaId} cls={cls} onSelect={onSelect} />
+          <CandidateListBody areaId={areaId} cls={cls} withPanels={withPanels} onSelect={onSelect} />
         ))}
     </details>
   );
 }
 
-function CandidateListBody({ areaId, cls, onSelect }: Omit<Props, 'multiArea'>) {
+function CandidateListBody({ areaId, cls, withPanels, onSelect }: Omit<Props, 'multiArea'>) {
   const { nameOf } = useAreas();
   const [limit, setLimit] = useState(PAGE);
   const { state, reload } = useAsync(
-    (signal) => getCandidates({ area_id: areaId, cls, limit }, signal),
-    [areaId, cls, limit],
+    (signal) => getCandidates({ area_id: areaId, cls, with_panels: withPanels, limit }, signal),
+    [areaId, cls, withPanels ? 1 : 0, limit],
   );
 
   if (state.status === 'loading') return <p className="empty-note" role="status">読み込んでいます…</p>;

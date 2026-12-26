@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AreaSummary, CandidateClass } from '../../lib/api-types';
-import { allClassesShown, buildRows, sumCounts, sumShown } from './area-stats';
+import { panelAreas } from '../../tests/fixtures';
+import { allClassesShown, buildPanelRows, buildRows, panelsExamined, sumCounts, sumShown } from './area-stats';
 
 function area(id: string, name: string, counts: [number, number, number], total?: number): AreaSummary {
   const [confirmed_new, existing_omission, uncertain] = counts;
@@ -90,5 +91,36 @@ describe('複数の地区（区など）の件数', () => {
     expect(sumCounts(areas, new Set(['zzz', 'yyy'])).found).toBe(false);
     expect(sumCounts(areas, new Set<string>()).found).toBe(false);
     expect(sumCounts([], new Set(['a'])).found).toBe(false);
+  });
+});
+
+describe('パネルがある候補だけの件数（withPanels）', () => {
+  it('sumCounts・buildRows は、counts の代わりに panels.candidates を足す。付けなければ、今までどおり', () => {
+    expect(sumCounts(panelAreas, '', true)).toEqual({ found: true, byClass: { confirmed_new: 2, existing_omission: 0, uncertain: 1 }, total: 3 });
+    expect(sumCounts(panelAreas, 'z18-1-2', true).total).toBe(2);
+    expect(sumCounts(panelAreas, '').total).toBe(5);
+    expect(buildRows(panelAreas, ALL, true).map((r) => [r.area.id, r.total, r.stack])).toEqual([['z18-1-2', 2, 2], ['z18-2-2', 1, 1]]);
+    expect(buildRows(panelAreas, new Set<CandidateClass>(['uncertain']), true).map((r) => r.total)).toEqual([1, 0]);
+    expect(buildRows(panelAreas, ALL).map((r) => r.total)).toEqual([3, 2]);
+  });
+
+  it('buildPanelRows: パネルを見つけた建物の数（候補でない建物も入る）を、多い順に。同数は地区名の順', () => {
+    const more = { ...panelAreas[1]!, id: 'z18-3-3', name: 'テスト地区 00', panels: { ...panelAreas[1]!.panels!, buildings: 3 } };
+    expect(buildPanelRows([panelAreas[1]!, panelAreas[0]!, more]).map((r) => [r.area.name, r.total])).toEqual([
+      ['テスト地区 00', 3],
+      ['テスト地区 01', 2],
+      ['テスト地区 02', 2],
+    ]);
+  });
+
+  it('パネルを調べていない解析結果（panels が無い）では、found が false。0 件と読ませない。0 棟は「調べた」', () => {
+    expect(sumCounts(areas, '', true).found).toBe(false);
+    expect(panelsExamined(areas)).toBe(false);
+    expect(panelsExamined([])).toBe(false);
+    expect(panelsExamined(panelAreas)).toBe(true);
+    const none = { buildings: 0, candidates: { confirmed_new: 0, existing_omission: 0, uncertain: 0, total: 0 } };
+    const zero = areas.map((a) => ({ ...a, panels: none }));
+    expect(panelsExamined(zero)).toBe(true);
+    expect(sumCounts(zero, '', true)).toMatchObject({ found: true, total: 0 });
   });
 });

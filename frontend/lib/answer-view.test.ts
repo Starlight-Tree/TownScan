@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AreaSummary, CandidateFeature, ToolResult } from './api-types';
-import { ALL_RESULTS, accuracy, areas, compare, count, countWards, detail, detectionImage, mapFocus, panelCount, refusal, table } from '../tests/fixtures';
+import { ALL_RESULTS, accuracy, areas, compare, count, countWards, countWithPanels, detail, detectionImage, mapFocus, panelCount, refusal, table } from '../tests/fixtures';
 import {
   answerKey,
   applyExpandRequest,
@@ -51,6 +51,7 @@ const fresh = (over: Partial<AnswerView> = {}): AnswerView => ({
   selected: null,
   mapFocus: null,
   pendingFocusId: null,
+  panelsFirst: false,
   ...over,
 });
 
@@ -281,6 +282,13 @@ describe('拡大ビューの中の操作', () => {
     expect(after.mapFocus).toMatchObject({ bbox: detail.bbox, ids: [detail.id] });
   });
 
+  it('showDetailOnMap: 「パネルがある候補だけ」は、パネルがある候補の詳細なら保ち、無い候補・調べていない解析結果の詳細なら外す', () => {
+    const before = fresh({ view: 'photos', filter: { ...ALL_FILTER, withPanels: true } });
+    expect(showDetailOnMap(before, { ...detail, panel: { area_m2: 40.5 } }).filter.withPanels).toBe(true);
+    expect(showDetailOnMap(before, { ...detail, panel: null }).filter).not.toHaveProperty('withPanels');
+    expect(showDetailOnMap(before, detail).filter).not.toHaveProperty('withPanels');
+  });
+
   it('showMapForFilter（グラフの「地図で見る」）: 地図へ。条件の地区へ寄せる。地区の一覧が無ければ、いまの寄せ先のまま', () => {
     const scoped = fresh({ view: 'chart', filter: { areaId: 'z18-1-2', classes: ALL_FILTER.classes } });
     const after = showMapForFilter(scoped, ctx);
@@ -288,6 +296,17 @@ describe('拡大ビューの中の操作', () => {
     expect(after.mapFocus).toMatchObject({ bbox: BOX_1 });
     const kept = fresh({ mapFocus: { bbox: BOX_1, ids: [], nonce: 3 } });
     expect(showMapForFilter(kept, noData).mapFocus).toBe(kept.mapFocus);
+  });
+});
+
+describe('panelsFirst（グラフの画面で、パネルのグラフを上に置くか）', () => {
+  it('パネルについての回答（panel_count・with_panels の件数か比較）だけ true。開き直し・絞り込みの変更では変わらない', () => {
+    for (const r of [panelCount, countWithPanels, { ...compare, filter: { with_panels: true } }]) {
+      const s = initialAnswerView([r], ctx);
+      expect(s.panelsFirst, r.type).toBe(true);
+      expect(applyExpandRequest({ ...s, filter: ALL_FILTER }, { type: 'view', view: 'chart' }, ctx).panelsFirst).toBe(true);
+    }
+    for (const results of [[], [count], [compare], [table, mapFocus]] as ToolResult[][]) expect(initialAnswerView(results, ctx).panelsFirst).toBe(false);
   });
 });
 
@@ -328,8 +347,10 @@ describe('planAnswer（回答の本文の下に出す表示は 1 つ。順位は
     expect(labels(ALL_RESULTS).length).toBeLessThanOrEqual(2);
   });
 
-  it('パネルの写真: 検出画像の次で、比較・一覧・件数より先。同じ対象の「地図で見る」「グラフで見る」は出さない（まだ地図とグラフにパネルが無い）', () => {
-    expect(labels([panelCount])).toEqual([]);
+  it('パネルの写真: 検出画像の次で、比較・一覧・件数より先。同じ対象の「地図で見る」「グラフで見る」を出す（地図とグラフにパネルを出せる解析結果だけ）', () => {
+    expect(labels([panelCount])).toEqual(['地図で見る', 'グラフで見る']);
+    expect(planAnswer([panelCount], false).switches).toEqual([]);
+    expect(planAnswer([count], false).switches).toHaveLength(2);
     for (const other of [compare, table, count]) expect(planAnswer([other, panelCount]).primary, other.type).toBe(1);
     for (const other of [mapFocus, detectionImage]) {
       const plan = planAnswer([panelCount, other]);
@@ -337,7 +358,7 @@ describe('planAnswer（回答の本文の下に出す表示は 1 つ。順位は
       expect(plan.switches[0], other.type).toEqual({ key: 'show-0', kind: 'show', label: 'パネルを見つけた建物の写真を見る', index: 0 });
     }
     // 2 位以下の比較は、グラフを開くボタンで見られる（パネルとは別の結果）
-    expect(labels([panelCount, compare])).toEqual(['グラフで見る']);
+    expect(labels([panelCount, compare])).toEqual(['グラフで見る', '地図で見る']);
     // 写真の無い 0 棟の結果は、順位に入れない（一緒に出た件数を隠さない）
     const none = { ...panelCount, total: 0, photos: [] };
     expect([planAnswer([none]).primary, planAnswer([none, count]).primary]).toEqual([null, 1]);

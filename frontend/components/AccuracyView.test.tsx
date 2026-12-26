@@ -171,6 +171,79 @@ describe('/accuracy', () => {
     });
   });
 
+  describe('太陽光パネル（metrics.panels がある解析結果）', () => {
+    const panels = { model: 'gabrielkasmi/bdappv-models', model_revision: '06f6e5e82b4a0b46a484e71b7131f5400864fa24', core_threshold: 0.9, min_core_m2: 2 };
+    const examined = {
+      reference: null,
+      new_building_recall: null,
+      chosen: { scale: 2, threshold: 0.6, selected_by: 'fixed' },
+      provenance: { ...provenance, run_kind: 'real', model: 'IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet' },
+      panels,
+    };
+    const NAME = '太陽光パネル：別のデータで測った参考値';
+    const ready = () => screen.findByRole('heading', { name: '分類の閾値は、未検証の初期値です' });
+
+    it('要点に「太陽光パネルのある建物 未測定」を足し、別のデータの値を、断りを先に書いて出す。建物と新築の表は、見出しで分ける', async () => {
+      fetchMock.mockResolvedValue(jsonResponse(examined));
+      render(<AccuracyView />);
+      await ready();
+      expect(screen.getByText('太陽光パネルのある建物').closest('li')).toHaveTextContent('未測定');
+      expect(screen.getAllByText('未測定')).toHaveLength(3);
+      const buildings = screen.getByRole('region', { name: '建物と新築：別のデータで測った参考値' });
+      const panel = screen.getByRole('region', { name: NAME });
+      expect(buildings.nextElementSibling).toBe(panel);
+      expect(panel).toHaveTextContent('このアプリの写真での値ではありません。公開データ BDAPPV のテスト用の写真 2,593 枚');
+      expect(panel).toHaveTextContent('建物ごとに数えた値ではありません');
+      expect(within(panel).getAllByRole('row').slice(1).map((r) => r.textContent)).toEqual([
+        'パネルの有無（F1）0.864',
+        'パネルがある写真で「ある」と答えた割合0.977（1,239 枚中 1,211 枚）',
+        '「ある」と答えた写真に、本当にあった割合0.774（1,564 枚中 1,211 枚）',
+        'パネルが無い写真で「ある」と答えた割合0.261（1,354 枚中 353 枚）',
+      ]);
+      expect(panel).toHaveTextContent('無いのに「ある」と答えることが、4 枚に 1 枚ほどあります。');
+      const limits = screen.getByRole('region', { name: '既知の限界' });
+      expect(limits).toHaveTextContent('このアプリの写真では、建物の抽出・新築・太陽光パネルの精度を、まだ測っていません。');
+      expect(limits).not.toHaveTextContent('掛け合わせ');
+    });
+
+    it('別のモデル・版・閾値・面積の下限・合成データでは、表を出さない（「未測定」は出す）', async () => {
+      const others = [
+        { ...examined, panels: { ...panels, model: 'other/model' } },
+        { ...examined, panels: { ...panels, model_revision: 'main' } },
+        { ...examined, panels: { ...panels, core_threshold: 0.5 } },
+        { ...examined, panels: { ...panels, min_core_m2: 0 } },
+        { ...examined, panels: {} },
+        { ...examined, provenance: { ...examined.provenance, run_kind: 'synthetic' } },
+      ];
+      for (const m of others) {
+        fetchMock.mockResolvedValue(jsonResponse(m));
+        const { unmount } = render(<AccuracyView />);
+        await ready();
+        expect(screen.queryByRole('region', { name: NAME })).not.toBeInTheDocument();
+        expect(screen.getByText('太陽光パネルのある建物')).toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it('建物の精度を測った解析結果でも、要点と表を出す', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ ...metrics, panels }));
+      render(<AccuracyView />);
+      await ready();
+      expect(screen.getByText('太陽光パネルのある建物').closest('li')).toHaveTextContent('未測定');
+      expect(screen.getByRole('region', { name: NAME })).toBeInTheDocument();
+    });
+
+    it('panels が無い解析結果では、要点・表・限界に、パネルの測定の話を出さない', async () => {
+      fetchMock.mockResolvedValue(jsonResponse({ ...examined, panels: undefined }));
+      render(<AccuracyView />);
+      await ready();
+      expect(screen.queryByText('太陽光パネルのある建物')).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: NAME })).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: '別のデータで測った参考値' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: '既知の限界' })).toHaveTextContent('建物の抽出と新築の精度を、まだ測っていません。');
+    });
+  });
+
   it('細部の形が違っても（指標が少ない・無い）落ちない', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ holdout: {}, new_building_recall: null }));
     render(<AccuracyView />);

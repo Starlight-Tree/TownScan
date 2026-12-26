@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AreaSummary, CandidateClass } from '../../lib/api-types';
 import { ALL_FILTER, type MapFilter } from '../../lib/result-view';
+import { panelAreas } from '../../tests/fixtures';
 import { SummaryStrip } from './SummaryStrip';
 
 function area(id: string, name: string, counts: [number, number, number]): AreaSummary {
@@ -287,5 +288,60 @@ describe('帯の高さが動かない（「全 m 件のうち…」と「条件�
     setup({ areaId: 'zzz', classes: new Set<CandidateClass>(['uncertain']) });
     expect(scope()).toHaveAttribute('hidden');
     expect(scope()).toBeEmptyDOMElement();
+  });
+});
+
+describe('パネルがある候補だけ（パネルを調べた解析結果）', () => {
+  const box = () => screen.queryByRole('checkbox', { name: /パネルがある候補だけ/ });
+
+  it('分類の前に、チェックボックスと水色の線の印と件数を出す。はじめは外れていて、分類の件数は全体のまま', () => {
+    setup(ALL_FILTER, panelAreas);
+    expect(box()).not.toBeChecked();
+    expect(box()).toHaveAccessibleName('パネルがある候補だけ、3 件');
+    expect(countOf('パネルがある候補だけ')).toBe('3');
+    expect(within(strip()).getAllByRole('checkbox')[0]).toBe(box());
+    expect(box()!.closest('li')!.querySelector('.line-key')).not.toBeNull();
+    expect(box()!.closest('li')).not.toHaveTextContent('非表示');
+    expect(countOf('2014 年は未検出')).toBe('3');
+    expect(countOf('未判定')).toBe('2');
+    expect(within(strip()).queryByText(/表示中/)).not.toBeInTheDocument();
+  });
+
+  it('付いているときは、分類の件数もパネルがある候補の数。「全 m 件のうち」の m は、パネルで絞る前の件数', () => {
+    setup({ ...ALL_FILTER, withPanels: true }, panelAreas);
+    expect(box()).toBeChecked();
+    expect(countOf('2014 年は未検出')).toBe('2');
+    expect(countOf('未判定')).toBe('1');
+    expect(strip()).toHaveTextContent('全 5 件のうち、表示中 3 件');
+  });
+
+  it('地区・分類の絞り込みと重なる', () => {
+    setup({ areaId: 'z18-1-2', classes: new Set<CandidateClass>(['uncertain']), withPanels: true }, panelAreas);
+    expect(countOf('パネルがある候補だけ')).toBe('2');
+    expect(strip()).toHaveTextContent('全 3 件のうち、表示中 1 件');
+  });
+
+  it('押すと付き、もう一度押すと外れる。地区・分類は保つ。「条件を解除」は ALL_FILTER に戻す', async () => {
+    const filter: MapFilter = { areaId: 'z18-1-2', classes: new Set<CandidateClass>(['uncertain']) };
+    const { onFilterChange } = setup(filter, panelAreas);
+    await userEvent.click(box()!);
+    expect(onFilterChange).toHaveBeenLastCalledWith({ ...filter, withPanels: true });
+    cleanup();
+    const on = setup({ ...ALL_FILTER, withPanels: true }, panelAreas);
+    await userEvent.click(box()!);
+    expect(on.onFilterChange.mock.calls.at(-1)![0]).not.toHaveProperty('withPanels');
+    await userEvent.click(screen.getByRole('button', { name: '条件を解除' }));
+    expect(on.onFilterChange).toHaveBeenLastCalledWith(ALL_FILTER);
+  });
+
+  it('調べていない解析結果では、チェックボックスを出さない。条件が付いて来ても、0 件とは言わず「—」', () => {
+    setup();
+    expect(box()).toBeNull();
+    cleanup();
+    setup({ ...ALL_FILTER, withPanels: true });
+    expect(box()).toBeNull();
+    expect(countOf('2014 年は未検出')).toBe('—');
+    expect(within(strip()).queryByText(/表示中/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '条件を解除' })).toBeInTheDocument();
   });
 });
