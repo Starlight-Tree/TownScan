@@ -77,8 +77,8 @@
 | もの | 確かめた内容 | 確かめ方 |
 |---|---|---|
 | 基にした重み（Mayer ら 2022） | [repo の LICENSE](https://github.com/kdmayer/3D-PV-Locator/blob/master/LICENSE) は MIT。重みだけの条件は書かれていない。README は、使うときに論文を引用するよう求める | ページを読んだ |
-| 学習の写真（openNRW） | 今は Datenlizenz Deutschland – Zero – Version 2.0。以前は、出典の表示が要る Datenlizenz Deutschland 2.0 だった | **検索結果の要約だけ。** [データのページ](https://ckan.open.nrw.de/dataset/56fb584b-10cf-4009-a405-0bef06bb3e00)と[州の発表](https://www.land.nrw/pressemitteilung/amtliche-daten-koennen-ohne-einschraenkungen-genutzt-werden)は、接続を切られて読めなかった |
+| 学習の写真（openNRW） | 今は Datenlizenz Deutschland – Zero – Version 2.0。以前は、出典の表示が要る Datenlizenz Deutschland 2.0 だった | 今の条件は、ドイツ連邦の公式カタログ GovData にある[同じデータの登録](https://ckan.govdata.de/api/3/action/package_show?id=digitale-orthophotos-nwadd54)で読んだ（2026-12-27。Open.NRW から取り込まれたもので、番号は `56fb584b-10cf-4009-a405-0bef06bb3e00`、発行者は Geobasis NRW。配布物 11 件のライセンスは、すべて `dl-zero-de/2.0`）。以前の条件は**検索結果の要約だけ**。[州のデータのページ](https://ckan.open.nrw.de/dataset/56fb584b-10cf-4009-a405-0bef06bb3e00)と[州の発表](https://www.land.nrw/pressemitteilung/amtliche-daten-koennen-ohne-einschraenkungen-genutzt-werden)は、接続できず読めていない |
 | そのライセンスの文 | 商用も含めて、条件なしで使える（[govdata.de](https://www.govdata.de/dl-de/zero-2-0)） | ページを読んだ |
 
 - 学習に使った写真を取った時期は分からない。以前の条件にも合うように、画面の出典に、重みの作者（Mayer ら 2022「3D-PV-Locator」）と、写真の提供元（Geobasis NRW・openNRW）を書く。
-- **残り:** openNRW のページの原文を読むこと。
+- **残り:** なし。openNRW の今の条件は、2026-12-27 に GovData の登録で確かめた（上の表）。
