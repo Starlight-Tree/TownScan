@@ -82,6 +82,16 @@ func CandidateNotFound() *Error {
 	return New(http.StatusNotFound, "not_found", "候補が見つかりません")
 }
 
+// AreaNotFound は、地区の id が無いときの 404。
+func AreaNotFound() *Error {
+	return New(http.StatusNotFound, "not_found", "地区が見つかりません")
+}
+
+// PanelsNotExamined は、現在の run が太陽光パネルを調べていないときの 404（0 棟とは違う）。
+func PanelsNotExamined() *Error {
+	return New(http.StatusNotFound, "panels_not_examined", "いまの解析結果では、太陽光パネルを調べていません")
+}
+
 // MetricsNotFound は、現在の run に評価の結果が無いときの 404。
 func MetricsNotFound() *Error {
 	return New(http.StatusNotFound, "not_found", "評価の結果がありません")

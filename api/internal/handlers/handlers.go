@@ -3,7 +3,7 @@
 //
 // 応答の JSON のキー・型・並び順・件数の上限・検証エラーの形と文言・ページ分け・null の扱い・Content-Type は、Python の API と同じ。
 // 検証 →（run が無ければ 503）→ 問い合わせ →（無ければ 404）の順も同じ。
-// 検出画像（GET /api/candidates/{id}/image。image.go）と、チャット（POST /api/chat。chat.go。Deps.Chat が nil なら、このルートは作らない）も、ここにある。
+// 検出画像（GET /api/candidates/{id}/image・/api/areas/{id}/panels/image。image.go）と、チャット（POST /api/chat。chat.go。Deps.Chat が nil なら、このルートは作らない）も、ここにある。
 package handlers
 
 import (
@@ -28,6 +28,7 @@ type Reader interface {
 	CandidateFeatures(ctx context.Context, runID string, f store.Filter) ([]store.Feature, error)
 	GetCandidate(ctx context.Context, runID, candidateID string) (*store.Candidate, error)
 	GetMetrics(ctx context.Context, runID string) (json.RawMessage, error)
+	GetAreaPanels(ctx context.Context, runID, areaID string) (*store.AreaPanels, error)
 }
 
 var _ Reader = (*store.Store)(nil)
@@ -72,7 +73,7 @@ func New(d Deps) *httpx.Router {
 	rt.Handle(http.MethodGet, "/api/candidates/{candidate_id}", a.candidateDetail)
 	rt.Handle(http.MethodGet, "/api/metrics", a.metrics)
 	rt.Handle(http.MethodGet, "/api/me", a.me)
-	a.registerImage(rt)    // GET /api/candidates/{candidate_id}/image（image.go）
+	a.registerImage(rt)    // GET /api/candidates/{candidate_id}/image・/api/areas/{area_id}/panels/image（image.go）
 	a.addChatRoute(rt)     // POST /api/chat（chat.go。Deps.Chat が nil なら作らない）
 	a.addHistoryRoutes(rt) // GET・DELETE /api/conversations…（history.go。Deps.History が nil なら作らない）
 	return rt

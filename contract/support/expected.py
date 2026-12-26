@@ -159,6 +159,31 @@ BIGGEST_NEW_IN_A1 = "c-226249-105759-2"  # 302.3 m²。A1（合成町）の新�
 CANDIDATES_ASC = sorted(CANDIDATES, key=lambda c: (c.area_m2, c.id))
 # 地図用 GeoJSON の並びも、面積の降順・同じなら id の昇順（sort=area_desc と同じ）
 
+# 太陽光パネル（panels.geojson と run.json の params.panels。contract/prepare_data.py が、合成データの run に足す）。
+# パネルがある建物は、合成町 2 棟・試験町 1 棟・仮想町 0 棟（建物の外の形が 1 つ。数えない）。合成町と試験町の 1 棟は、境で切れた同じ建物とする（印だけで、形は境に接していない）
+PANEL_MODEL = "synthetic-panels（モデルなし。合成データ）"
+SOURCE_PANELS = "IGN（フランス国土地理院）の空中写真（BD ORTHO 2024 年）から太陽光パネルを検出した結果"
+NOTE_PANELS = "このアプリの写真での検出の正しさは測っていない。"
+PANEL_SPLIT = [[A1, A2]]
+
+
+@dataclass(frozen=True)
+class Panel:
+    area_id: str
+    building: int | None  # 2024 年の建物の、その地区での番号（synthetic.py の buildings_geojson の順）。None は建物の外
+    candidate_id: str | None
+    px_boxes: tuple[tuple[int, int, int, int], ...]  # タイル内の画素の箱。2 つ以上なら MultiPolygon
+    area_m2: float  # 画素数 × 約 0.2519
+
+
+PANELS = [
+    Panel(A1, 1, None, ((155, 65, 165, 75),), 25.2),  # 建物の箱は (150, 60, 175, 85)
+    Panel(A1, 3, "c-226249-105759-2", ((105, 105, 115, 115), (120, 110, 135, 125)), 81.9),  # 建物の箱は (100, 100, 140, 130)
+    Panel(A2, 4, None, ((205, 25, 215, 35),), 25.2),
+    Panel(A3, None, None, ((10, 10, 20, 20),), 25.2),
+]
+PANEL_BUILDINGS = {A1: 2, A2: 1, A3: 0}  # 地区ごとの、パネルがある建物の数
+
 # 評価（eval.json）。synthetic.py の eval_json()（合成の値で、実測ではない）。/api/metrics はこれに provenance を足したもの
 EVAL = {
     "reference": "合成データ（基盤地図情報ではない）",
@@ -191,3 +216,5 @@ TILE_FAULTS = {
     (A3, 2014): "corrupt",
     (A3, 2024): "symlink_outside",
 }
+# 太陽光パネルの写真（tiles/2024_z19/。同じ範囲の 512×512）。A2（試験町）だけファイルが無い
+FINE_TILE_MISSING = A2

@@ -10,12 +10,18 @@ import (
 
 var photoYears = []int{2014, 2024}
 
+// PanelYear は、太陽光パネルを調べた写真の年。
+const PanelYear = 2024
+
 const (
 	sourceCandidates = "IGN（フランス国土地理院）の空中写真（BD ORTHO 2014・2024 年）から建物を抽出し、2 時点を比較した結果"
+	sourcePanels     = "IGN（フランス国土地理院）の空中写真（BD ORTHO 2024 年）から太陽光パネルを検出した結果"
 	sourceMeasured   = "%d 年の写真での建物抽出の評価"
 	sourceUnmeasured = "建物抽出の評価（まだ測っていません）"
 
 	noteSynthetic = "合成データ（テスト用）です。実データではありません。"
+
+	notePanels = "このアプリの写真での検出の正しさは測っていない。"
 
 	metricsMetric  = "物体単位 F1・画素 IoU"
 	noteMeasured   = "数字は %d 年の写真で測った値。分類の閾値は未検証の初期値。"

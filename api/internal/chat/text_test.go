@@ -63,6 +63,44 @@ func TestRenderCount(t *testing.T) {
 	}
 }
 
+func TestRenderPanelCount(t *testing.T) {
+	const (
+		doubt  = "見まちがいや見落としがありえます（検出の正しさは測っていません）。"
+		missed = "見落としがありえるので、パネルが無いとは言い切れません（検出の正しさは測っていません）。"
+	)
+	all, one := FilterInfo{Scope: "全地区"}, FilterInfo{AreaID: a1, Scope: "合成町"}
+	ward := FilterInfo{AreaIDs: []string{a1, a2}, Scope: "中央区"}
+	for _, c := range []struct {
+		name string
+		in   PanelCountResult
+		want string
+	}{
+		{"全地区・境の 1 棟つき", PanelCountResult{Total: 8, AreasSearched: 12, AreasWith: 6, SplitBuildings: 1, Filter: all},
+			"モデルが 2024 年の写真から太陽光パネルを見つけた建物は 8 棟です。解析した 12 区画（各約 100 m 四方）のうち、6 区画で見つけました。区画の境で切れた 1 棟は、両方の区画で数えています。" + doubt},
+		{"全地区・境で切れた建物なし", PanelCountResult{Total: 1234, AreasSearched: 12, AreasWith: 6, Filter: all},
+			"モデルが 2024 年の写真から太陽光パネルを見つけた建物は 1,234 棟です。解析した 12 区画（各約 100 m 四方）のうち、6 区画で見つけました。" + doubt},
+		{"市町村・全部の区画で見つけた", PanelCountResult{Total: 3, AreasSearched: 2, AreasWith: 2, SplitBuildings: 1, Filter: ward},
+			"中央区で、モデルが 2024 年の写真から太陽光パネルを見つけた建物は 3 棟です。解析した 2 区画（各約 100 m 四方）のすべてで見つけました。区画の境で切れた 1 棟は、両方の区画で数えています。" + doubt},
+		{"1 地区", PanelCountResult{Total: 2, AreasSearched: 1, AreasWith: 1, Filter: one},
+			"合成町で、モデルが 2024 年の写真から太陽光パネルを見つけた建物は 2 棟です。対象は、約 100 m 四方の区画です。" + doubt},
+		{"1 地区・0 棟", PanelCountResult{AreasSearched: 1, Filter: one},
+			"合成町で、モデルが 2024 年の写真から太陽光パネルを見つけた建物は 0 棟です。対象は、約 100 m 四方の区画です。" + missed},
+		{"2 地区以上・0 棟", PanelCountResult{AreasSearched: 2, Filter: ward},
+			"中央区で、モデルが 2024 年の写真から太陽光パネルを見つけた建物は 0 棟です。解析したのは 2 区画（各約 100 m 四方）です。" + missed},
+	} {
+		c.in.PhotoYear, c.in.TileSideM = 2024, 100
+		if got := Render(c.in); got != c.want {
+			t.Errorf("%s\n got  %s\n want %s", c.name, got, c.want)
+		}
+		if alone, ok := renderAlone(c.in); !ok || alone != c.want {
+			t.Errorf("%s: 結果 1 件だけの回答の本文 = %q, %v", c.name, alone, ok)
+		}
+		if bad := findUnsupportedNumbers(c.want, genericOf([]Result{c.in})); len(bad) != 0 {
+			t.Errorf("%s: 結果から出せない数字 %v", c.name, bad)
+		}
+	}
+}
+
 func TestRankingText(t *testing.T) {
 	area := func(name string, n int64) AreaCount { return AreaCount{Name: name, Count: n} }
 	const side = "約 100 m 四方"
@@ -253,6 +291,7 @@ func TestEveryRenderedTextPassesTheNumberGuard(t *testing.T) {
 		{Name: "list_candidates", Args: Args{Limit: intp(4)}}, {Name: "compare_areas", Args: Args{}}, {Name: "compare_areas", Args: Args{Cls: "existing_omission"}},
 		{Name: "show_candidate", Args: Args{}}, {Name: "show_candidate", Args: Args{CandidateID: "c-226249-105760-3"}},
 		{Name: "focus_map", Args: Args{}}, {Name: "focus_map", Args: Args{AreaIDs: []string{a2}, Cls: "uncertain"}}, {Name: "get_accuracy"}, {Name: "show_help"},
+		{Name: "count_panels"}, {Name: "count_panels", Args: Args{Ward: "東区"}}, {Name: "refuse", Args: Args{Topic: "panel_growth"}},
 	} {
 		r, err := DefaultRegistry(0).Call(context.Background(), toolCtx(f), c.Name, c.Args)
 		if err != nil {

@@ -26,6 +26,8 @@ type fakeStore struct {
 	cand      *store.Candidate
 	metrics   json.RawMessage
 
+	areaPanels *store.AreaPanels
+
 	err      error // 設定すると、すべての問い合わせがこのエラーを返す
 	runErr   error // CurrentRun だけ
 	countErr error
@@ -34,6 +36,7 @@ type fakeStore struct {
 	gotList  listArgs
 	gotFeat  store.Filter
 	gotCandI string
+	gotArea  string
 }
 
 type listArgs struct {
@@ -87,6 +90,12 @@ func (f *fakeStore) GetCandidate(_ context.Context, _, id string) (*store.Candid
 func (f *fakeStore) GetMetrics(context.Context, string) (json.RawMessage, error) {
 	f.note("GetMetrics")
 	return f.metrics, f.err
+}
+
+func (f *fakeStore) GetAreaPanels(_ context.Context, _, areaID string) (*store.AreaPanels, error) {
+	f.note("GetAreaPanels")
+	f.gotArea = areaID
+	return f.areaPanels, f.err
 }
 
 // ---- 部品 ----

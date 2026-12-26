@@ -13,13 +13,15 @@ import (
 
 // 範囲外の返答文（数字は固定の年だけ。結果の message にそのまま入るので、guard は通る）
 const (
-	msgChitchat  = "このアプリは、パリ南西の近郊の空中写真から見つけた新築の候補（2014 年と 2024 年の写真の比較）についてだけ答えます。天気・雑談・設定の話などには答えられません。"
+	msgChitchat  = "このアプリは、パリ南西の近郊の空中写真から見つけた新築の候補（2014 年と 2024 年の写真の比較）と、太陽光パネルを見つけた建物の数についてだけ答えます。天気・雑談・設定の話などには答えられません。"
 	msgSatellite = "衛星による「変化の当たり」は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた候補の件数・一覧・写真の見比べ・精度です。"
-	msgPanel     = "屋根の太陽光パネルの検出は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた新築の候補についてです。"
 	msgDisappear = "取り壊し・減少（2014 年にあって 2024 年に無い建物）は調べていません。" +
 		"このアプリが答えるのは、2024 年の写真で見つけた建物の候補だけです。"
 	msgYear = "写真があるのは 2014 年と 2024 年だけです。それ以外の年（2025 年以降を含む）の棟の確認はできません。"
 )
+
+// msgPanelsNotExamined は、いまの解析結果がパネルを調べていないときの断り。0 棟と読まれないように言う。
+const msgPanelsNotExamined = "いまの解析結果では、太陽光パネルを調べていません。0 棟という意味ではありません。"
 
 // noDataMessage は、run が 1 つも無いときの断り（データの読み込み方の案内を含む）。
 const noDataMessage = "データがまだ読み込まれていません。python -m pipeline.load で、pipeline の出力を読み込んでください。"
@@ -62,6 +64,7 @@ func (r CompareResult) ResultTitle() string        { return r.Title }
 func (r DetectionImageResult) ResultTitle() string { return r.Title }
 func (r MapFocusResult) ResultTitle() string       { return r.Title }
 func (r AccuracyResult) ResultTitle() string       { return r.Title }
+func (r PanelCountResult) ResultTitle() string     { return r.Title }
 
 // Render は、結果 1 件の文章。結果の型ごとに決まっていて、新しい型（例: 衛星の「変化の当たり」）には、ここに足す。
 func Render(r Result) string {
@@ -78,6 +81,8 @@ func Render(r Result) string {
 		return fmt.Sprintf("地図を合わせます: %s。", v.Title)
 	case AccuracyResult:
 		return renderAccuracy(v)
+	case PanelCountResult:
+		return renderPanelCount(v)
 	case RefusalResult:
 		return v.Message
 	case Titled:
@@ -101,6 +106,8 @@ func renderAlone(r Result) (text string, ok bool) {
 		return v.Caption, true
 	case AccuracyResult:
 		return renderAccuracyBrief(v), true
+	case PanelCountResult:
+		return renderPanelCount(v), true
 	case RefusalResult:
 		return v.Message, true
 	}
@@ -200,6 +207,33 @@ func renderCount(r CountResult) string {
 		return head + "対象は、" + side + "の区画です。"
 	}
 	return head
+}
+
+// renderPanelCount は、太陽光パネルを見つけた建物の数の本文。件数と同じく、実 LLM の文は使わない。検出の正しさを測っていないことを、必ず言う。
+func renderPanelCount(r PanelCountResult) string {
+	const unmeasured = "（検出の正しさは測っていません）。"
+	side := fmt.Sprintf("約 %d m 四方", r.TileSideM)
+	text := fmt.Sprintf("モデルが %d 年の写真から太陽光パネルを見つけた建物は %s 棟です。", r.PhotoYear, commas(r.Total))
+	if scope := scopeOf(r.Filter); scope != "全地区" {
+		text = scope + "で、" + text
+	}
+	switch {
+	case r.Filter.AreaID != "":
+		text += "対象は、" + side + "の区画です。"
+	case r.Total == 0:
+		text += fmt.Sprintf("解析したのは %d 区画（各%s）です。", r.AreasSearched, side)
+	case r.AreasWith == r.AreasSearched:
+		text += fmt.Sprintf("解析した %d 区画（各%s）のすべてで見つけました。", r.AreasSearched, side)
+	default:
+		text += fmt.Sprintf("解析した %d 区画（各%s）のうち、%d 区画で見つけました。", r.AreasSearched, side, r.AreasWith)
+	}
+	if r.Total == 0 {
+		return text + "見落としがありえるので、パネルが無いとは言い切れません" + unmeasured
+	}
+	if r.SplitBuildings > 0 {
+		text += fmt.Sprintf("区画の境で切れた %d 棟は、両方の区画で数えています。", r.SplitBuildings)
+	}
+	return text + "見まちがいや見落としがありえます" + unmeasured
 }
 
 // rankingText は、候補がある区画の数と、多い地区（2 番目の順位まで）の文。

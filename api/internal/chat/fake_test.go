@@ -18,6 +18,7 @@ type fakeData struct {
 	areas   []store.Area
 	cands   []store.Candidate
 	metrics json.RawMessage
+	panels  []store.PanelCount
 
 	err      error // 設定すると、すべての問い合わせがこのエラーを返す
 	runErr   error
@@ -60,9 +61,11 @@ func candidate(id, areaID, areaName, class string, area float64) store.Candidate
 	}
 }
 
-// newFakeData は、契約の検査の合成データと同じ内容。
+// newFakeData は、契約の検査の合成データと同じ内容（パネルは、合成町 2 棟・試験町 1 棟・仮想町 0 棟。合成町と試験町の境に 1 組）。
 func newFakeData() *fakeData {
 	f := &fakeData{run: syntheticRun()}
+	f.run.Panels = &store.Panels{Model: "synthetic-panels", Split: [][2]string{{a1, a2}}}
+	f.panels = []store.PanelCount{{AreaID: a1, Buildings: 2, AreaM2: 50.3}, {AreaID: a2, Buildings: 1, AreaM2: 20.4}}
 	// 各地区の箱（西・南・東・北）は、少しずつずれた簡単な値
 	f.areas = []store.Area{
 		{ID: a1, Name: "合成町", Ward: "中央区", BBox: [4]pyjson.Float{130.70, 32.80, 130.71, 32.81}, Counts: store.AreaCounts{ConfirmedNew: 1, ExistingOmission: 1, Uncertain: 1, Total: 3}},
@@ -201,6 +204,17 @@ func (f *fakeData) GetMetrics(context.Context, string) (json.RawMessage, error) 
 		return nil, f.metrErr
 	}
 	return f.metrics, f.err
+}
+
+func (f *fakeData) CountPanels(_ context.Context, _ string, areaIDs []string) ([]store.PanelCount, error) {
+	f.note("CountPanels")
+	var out []store.PanelCount
+	for _, c := range f.panels {
+		if areaIDs == nil || slices.Contains(areaIDs, c.AreaID) {
+			out = append(out, c)
+		}
+	}
+	return out, f.err
 }
 
 var _ Data = (*fakeData)(nil)

@@ -197,3 +197,51 @@ def test_unusable_photo_is_404_without_leaking_paths(api, area_id, year, fault):
         assert err["message"].startswith(f"{year} 年の写真を用意できません"), err
         for leaked in ("/work", "tiles", "outside.png", "Traceback"):
             assert leaked not in resp.text, (fault, leaked)
+
+
+# ---- 太陽光パネルの写真（GET /api/areas/{id}/panels/image）。地区の全体に、パネルを見つけた建物とパネルの枠を描く ----
+# パネルを調べていない解析結果の 404（panels_not_examined）は、合成データの run に入れられないので、Go のテストが持つ。
+
+FRAME_PANEL = (0, 229, 255)  # 建物の枠は白（WHITE）
+FRAME_CASING = (16, 21, 28)
+
+
+def fetch_panels(api, area_id: str = expected.A1, **params):
+    return api.get(f"/api/areas/{area_id}/panels/image", params=params)
+
+
+def test_panel_image_is_the_whole_area_cached_only_privately(api):
+    resp = fetch_panels(api)
+    img = decode(resp)
+    assert img.size == (512, 512) and (resp.header("cache-control") or "").startswith("private")
+    # 切り出さない: 四隅が、タイルの四隅（R=列・G=行・B=2024 年）
+    for (x, y), rg in (((1, 1), (0, 0)), ((510, 1), (255, 0)), ((1, 510), (0, 255)), ((510, 510), (255, 255))):
+        r, g, b = img.getpixel((x, y))
+        assert abs(r - rg[0]) <= 2 and abs(g - rg[1]) <= 2 and abs(b - 200) <= 2, (x, y, (r, g, b))
+    assert decode(fetch_panels(api, size=64)).size == (64, 64)
+
+
+def test_panel_image_draws_buildings_and_every_part_of_the_panels(api):
+    img = decode(fetch_panels(api))
+    # 512 px なので、画素の箱は 2 倍。建物 (100,100,140,130) と (150,60,175,85) の左の辺
+    for x, y in ((200, 210), (300, 160)):
+        assert img.getpixel((x, y)) == WHITE and img.getpixel((x - 3, y)) == FRAME_CASING, (x, y)
+    # パネルの左の辺。2 つに分かれた形（MultiPolygon）は、両方に枠がある
+    for l, t, _, b in (box for p in expected.PANELS if p.area_id == expected.A1 for box in p.px_boxes):
+        assert img.getpixel((2 * l, t + b)) == FRAME_PANEL, (l, t)
+    assert not set(OUTLINE.values()) & set(color_counts(img))  # 候補の分類の色は使わない
+
+
+def test_panel_image_of_an_area_without_panels_has_no_frames(api):
+    counts = color_counts(decode(fetch_panels(api, expected.A3)))  # 仮想町は、建物の外の形だけ。枠にしない
+    assert counts[FRAME_PANEL] == counts[FRAME_CASING] == 0
+
+
+def test_panel_image_errors(api):
+    assert_error(fetch_panels(api, "z18-1-2"), 404, "not_found", "地区が見つかりません")
+    assert_validation_error(fetch_panels(api, "x"), "path", "area_id")
+    for size in (63, 1025, "abc"):
+        assert_validation_error(fetch_panels(api, size=size), "query", "size")
+    err = assert_error(fetch_panels(api, expected.FINE_TILE_MISSING), 404, "tile_not_found")
+    assert err["message"].startswith("2024 年の写真を用意できません"), err
+    assert_error(api.post(f"/api/areas/{expected.A1}/panels/image"), 405, "method_not_allowed")

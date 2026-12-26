@@ -136,7 +136,7 @@ def test_h_c5_a_conversation_of_500_messages_does_not_take_more(api, jwks, membe
 
 # ---- H-C6: 結果の往復 ----
 
-# 件数・表・比較・地図・検出画像・精度・断りの 7 種類の結果
+# 件数・表・比較・地図・検出画像・精度・パネルの数・断りの 8 種類の結果
 RESULT_QUESTIONS = [
     ("新規出現の候補は何件ありますか？", "count"),
     ("上位2件の一覧", "table"),
@@ -144,6 +144,7 @@ RESULT_QUESTIONS = [
     ("地図で見せて", "map_focus"),
     ("一番大きい候補の写真", "detection_image"),
     ("このアプリの精度は", "accuracy"),
+    ("太陽光パネルのある建物は何棟？", "panel_count"),
     ("今日の熊本の天気は？", "refusal"),
 ]
 
@@ -156,7 +157,7 @@ def test_h_c6_every_kind_of_result_comes_back_with_the_same_values(api, jwks, me
         answer = user.say(question, cid)
         assert [r["type"] for r in answer["results"]][0] == kind, (question, answer["results"])
         answers.append(answer)
-    assert {r["type"] for a in answers for r in a["results"]} == RESULT_TYPES  # 7 種類をすべて含む
+    assert {r["type"] for a in answers for r in a["results"]} == RESULT_TYPES  # すべての種類を含む
     stored = user.stored(cid)
     assert len(stored) == 2 * len(RESULT_QUESTIONS)
     for message, answer in zip(stored[1::2], answers):

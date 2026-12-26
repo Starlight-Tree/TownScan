@@ -22,6 +22,7 @@ import (
 // 2026-11-27: 対象をフランスに変えた（ADR 0015）。質問への計画（cases の p）は、7810 件中 3992 件を Go の出力に差し替えた。
 // 差し替える前に全件を分類した: 呼ぶ道具と引数が同じで文だけの違い 3580 件、写真の年（2018・2023 → 2014・2024）で断る・答えるが変わった 297 件、
 // 熊本が対象外の場所になった 112 件、「パリ」が対象の語になった 3 件。差し替えた分は、Python との一致でなく、いまの動きの固定（回帰の検査）。
+// 2026-12-26: 太陽光パネルの質問（印 @panel の 22 件）に答えるようになった。期待値は凍結したまま、panelPlans で読み替える。
 
 type goldenArea struct {
 	ID   string `json:"id"`
@@ -92,6 +93,28 @@ func goldenAreas(g *goldenFile, key string) []store.Area {
 	return out
 }
 
+// panelPlans は、太陽光パネルの質問（normalize 済み）と、いまの計画。Python は、どれも「未実装」と断った。
+func panelPlans() map[string]string {
+	count := func(args string) string { return `[{"name":"count_panels","args":{` + args + `}}]` }
+	area := func(id string) string { return count(`"area_ids":["` + id + `"]`) }
+	candidates := `[{"name":"refuse","args":{"reason":"not_implemented","topic":"panel_candidates"}}]`
+	out := map[string]string{
+		"黒髪六丁目のパネルを教えて": area("z18-226274-105752"),
+		"中央区のパネル":       count(`"ward":"中央区"`),
+		"新築の太陽光":        candidates,
+		"屋根の太陽光パネルの検出は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた新築の候補についてです。": candidates,
+		"c-1-2-3-4かパネルz18-226249-105759見せてabc-1-2-3。比較":           area(a1),
+		"z18-226249-105759-1パネルで当時とz18-226249-105759で区ごとです":       area(a1),
+		"仮想町 ソーラー c-226250-105759-1は写真":                           area(a3),
+		"c-1-2-3-4上位3件教えて発電":                                      count(""),
+		"すべての地区見せて増えたか候補発電":                                       `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_growth"}}]`,
+	}
+	for _, q := range []string{"パネル", "パネルは?", "太陽光パネルはどこにある?", "太陽光", "太陽光は?", "ソーラー", "ソーラーは?", "発電", "発電は?"} {
+		out[q] = count("")
+	}
+	return out
+}
+
 // 質問の文から、呼ぶツール（と引数）を決める規則が、Python と同じ（JSON のバイト列まで同じ）。
 func TestGoldenPlanMatchesPython(t *testing.T) {
 	g := loadGolden(t)
@@ -114,7 +137,9 @@ func TestGoldenPlanMatchesPython(t *testing.T) {
 		`の新規出現候補は何件ですか？"`, `の候補は何件ですか？"`,
 		`"一番大きい新規出現の写真を見せてください"`, `"2014 年は未検出で一番大きい候補の写真を見せてください"`,
 		`2014 年の写真に無く 2024 年の写真に新しく現れた建物（新築の候補）だけです。`, `建物データに載っていない建物の候補だけです。`,
+		`（2014 年と 2024 年の写真の比較）についてだけ答えます。天気`, `（2014 年と 2024 年の写真の比較）と、太陽光パネルを見つけた建物の数についてだけ答えます。天気`,
 	)
+	panel, sawPanel := panelPlans(), map[string]bool{}
 	failures := 0
 	for i, c := range g.Cases {
 		var msgs []Message
@@ -134,6 +159,10 @@ func TestGoldenPlanMatchesPython(t *testing.T) {
 			want = strings.ReplaceAll(want, tok, q)
 		}
 		want = renamed.Replace(want)
+		if strings.Contains(string(c.P), `"@panel"`) {
+			q := normalize(c.Q)
+			want, sawPanel[q] = panel[q], true
+		}
 		if string(got) != want {
 			failures++
 			if failures <= 15 {
@@ -143,6 +172,9 @@ func TestGoldenPlanMatchesPython(t *testing.T) {
 	}
 	if failures > 0 {
 		t.Errorf("Python と違う質問: %d / %d 件", failures, len(g.Cases))
+	}
+	if len(sawPanel) != len(panel) {
+		t.Errorf("太陽光パネルの質問の種類 = %d、読み替えの表 = %d", len(sawPanel), len(panel))
 	}
 }
 

@@ -60,6 +60,10 @@ var (
 			`|おすすめの(?:店|レストラン)|ランチ|ラーメン|joke`)
 	ruleSatellite = newRule(`衛星|earth ?engine|ヒートマップ|変化の当たり|変化のあたり|広域|埋め込み|sentinel|landsat|リモートセンシング|ndvi`, "gee")
 	rulePanel     = newRule(`パネル|太陽光|ソーラー|発電`)
+	// 太陽光パネルの質問のうち、答えないもの（refusalTopics）。rulePanel に当たった文にだけ使う
+	rulePanelSheets     = newRule(`何枚|枚数`)
+	rulePanelGrowth     = newRule(`増え|増加|増減|新たに|伸び|推移`)
+	rulePanelCandidates = newRule(`候補|新築|新規|新しい|新しく`)
 	// 写真が無い時期を指す相対語（写真は 2014・2024 年だけなので、いまに近い話は答えられない）
 	ruleRelativeTime = newRule(
 		`今年|昨年|去年|来年|今月|先月|直近|今日|昨日|おととし|一昨年|今週|先週|先日` +

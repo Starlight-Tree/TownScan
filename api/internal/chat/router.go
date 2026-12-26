@@ -149,14 +149,14 @@ func (m *MockModel) refusal(text string, s *slots) *Call {
 	if ruleSatellite.matches(text) {
 		return refuse("not_implemented", msgSatellite, nil)
 	}
-	if rulePanel.matches(text) {
-		return refuse("not_implemented", msgPanel, nil)
+	// ID の中の数字（c-226249-…）を、年と取り違えない
+	bare := replaceIDs(areaIDRE, replaceIDs(candidateIDRE, text, " "), " ")
+	if args, ok := topicArgs(panelTopic(text, bare)); ok {
+		return &Call{Name: "refuse", Args: args}
 	}
 	if ruleDisappear.matches(text) {
 		return refuse("not_implemented", msgDisappear, nil)
 	}
-	// ID の中の数字（c-226249-…）を、年と取り違えない
-	bare := replaceIDs(areaIDRE, replaceIDs(candidateIDRE, text, " "), " ")
 	if hasUnphotographedYear(bare) || ruleRelativeTime.matches(bare) {
 		return refuse("no_photo_period", msgYear, nil)
 	}
@@ -212,6 +212,22 @@ func (m *MockModel) refusal(text string, s *slots) *Call {
 		}
 	}
 	return nil
+}
+
+// panelTopic は、太陽光パネルの質問のうち、答えないもの（枚数・2014 年からの増え方・候補との掛け合わせ）の topic。答えるものと、パネルの質問でないものは ""。
+// bare は、文から ID を除いたもの。
+func panelTopic(text, bare string) string {
+	switch {
+	case !rulePanel.matches(text):
+		return ""
+	case rulePanelSheets.matches(text):
+		return "panel_sheets"
+	case rulePanelGrowth.matches(text) || mentionedYears(bare)[2014]:
+		return "panel_growth"
+	case rulePanelCandidates.matches(text):
+		return "panel_candidates"
+	}
+	return ""
 }
 
 // inherit は、直前までの会話から、今回の文に無い条件（地区・分類・候補 ID）を引き継ぐ（follow = 「その」「では」などの語があるとき）。
@@ -291,6 +307,8 @@ func (m *MockModel) Plan(messages []Message) []Call {
 	call := func(name string, args Args) []Call { return []Call{{Name: name, Args: args}} }
 
 	switch {
+	case rulePanel.matches(text): // 場所・写真・精度を聞かれても、答えられるのは数と写真だけ
+		return call("count_panels", area)
 	case ownCandidate != "" && !ruleMap.matches(text):
 		return call("show_candidate", Args{CandidateID: ownCandidate})
 	case ruleHelp.matches(text) && !ruleAccuracy.matches(text):

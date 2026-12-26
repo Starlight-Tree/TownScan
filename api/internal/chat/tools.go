@@ -40,6 +40,7 @@ type Data interface {
 	CandidateIDs(ctx context.Context, runID string, f store.Filter, limit int) ([]string, error)
 	AreaUnionBBox(ctx context.Context, runID string, areaIDs []string) (*[4]pyjson.Float, error)
 	GetMetrics(ctx context.Context, runID string) (json.RawMessage, error)
+	CountPanels(ctx context.Context, runID string, areaIDs []string) ([]store.PanelCount, error)
 }
 
 var _ Data = (*store.Store)(nil)
@@ -530,6 +531,59 @@ func focusMap(maxIDs int) Handler {
 	}
 }
 
+// countPanels は、2024 年の写真でパネルを見つけた建物の数。地区ごとの数は、写真と一緒に photos に入れる。
+func countPanels(ctx context.Context, tc *ToolContext, args Args) (Result, error) {
+	ids, scope, err := resolveAreas(tc, args)
+	if err != nil {
+		return nil, err
+	}
+	if tc.Run.Panels == nil {
+		return nil, toolErr(reasonNotExamined, msgPanelsNotExamined)
+	}
+	counts, err := tc.Data.CountPanels(ctx, tc.Run.RunID, ids)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]store.PanelCount{}
+	for _, c := range counts {
+		found[c.AreaID] = c
+	}
+	r := PanelCountResult{
+		Type: "panel_count", Title: "太陽光パネルを見つけた建物（" + scope + "）", PhotoYear: store.PanelYear, TileSideM: tileSideM,
+		Photos: []PanelPhoto{}, Filter: target{ids: ids, scope: scope}.info(), Provenance: store.PanelProvenance(tc.Run),
+	}
+	inScope := func(id string) bool { return ids == nil || slices.Contains(ids, id) }
+	var areaM2 float64
+	for _, a := range tc.Areas {
+		if !inScope(a.ID) {
+			continue
+		}
+		c := found[a.ID]
+		r.AreasSearched++
+		r.Total += c.Buildings
+		areaM2 += c.AreaM2
+		if c.Buildings > 0 {
+			r.AreasWith++
+		}
+		if c.Buildings > 0 || len(ids) == 1 {
+			r.Photos = append(r.Photos, PanelPhoto{AreaID: a.ID, Name: a.Name, Buildings: c.Buildings, URL: imaging.PanelRef(a.ID)})
+		}
+	}
+	r.PanelAreaM2 = int64(math.Round(areaM2))
+	for _, pair := range tc.Run.Panels.Split {
+		if inScope(pair[0]) && inScope(pair[1]) {
+			r.SplitBuildings++
+		}
+	}
+	sort.SliceStable(r.Photos, func(i, j int) bool {
+		if r.Photos[i].Buildings != r.Photos[j].Buildings {
+			return r.Photos[i].Buildings > r.Photos[j].Buildings
+		}
+		return r.Photos[i].Name < r.Photos[j].Name
+	})
+	return r, nil
+}
+
 // ---- 精度（評価ファイルの値を、そのまま見せる） ----
 
 // pick は、JSON の値の入れ子（オブジェクトだけをたどる）から、path の先の値。たどれなければ nil。
@@ -666,6 +720,7 @@ func showHelp(_ context.Context, tc *ToolContext, _ Args) (Result, error) {
 		{"面積の大きい候補を一覧で見せてください", "候補の一覧（表）"},
 		{"いちばん大きい候補の写真を見せてください", "2014 年と 2024 年の写真の見比べ"},
 		{"その地図での位置は？", "地図で場所を示す"},
+		{"太陽光パネルのある建物は何棟？", "モデルがパネルを見つけた建物の数と写真"},
 		{"このアプリの精度は？", "実測した精度の数字"},
 	}
 	return TableResult{
@@ -676,8 +731,11 @@ func showHelp(_ context.Context, tc *ToolContext, _ Args) (Result, error) {
 	}, nil
 }
 
-// refuseTool は、範囲外の質問を断る。reason が表に無ければ out_of_scope にする。
+// refuseTool は、範囲外の質問を断る。topic があれば、理由・文・聞き方の例はコードが決める。reason が表に無ければ out_of_scope にする。
 func refuseTool(_ context.Context, _ *ToolContext, args Args) (Result, error) {
+	if t, ok := refusalTopics[args.Topic]; ok {
+		return newRefusal(t.reason, t.message, topicSuggestions), nil
+	}
 	reason := args.Reason
 	if !slices.Contains(refusalReasons, reason) {
 		reason = "out_of_scope"
@@ -745,8 +803,14 @@ func DefaultRegistry(maxFocusIDs int) *Registry {
 	must(Tool{"get_accuracy", "実測した建物抽出の精度（評価用・調整用）を返す", objectSchema(map[string]any{}), getAccuracy})
 	must(Tool{"focus_map", "地図を地区・候補に合わせる",
 		objectSchema(withProps(area, map[string]any{"candidate_id": map[string]any{"type": "string"}, "cls": cls})), focusMap(maxFocusIDs)})
+	must(Tool{"count_panels", "2024 年の写真でモデルが太陽光パネルを見つけた建物の数と、その区画の写真を返す", objectSchema(area), countPanels})
 	must(Tool{"show_help", "このアプリでできることと、聞き方の例を返す", objectSchema(map[string]any{}), showHelp})
 	must(Tool{"refuse", "範囲外の質問を断る",
-		objectSchema(map[string]any{"reason": map[string]any{"type": "string", "enum": refusalReasons}, "message": map[string]any{"type": "string"}}, "reason"), refuseTool})
+		objectSchema(map[string]any{
+			"reason": map[string]any{"type": "string", "enum": refusalReasons},
+			"topic": map[string]any{"type": "string", "enum": refusalTopicKeys,
+				"description": "太陽光パネルの質問を断るときだけ。panel_sheets は枚数、panel_growth は 2014 年からの増え方や 2014 年のパネル、panel_candidates は候補のうちパネルがある物"},
+			"message": map[string]any{"type": "string"},
+		}, "reason"), refuseTool})
 	return r
 }

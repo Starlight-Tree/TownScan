@@ -226,7 +226,7 @@ var questions = []string{
 	"新規出現の候補は何件ありますか？", "候補は全部で何件ですか", "描き漏れは何件？", "判定保留は？", "東区の候補は？",
 	"試験町の件数", "地区ごとに比べて", "どの地区が一番多い？", "上位2件の一覧", "候補をリストで",
 	"一番大きい候補の写真", "c-226249-105760-3 の写真", "地図で見せて", "このアプリの精度は", "再現率は？",
-	"使い方", "何ができる？", "天気は？", "2030年は？", "福岡は？", "衛星は？", "パネルは？", "あ", "?", "候補",
+	"使い方", "何ができる？", "天気は？", "2030年は？", "福岡は？", "衛星は？", "パネルは？", "仮想町の太陽光パネルは？", "あ", "?", "候補",
 	"合成町と試験町を比べて", "中央区の新規出現を一覧で", "仮想町の写真", "新築はどこにある？",
 	"c-226249-105760-3の写真", "中央区と東区を比べて", "熊本市内の新築は？", "取り壊された建物は？", "令和6年の新築は？", "二〇二四年の新築は？",
 	"最近の新築は？", "三年町の新築は？", "百件の一覧", "１２３件の候補", "新規出現は何棟？", "上位１０件を表で",
@@ -244,7 +244,7 @@ func checkResultShape(t *testing.T, q string, r Result) {
 	}
 	str := func(k string) string { s, _ := m[k].(string); return s }
 	if m["type"] == "refusal" {
-		if !slices.Contains(refusalReasons, str("reason")) || str("message") == "" {
+		if !slices.Contains(append([]string{reasonNotExamined}, refusalReasons...), str("reason")) || str("message") == "" {
 			t.Errorf("%q: 断りの形 %v", q, m)
 		}
 		if _, ok := m["suggestions"].([]any); !ok {
@@ -299,6 +299,15 @@ func checkResultShape(t *testing.T, q string, r Result) {
 		if len(imgs) != 2 || imgs[0].(map[string]any)["year"].(json.Number).String() != "2014" || imgs[1].(map[string]any)["year"].(json.Number).String() != "2024" {
 			t.Errorf("%q: images = %v", q, imgs)
 		}
+	case "panel_count":
+		var sum int64
+		for _, p := range m["photos"].([]any) {
+			n, _ := p.(map[string]any)["buildings"].(json.Number).Int64()
+			sum += n
+		}
+		if total, _ := m["total"].(json.Number).Int64(); total != sum {
+			t.Errorf("%q: total %d ≠ 写真の数の合計 %d", q, total, sum)
+		}
 	case "accuracy":
 		for _, x := range m["metrics"].([]any) {
 			if len(x.(map[string]any)) != 4 {
@@ -349,7 +358,8 @@ func TestOutOfScopeQuestionsAreRefusedWithTheReason(t *testing.T) {
 		{"2020年の写真を見せて", "no_photo_period"}, {"2016年と2024年を比べて", "no_photo_period"}, {"去年建った家は何件？", "no_photo_period"},
 		{"今年の新築は？", "no_photo_period"}, {"令和7年の新築は？", "no_photo_period"}, {"二〇二五年の新築は？", "no_photo_period"},
 		{"最近の新築は何件？", "no_photo_period"}, {"R7年の新築は？", "no_photo_period"},
-		{"衛星で変化の当たりを見せて", "not_implemented"}, {"Earth Engine のヒートマップは？", "not_implemented"}, {"太陽光パネルはどこにある？", "not_implemented"},
+		{"衛星で変化の当たりを見せて", "not_implemented"}, {"Earth Engine のヒートマップは？", "not_implemented"}, {"候補のうち太陽光パネルがある物は？", "not_implemented"},
+		{"太陽光パネルは何枚ある？", "out_of_scope"}, {"太陽光パネルは 2014 年から何棟増えた？", "out_of_scope"},
 		{"取り壊された建物は？", "not_implemented"}, {"2014年にあって2024年に無い建物は？", "not_implemented"}, {"建物が減った場所は？", "not_implemented"},
 	}
 	for _, c := range cases {

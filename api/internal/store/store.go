@@ -146,7 +146,15 @@ type Run struct {
 	RunID     string
 	Kind      string // "real" か "synthetic"
 	CreatedAt time.Time
-	Model     string // NULL は ""
+	Model     string  // NULL は ""
+	Panels    *Panels // パネルを調べていない解析結果は nil（0 棟とは違う。panels の表の行の数では見分けられない）
+}
+
+// Panels は、解析の記録（runs.params の panels。仕様 §5.1）のうち、API が使う分。
+type Panels struct {
+	Model string `json:"model"`
+	// 同じ建物が地区の境で切れて、2 つの地区で数えられた組（地区の id）
+	Split [][2]string `json:"split"`
 }
 
 // CreatedAtISO は、Python の datetime.isoformat()（UTC）と同じ書き方。マイクロ秒が 0 でなければ 6 桁で付ける。
@@ -244,8 +252,9 @@ func (s *Store) CurrentRun(ctx context.Context) (*Run, error) {
 	defer c.Release()
 	var r Run
 	var model *string
-	err = c.QueryRow(ctx, "SELECT run_id, kind, created_at, model FROM runs ORDER BY created_at DESC, run_id DESC LIMIT 1").
-		Scan(&r.RunID, &r.Kind, &r.CreatedAt, &model)
+	var panels json.RawMessage
+	err = c.QueryRow(ctx, "SELECT run_id, kind, created_at, model, params->'panels' FROM runs ORDER BY created_at DESC, run_id DESC LIMIT 1").
+		Scan(&r.RunID, &r.Kind, &r.CreatedAt, &model, &panels)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -254,6 +263,11 @@ func (s *Store) CurrentRun(ctx context.Context) (*Run, error) {
 	}
 	if model != nil {
 		r.Model = *model
+	}
+	if panels != nil {
+		if err := json.Unmarshal(panels, &r.Panels); err != nil {
+			return nil, fmt.Errorf("store: 解析の記録（params.panels）を読めません: %w", err)
+		}
 	}
 	return &r, nil
 }
@@ -457,4 +471,42 @@ func (s *Store) GetMetrics(ctx context.Context, runID string) (json.RawMessage, 
 		return nil, classify(err)
 	}
 	return pyjson.Normalize(body)
+}
+
+// AreaPanels は、地区 1 つの、パネルを見つけた建物とパネルの形（GeoJSON。同じ番号が 1 組）と、写真のタイル番号。
+type AreaPanels struct {
+	TileX, TileY int32
+	Buildings    []json.RawMessage
+	Panels       []json.RawMessage
+}
+
+// GetAreaPanels は、枠つきの写真に要る形。地区が無ければ nil。建物の外の形は入れない。
+func (s *Store) GetAreaPanels(ctx context.Context, runID, areaID string) (*AreaPanels, error) {
+	c, err := s.conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Release()
+	var a AreaPanels
+	err = c.QueryRow(ctx, "SELECT x, y FROM areas WHERE run_id = $1 AND id = $2", runID, areaID).Scan(&a.TileX, &a.TileY)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, classify(err)
+	}
+	rows, err := c.Query(ctx, "SELECT b.geom, p.geom FROM panels p JOIN buildings b ON b.id = p.building_id"+
+		" WHERE p.run_id = $1 AND p.area_id = $2 ORDER BY p.id", runID, areaID)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var building, panel json.RawMessage
+		if err := rows.Scan(&building, &panel); err != nil {
+			return nil, classify(err)
+		}
+		a.Buildings, a.Panels = append(a.Buildings, building), append(a.Panels, panel)
+	}
+	return &a, classify(rows.Err())
 }

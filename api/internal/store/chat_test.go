@@ -182,6 +182,98 @@ func TestChatQueriesReportAnUnreachableDatabaseAsUnavailable(t *testing.T) {
 	if _, err := s.AreaUnionBBox(ctx, "r1", nil); !isUnavailable(err) {
 		t.Errorf("AreaUnionBBox: %v", err)
 	}
+	if _, err := s.CountPanels(ctx, "r1", nil); !isUnavailable(err) {
+		t.Errorf("CountPanels: %v", err)
+	}
+	if _, err := s.GetAreaPanels(ctx, "r1", "z18-1-1"); !isUnavailable(err) {
+		t.Errorf("GetAreaPanels: %v", err)
+	}
+}
+
+// seedPanel は、建物 1 棟（building が false なら建物の外の形）と、そのパネルを入れる。形は、取り違えを見分けられるように name を入れる。
+func seedPanel(t *testing.T, s *Store, runID, areaID string, building bool, area float64, name string) {
+	t.Helper()
+	var id any
+	if building {
+		var n int64
+		if err := s.pool.QueryRow(context.Background(), "INSERT INTO buildings (run_id, area_id, year, area_m2, geom) VALUES ($1, $2, 2024, 100, $3::jsonb) RETURNING id",
+			runID, areaID, `{"building":"`+name+`"}`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		id = n
+	}
+	exec(t, s, "INSERT INTO panels (run_id, area_id, building_id, area_m2, prob_mean, geom) VALUES ($1, $2, $3, $4, 0.9, $5::jsonb)", runID, areaID, id, area, `{"panel":"`+name+`"}`)
+}
+
+func TestPanelsAreCountedPerBuildingAndDrawnPerArea(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	a1, a2 := seedChatData(t, s)
+	seedPanel(t, s, "r1", a2, true, 300.25, "p1")
+	seedPanel(t, s, "r1", a1, true, 10.5, "p2")
+	seedPanel(t, s, "r1", a1, true, 20.25, "p3")
+	seedPanel(t, s, "r1", a1, false, 999, "out") // 建物の外は、数にも面積にも写真の枠にも入れない
+	seedPanel(t, s, "r2", "z18-1-1", true, 5000, "other")
+	for _, c := range []struct {
+		name string
+		run  string
+		ids  []string
+		want []PanelCount
+	}{
+		{"全地区", "r1", nil, []PanelCount{{a1, 2, 30.75}, {a2, 1, 300.25}}},
+		{"1 地区", "r1", []string{a2}, []PanelCount{{a2, 1, 300.25}}},
+		{"空の地区の一覧（nil ではない）", "r1", []string{}, []PanelCount{}},
+		{"SQL の断片は、値として扱う", "r1", []string{"' OR '1'='1"}, []PanelCount{}},
+		{"知らない run", "none", nil, []PanelCount{}},
+	} {
+		if got, err := s.CountPanels(ctx, c.run, c.ids); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %+v, %v; 期待 %+v", c.name, got, err, c.want)
+		}
+	}
+
+	got, err := s.GetAreaPanels(ctx, "r1", a1)
+	if err != nil || got == nil || got.TileX != 1 || got.TileY != 1 || len(got.Buildings) != 2 || len(got.Panels) != 2 {
+		t.Fatalf("GetAreaPanels = %+v, %v", got, err)
+	}
+	for i, name := range []string{"p2", "p3"} { // 建物とパネルは、同じ番号が 1 組
+		if string(got.Buildings[i]) != `{"building": "`+name+`"}` || string(got.Panels[i]) != `{"panel": "`+name+`"}` {
+			t.Errorf("%d 番目 = %s / %s", i, got.Buildings[i], got.Panels[i])
+		}
+	}
+	exec(t, s, "DELETE FROM panels WHERE area_id = $1", a2)
+	if got, err := s.GetAreaPanels(ctx, "r1", a2); err != nil || got == nil || got.TileX != 2 || len(got.Buildings) != 0 {
+		t.Errorf("パネルの無い地区 = %+v, %v", got, err)
+	}
+	if got, err := s.GetAreaPanels(ctx, "r1", "z18-9-9"); err != nil || got != nil {
+		t.Errorf("無い地区 = %+v, %v", got, err)
+	}
+}
+
+// 調べていない（params に panels が無い）ことは、表の行の数でなく、解析の記録で見分ける。
+func TestCurrentRunTellsWhetherPanelsWereExamined(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	seedRun(t, s, "r1", "real", "2026-01-01T00:00:00Z", "m")
+	for _, c := range []struct {
+		params string
+		want   *Panels
+	}{
+		{`{}`, nil},
+		{`{"z": 18, "colab": {"model": "x"}}`, nil},
+		{`{"panels": {"model": "p", "buildings": 0, "split": []}}`, &Panels{Model: "p", Split: [][2]string{}}},
+		{`{"panels": {"model": "p", "split": [["z18-1-1", "z18-2-1"]]}}`, &Panels{Model: "p", Split: [][2]string{{"z18-1-1", "z18-2-1"}}}},
+		{`{"panels": {"model": "p"}}`, &Panels{Model: "p"}}, // split を記録する前に読み込んだ解析結果
+	} {
+		exec(t, s, "UPDATE runs SET params = $1::jsonb", c.params)
+		run, err := s.CurrentRun(ctx)
+		if err != nil || run == nil || marshal(t, run.Panels) != marshal(t, c.want) || run.Model != "m" {
+			t.Errorf("%s: %+v, %v", c.params, run, err)
+		}
+	}
+	exec(t, s, `UPDATE runs SET params = '{"panels": "x"}'::jsonb`)
+	if _, err := s.CurrentRun(ctx); err == nil || isUnavailable(err) {
+		t.Errorf("読めない記録: %v", err)
+	}
 }
 
 func isUnavailable(err error) bool {
@@ -214,6 +306,13 @@ func TestChatProvenance(t *testing.T) {
 	p = AccuracyProvenanceForYear(real, 2024, false)
 	if p.Source != sourceUnmeasured || !slices.Equal(p.PhotoYears, []int{2024}) || p.Note != noteUnmeasured || strings.Contains(p.Note, "測った値") {
 		t.Errorf("精度（未測定）= %+v", p)
+	}
+	// パネルは、2024 年の写真だけ。モデルは、建物のものでなくパネルのもの（元の run は変わらない）
+	real.Model, real.Panels = "building-model", &Panels{Model: "panel-model"}
+	p = PanelProvenance(real)
+	if p.Source != "IGN（フランス国土地理院）の空中写真（BD ORTHO 2024 年）から太陽光パネルを検出した結果" || !slices.Equal(p.PhotoYears, []int{2024}) ||
+		p.Model != "panel-model" || p.Note != "このアプリの写真での検出の正しさは測っていない。" || real.Model != "building-model" {
+		t.Errorf("パネル = %+v", p)
 	}
 	p = CandidateProvenanceWithNote(synthetic, "")
 	p.PhotoYears[0] = 1

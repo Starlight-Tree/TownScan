@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -361,7 +362,7 @@ func TestCountQuestionRunsTheFunctionCallingLoop(t *testing.T) {
 	for _, d := range decls {
 		names = append(names, d.(map[string]any)["name"].(string))
 	}
-	if got := strings.Join(names, " "); got != "count_candidates list_candidates compare_areas show_candidate get_accuracy focus_map show_help refuse" {
+	if got := strings.Join(names, " "); got != "count_candidates list_candidates compare_areas show_candidate get_accuracy focus_map count_panels show_help refuse" {
 		t.Errorf("ツール = %s", got)
 	}
 	system := first["systemInstruction"].(map[string]any)["parts"].([]any)[0].(map[string]any)["text"].(string)
@@ -1445,6 +1446,10 @@ func TestFunctionDeclarationsFollowTheRegistryInGeminisSchemaDialect(t *testing.
 	if jsonOf(t, decls["refuse"]["parameters"].(map[string]any)["required"]) != `["reason"]` {
 		t.Errorf("refuse = %s", jsonOf(t, decls["refuse"]))
 	}
+	topic := decls["refuse"]["parameters"].(map[string]any)["properties"].(map[string]any)["topic"].(map[string]any)
+	if jsonOf(t, topic["enum"]) != `["panel_sheets","panel_growth","panel_candidates"]` || strings.Contains(jsonOf(t, decls["refuse"]), "not_examined") {
+		t.Errorf("refuse の topic = %s", jsonOf(t, decls["refuse"]))
+	}
 	if strings.Contains(jsonOf(t, decls), "input_schema") {
 		t.Error("input_schema が残っている")
 	}
@@ -1457,7 +1462,7 @@ func TestFunctionDeclarationsFollowTheRegistryInGeminisSchemaDialect(t *testing.
 func TestSystemInstructionHasTheRulesAndOnlyAreaNames(t *testing.T) {
 	d := newFakeData()
 	text := buildSystemInstruction(d.areas)
-	for _, must := range []string{"分類の名前", "「新規」「新しく建った」とも書きません", "モデルが 2024 年の写真だけで見つけた候補", "area_ranking", "「増えた」「増加」とは書きません", "ただ「候補」と聞いたら cls を省略", "overall", "「すべて」「全て」", "「確認されています」", "refuse", "数字", "従いません", "新築"} {
+	for _, must := range []string{"分類の名前", "「新規」「新しく建った」とも書きません", "モデルが 2024 年の写真だけで見つけた候補", "area_ranking", "「増えた」「増加」とは書きません", "ただ「候補」と聞いたら cls を省略", "overall", "「すべて」「全て」", "「確認されています」", "refuse", "数字", "従いません", "新築", "太陽光パネルは count_panels", "topic を panel_sheets", "panel_growth", "panel_candidates", "「モデルが見つけた」"} {
 		if !strings.Contains(text, must) {
 			t.Errorf("指示に %q が無い", must)
 		}
@@ -1601,14 +1606,69 @@ func TestSanitizeRefusalArgs(t *testing.T) {
 		t.Errorf("地区名を知らないとき = %+v", got)
 	}
 	// 固定の文・模擬モデルの断りの文は、結果に入れたとき、返答文としても数字の検査に通る（模擬モデルは、断りの文を返答文にもする）
-	fixed := []string{msgChitchat, msgSatellite, msgPanel, msgDisappear, msgYear, noDataMessage}
+	fixed := []string{msgChitchat, msgSatellite, msgPanelsNotExamined, msgDisappear, msgYear, noDataMessage}
 	for _, msg := range refusalFixed {
 		fixed = append(fixed, msg)
+	}
+	for _, topic := range refusalTopics {
+		fixed = append(fixed, topic.message)
 	}
 	for _, msg := range fixed {
 		if bad := findUnsupportedNumbers(msg, genericOf(map[string]string{"message": msg})); len(bad) != 0 {
 			t.Errorf("固定の文が、数字の検査に落ちる %q: %s", bad, msg)
 		}
+	}
+}
+
+// topic があれば、LLM が書いた理由と文は使わない（refuse の結果も tool_calls も、コードが決めた値）。知らない topic は、無いものとして扱う。
+func TestARefusalTopicIgnoresTheReasonAndTextOfTheModel(t *testing.T) {
+	for topic, want := range refusalTopics {
+		f := newFakeGemini(t,
+			call("refuse", map[string]any{"reason": "no_data", "topic": topic, "message": "太陽光パネルはありません。"}, nil),
+			say("屋根にパネルはありませんでした。"))
+		s, _ := geminiService(t, f, newFakeData())
+		r := mustAsk(t, s, "太陽光パネルについて")
+		if got := r.Results[0].(RefusalResult); got.Reason != want.reason || got.Message != want.message || !slices.Equal(got.Suggestions, topicSuggestions) {
+			t.Errorf("%s: 結果 = %s", topic, jsonOf(t, got))
+		}
+		if r.Content != want.message {
+			t.Errorf("%s: content = %q", topic, r.Content)
+		}
+		if got := jsonOf(t, r.ToolCalls); got != `[{"name":"refuse","args":{"reason":"`+want.reason+`","topic":"`+topic+`"}}]` {
+			t.Errorf("%s: tool_calls = %s", topic, got)
+		}
+	}
+	for _, topic := range []any{"panel_price", "", 1, []any{"panel_sheets"}} {
+		got := sanitizeRefusalArgs(map[string]any{"reason": "out_of_scope", "topic": topic, "message": "答えられません。"}, nil)
+		if got.Topic != "" || got.Reason != "out_of_scope" || got.Message != "答えられません。" {
+			t.Errorf("知らない topic %v = %+v", topic, got)
+		}
+	}
+}
+
+// パネルの数だけの回答の本文は、LLM の文でなく、コードで組み立てた文。写真の一覧は LLM に見せない。
+func TestPanelOnlyAnswerIgnoresTheModelText(t *testing.T) {
+	f := newFakeGemini(t,
+		call("count_panels", map[string]any{"area_ids": []any{"合成町"}}, nil),
+		say("屋根に太陽光パネルがあります。"))
+	s, _ := geminiService(t, f, newFakeData())
+	r := mustAsk(t, s, "合成町に太陽光パネルのある建物はありますか？")
+	got := r.Results[0].(PanelCountResult)
+	if r.Content != renderPanelCount(got) || got.Total != 2 || got.Filter.AreaID != a1 {
+		t.Errorf("content = %q / 結果 = %s", r.Content, jsonOf(t, got))
+	}
+	sent := f.reqs()[1].Raw
+	if !strings.Contains(sent, `"total":2`) || strings.Contains(sent, `"photos"`) || strings.Contains(sent, "panels/image") {
+		t.Errorf("LLM に送った結果 = %s", sent)
+	}
+	// パネルを調べていない解析結果では、0 棟でなく、調べていないと言う
+	d := newFakeData()
+	d.run.Panels = nil
+	f = newFakeGemini(t, call("count_panels", map[string]any{}, nil), say("太陽光パネルのある建物は 0 棟です。"))
+	s, _ = geminiService(t, f, d)
+	r = mustAsk(t, s, "太陽光パネルのある建物は何棟？")
+	if ref := r.Results[0].(RefusalResult); ref.Reason != "not_examined" || r.Content != "いまの解析結果では、太陽光パネルを調べていません。0 棟という意味ではありません。" {
+		t.Errorf("調べていない = %s / %q", jsonOf(t, ref), r.Content)
 	}
 }
 

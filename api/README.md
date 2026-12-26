@@ -6,6 +6,7 @@ TownScan の API（[ADR 0005](../docs/decisions/0005-api-in-go.md)）。土台�
 |---|---|
 | `GET /api/health`・`/api/areas`・`/api/candidates`・`/api/candidates.geojson`・`/api/candidates/{id}`・`/api/metrics` | 読み取り |
 | `GET /api/candidates/{id}/image` | 検出画像（写真タイルの切り出しと輪郭の描画。`internal/imaging`） |
+| `GET /api/areas/{id}/panels/image` | 地区の全体の写真と、太陽光パネルを見つけた建物・パネルの枠（`internal/imaging/panels.go`） |
 | `POST /api/chat` | チャット（模擬モデルと Gemini。下の「チャット」）。任意の `conversation_id` を付けたときだけ、回答と一緒に保存する |
 | `GET /api/conversations`・`GET /api/conversations/{id}/messages`・`DELETE /api/conversations/{id}` | 会話の履歴（ログイン中だけ。どれも `Authorization: Bearer`・`Cache-Control: no-store`） |
 | `GET /api/me` | 認証（JWT を JWKS の公開鍵で検証。下の「認証」） |
@@ -77,7 +78,7 @@ Python との意図した違い（応答の外から見える規則は同じ。�
 仕様は `docs/spec-prototype.md` §4.5、契約は `contract/test_chat_*.py`。模擬モデルの規則・ツール・返答文・数字の検査（結果に無い数字を返答に書かせない）は、Python と同じ応答になるよう移してある。照合の元は、`internal/chat/testdata/golden.json.gz` と `internal/httpx/testdata/jsonpos.json.gz`（どちらも Python が作った期待値。後者の作り方は `gen_jsonpos.py`）。
 
 - **Gemini（`LLM_PROVIDER=gemini`）**: `GEMINI_API_KEY`（必須。`LLM_PROVIDER=gemini` のときだけ読む）・`GEMINI_MODEL`（既定 `gemini-3.5-flash-lite`）。キーが無い・形が不正なときは、黙って模擬に落とさず、`config.Validate` と `chat.New` が起動を止める（DB を待つ前。キーは文に入れない）。Go の API 自体は、環境変数が無いときは模擬（契約の検査・テストはこれ）。開発の既定の gemini は `compose.yaml` が `LLM_PROVIDER` を渡して選ぶ（2026-11-25）。`mock` のときは Gemini の設定を読みもしない。
-  - 役割は「どのツールを呼ぶか」と「結果の説明文」だけ（`gemini_model.go`）。ただし、件数・候補の一覧・写真・精度・お断りの結果 1 件だけの回答は、本文をコードが作る（仕様 §4.5）。座標・ID は書かせない。数字は結果に書かれている値だけ書いてよく、返答文は `GuardNumbers` が結果と照合して検査する（止めるのは数字とカードの位置の語だけ。数字以外の主張は検査の外。ADR 0009）。結果（`results`）は、模擬と同じく `Registry` が DB から作る。モデルへの往復は最大 4 回・ツール呼び出しは最大 6 件・返答文は 1000 文字まで。
+  - 役割は「どのツールを呼ぶか」と「結果の説明文」だけ（`gemini_model.go`）。ただし、件数・太陽光パネルの数・候補の一覧・写真・精度・お断りの結果 1 件だけの回答は、本文をコードが作る（仕様 §4.5）。座標・ID は書かせない。数字は結果に書かれている値だけ書いてよく、返答文は `GuardNumbers` が結果と照合して検査する（止めるのは数字とカードの位置の語だけ。数字以外の主張は検査の外。ADR 0009）。結果（`results`）は、模擬と同じく `Registry` が DB から作る。モデルへの往復は最大 4 回・ツール呼び出しは最大 6 件・返答文は 1000 文字まで。
   - **失敗と 502**: 失敗（キーが無効・429・5xx・タイムアウト・壊れた応答・候補が無い／拒否・往復やツール呼び出しの上限超過）は、`*chat.LLMError` になり、`POST /api/chat` は **502** `{"error":{"code":"llm_unavailable","message":"いまは LLM が応答できません。少し待ってからもう一度お試しください"}}`（模擬には切り替えない。本文は Python と同じ）。
   - **再試行は 1 回**（要求ごと。HTTP 5xx・タイムアウト・接続エラーだけを、1 秒待ってやり直す。4xx〔429 を含む〕・壊れた応答は、やり直さない。残りの期限が 5 秒を切るときも、やり直さない）。
   - **期限**: 1 回の呼び出しの待ちは 20 秒、チャット 1 回の要求の全体の期限は 27 秒（`chat.RequestDeadline`）。frontend の Next.js が `/api/*` を転送するときの待ち（既定 30 秒）より前に、502 を返せる。

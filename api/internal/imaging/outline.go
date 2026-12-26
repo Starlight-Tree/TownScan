@@ -50,16 +50,9 @@ func (r *Renderer) drawOutline(dst *image.RGBA, q Request, box image.Rectangle, 
 	if len(ring) < 2 {
 		return nil
 	}
-	sx := float64(q.Size) / float64(box.Dx())
-	sy := float64(q.Size) / float64(box.Dy())
-	pts := make([]point, len(ring))
-	for i, p := range ring {
-		px, py := lonLatToTilePx(p[0], p[1], q.TileX, q.TileY, tilePx)
-		u, v := (px-float64(box.Min.X))*sx, (py-float64(box.Min.Y))*sy
-		if math.IsNaN(u) || math.IsNaN(v) || math.Abs(u) > maxOutlineCoordinate || math.Abs(v) > maxOutlineCoordinate {
-			return invalid("外周の座標が範囲外です")
-		}
-		pts[i] = point{u, v}
+	pts, err := ringPoints(ring, q.TileX, q.TileY, tilePx, box, q.Size)
+	if err != nil {
+		return err
 	}
 
 	st := styleFor(q.Class)
@@ -72,6 +65,22 @@ func (r *Renderer) drawOutline(dst *image.RGBA, q Request, box image.Rectangle, 
 		strokeDashed(dst, pts, outlineWidth/2, st.color, st.dash[0], st.dash[1])
 	}
 	return nil
+}
+
+// ringPoints は、外周の経度・緯度を、出力の画素にする。box は、写真の中の切り出しの範囲（画素）で、size は出力の一辺。
+func ringPoints(ring [][2]float64, tileX, tileY, tilePx int, box image.Rectangle, size int) ([]point, error) {
+	sx := float64(size) / float64(box.Dx())
+	sy := float64(size) / float64(box.Dy())
+	pts := make([]point, len(ring))
+	for i, p := range ring {
+		px, py := lonLatToTilePx(p[0], p[1], tileX, tileY, tilePx)
+		u, v := (px-float64(box.Min.X))*sx, (py-float64(box.Min.Y))*sy
+		if math.IsNaN(u) || math.IsNaN(v) || math.Abs(u) > maxOutlineCoordinate || math.Abs(v) > maxOutlineCoordinate {
+			return nil, invalid("外周の座標が範囲外です")
+		}
+		pts[i] = point{u, v}
+	}
+	return pts, nil
 }
 
 // outerRing は、GeoJSON の Polygon の外周（先頭のリング）の [経度, 緯度] の列。
@@ -90,8 +99,41 @@ func outerRing(geometry []byte, maxVertices int) ([][2]float64, error) {
 	if len(g.Coordinates) == 0 {
 		return nil, nil
 	}
+	return readRing(g.Coordinates[0], maxVertices)
+}
+
+// outerRings は、GeoJSON の Polygon か MultiPolygon の、すべての部分の外周（穴は含まない）。頂点の上限は、全部の部分の合計に掛ける。
+func outerRings(geometry []byte, maxVertices int) ([][][2]float64, error) {
+	var g struct {
+		Type        string              `json:"type"`
+		Coordinates [][]json.RawMessage `json:"coordinates"`
+	}
+	if err := json.Unmarshal(geometry, &g); err != nil || g.Type != "MultiPolygon" {
+		ring, err := outerRing(geometry, maxVertices)
+		if err != nil {
+			return nil, err
+		}
+		return [][][2]float64{ring}, nil
+	}
+	var rings [][][2]float64
+	for _, part := range g.Coordinates {
+		if len(part) == 0 {
+			continue
+		}
+		ring, err := readRing(part[0], maxVertices)
+		if err != nil {
+			return nil, err
+		}
+		maxVertices -= len(ring)
+		rings = append(rings, ring)
+	}
+	return rings, nil
+}
+
+// readRing は、リング 1 つの [経度, 緯度] の列。
+func readRing(raw json.RawMessage, maxVertices int) ([][2]float64, error) {
 	var ring [][]float64
-	if err := json.Unmarshal(g.Coordinates[0], &ring); err != nil {
+	if err := json.Unmarshal(raw, &ring); err != nil {
 		return nil, invalid("候補の外周を読めません")
 	}
 	if len(ring) > maxVertices {

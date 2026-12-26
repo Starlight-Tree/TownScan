@@ -260,6 +260,28 @@ func TestOuterRing(t *testing.T) {
 	}
 }
 
+func TestOuterRingsReadsEveryPartOfAMultiPolygon(t *testing.T) {
+	const a, b, hole = `[[1,1],[2,1],[2,2],[1,1]]`, `[[5,5],[6,5],[5,5]]`, `[[1.1,1.1],[1.2,1.1],[1.1,1.1]]`
+	multi := `{"type":"MultiPolygon","coordinates":[[` + a + `,` + hole + `],[` + b + `],[]]}`
+	got, err := outerRings([]byte(multi), 7)
+	if err != nil || len(got) != 2 || len(got[0]) != 4 || len(got[1]) != 3 || got[1][0] != ([2]float64{5, 5}) {
+		t.Errorf("MultiPolygon = %v, %v", got, err)
+	}
+	if got, err := outerRings([]byte(`{"type":"Polygon","coordinates":[`+a+`,`+hole+`]}`), 7); err != nil || len(got) != 1 || len(got[0]) != 4 {
+		t.Errorf("Polygon = %v, %v", got, err)
+	}
+	for name, in := range map[string]string{
+		"頂点の合計が上限を超える": `{"type":"MultiPolygon","coordinates":[[` + a + `],[` + a + `]]}`,
+		"リングの形でない":     `{"type":"MultiPolygon","coordinates":[[[1,2]]]}`,
+		"Point":        `{"type":"Point","coordinates":[1,2]}`,
+		"JSON でない":     `{`,
+	} {
+		if _, err := outerRings([]byte(in), 7); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestStyleFor(t *testing.T) {
 	cases := []struct {
 		class string

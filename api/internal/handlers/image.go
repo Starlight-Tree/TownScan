@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"townscan/api/internal/apierr"
 	"townscan/api/internal/httpx"
 	"townscan/api/internal/imaging"
+	"townscan/api/internal/store"
 )
 
 // 検出画像の引数の検証（routes.py の candidate_image: year は Literal["2014","2024"]、size は Query(512, ge=64, le=1024)）
@@ -17,16 +19,87 @@ var (
 	sizeRange   = httpx.IntRange{Ge: imaging.MinSize, Le: imaging.MaxSize}
 )
 
-// imageAPI は、GET /api/candidates/{id}/image。写真は TILES_DIR から読む。
+// imageAPI は、GET /api/candidates/{id}/image と GET /api/areas/{id}/panels/image。写真は TILES_DIR から読む。
 type imageAPI struct {
 	*api
 	renderer *imaging.Renderer
 }
 
-// registerImage は、検出画像のルートを足す。
+// registerImage は、写真のルート（候補の切り出しと、地区のパネル）を足す。
 func (a *api) registerImage(rt *httpx.Router) {
 	h := &imageAPI{api: a, renderer: imaging.NewRenderer(a.d.TilesDir)}
 	rt.Handle(http.MethodGet, "/api/candidates/{candidate_id}/image", h.get)
+	rt.Handle(http.MethodGet, "/api/areas/{area_id}/panels/image", h.panels)
+}
+
+// imageSize は、size の検証（無ければ既定の大きさ）。
+func imageSize(q httpx.Query, errs *httpx.Errors) int {
+	v, ok := q.Get("size")
+	if !ok {
+		return imaging.DefaultSize
+	}
+	n, msg := sizeRange.Check(v)
+	if msg != "" {
+		errs.Add("query", "size", msg)
+	}
+	return int(n)
+}
+
+// writePNG は、作った画像を書く。
+func writePNG(w http.ResponseWriter, png []byte) {
+	hd := w.Header()
+	hd.Set("Content-Type", "image/png")
+	hd.Set("Content-Length", strconv.Itoa(len(png)))
+	hd.Set("Cache-Control", "private, max-age=60") // 利用者ごとの写真ではないが、共有のキャッシュには載せない
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(png)
+}
+
+// panels は、地区の全体の写真（パネルを見つけた建物と、パネルの枠つき。2024 年だけ）。順序は、
+// 検証（422）→ run が無ければ 503 → 地区が無ければ 404 → パネルを調べていなければ 404（panels_not_examined）→ 写真を用意できなければ 404（tile_not_found）。
+func (h *imageAPI) panels(w http.ResponseWriter, r *http.Request, p httpx.Params) {
+	var errs httpx.Errors
+	id := p["area_id"]
+	if msg := areaIDPattern.Check(id); msg != "" {
+		errs.Add("path", "area_id", msg)
+	}
+	size := imageSize(httpx.ParseQuery(r.URL.RawQuery), &errs)
+	if e := errs.Err(); e != nil {
+		httpx.WriteError(w, e)
+		return
+	}
+	run := h.requireRun(w, r)
+	if run == nil {
+		return
+	}
+	area, err := h.d.Store.GetAreaPanels(r.Context(), run.RunID, id)
+	switch {
+	case err != nil:
+		h.fail(w, err)
+		return
+	case area == nil:
+		httpx.WriteError(w, apierr.AreaNotFound())
+		return
+	case run.Panels == nil:
+		httpx.WriteError(w, apierr.PanelsNotExamined())
+		return
+	}
+	png, err := h.renderer.RenderPanels(r.Context(), imaging.PanelRequest{
+		TileX: int(area.TileX), TileY: int(area.TileY), Buildings: rawBytes(area.Buildings), Panels: rawBytes(area.Panels), Size: size,
+	})
+	if err != nil {
+		h.imageFail(w, store.PanelYear, err)
+		return
+	}
+	writePNG(w, png)
+}
+
+func rawBytes(in []json.RawMessage) [][]byte {
+	out := make([][]byte, len(in))
+	for i, b := range in {
+		out[i] = b
+	}
+	return out
 }
 
 // get は、候補の写真の切り出し（輪郭つきの PNG）。順序は Python と同じ:
@@ -46,15 +119,7 @@ func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 	} else {
 		year, _ = strconv.Atoi(v) // 許可リストの文字列だけが来る
 	}
-	size := imaging.DefaultSize
-	if v, ok := q.Get("size"); ok {
-		n, msg := sizeRange.Check(v)
-		if msg != "" {
-			errs.Add("query", "size", msg)
-		} else {
-			size = int(n)
-		}
-	}
+	size := imageSize(q, &errs)
 	if e := errs.Err(); e != nil {
 		httpx.WriteError(w, e)
 		return
@@ -80,12 +145,7 @@ func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 		h.imageFail(w, year, err)
 		return
 	}
-	hd := w.Header()
-	hd.Set("Content-Type", "image/png")
-	hd.Set("Content-Length", strconv.Itoa(len(png)))
-	hd.Set("Cache-Control", "private, max-age=60") // 利用者ごとの写真ではないが、共有のキャッシュには載せない
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(png)
+	writePNG(w, png)
 }
 
 // imageFail は、画像を作れなかったときの応答。写真を用意できなければ 404 tile_not_found（理由は固定の文。パスを含まない）、
@@ -96,7 +156,7 @@ func (h *imageAPI) imageFail(w http.ResponseWriter, year int, err error) {
 	case errors.As(err, &te):
 		httpx.WriteError(w, apierr.New(http.StatusNotFound, "tile_not_found", fmt.Sprintf("%d 年の写真を用意できません（%s）", year, te.Reason)))
 	case errors.Is(err, imaging.ErrInvalid):
-		// 候補の外接矩形・形が不正（DB の値の誤り）。値は出さず、種類だけ記録する
+		// 候補・パネルの外接矩形や形が不正（DB の値の誤り）。値は出さず、種類だけ記録する
 		h.logf("検出画像を作れません: %v", err)
 		httpx.WriteError(w, apierr.Internal())
 	default:

@@ -16,12 +16,20 @@ import (
 	_ "image/png"
 )
 
-// loadTile は、年・タイル番号の写真を読む。年・番号の検証 → パスの解決（TILES_DIR の外を拒否）→ 大きさ・寸法の上限 → 復号。
-// 用意できないときは *TileError（理由は固定の文。パスを含まない）。
+// fineFolder は、細かい写真（z19 の 2×2 枚を、z18 の 1 枚と同じ範囲に並べた 512 px。約 0.2 m/px）の置き場。パネルのモデルが見た写真で、2024 年だけ。
+const fineFolder = "2024_z19"
+
+// loadTile は、年・タイル番号の写真を読む。用意できないときは *TileError。
 func (r *Renderer) loadTile(year, x, y int) (image.Image, error) {
 	if !allowedYear(year) {
 		return nil, &TileError{reasonYear}
 	}
+	return r.loadFrom(strconv.Itoa(year), x, y)
+}
+
+// loadFrom は、TILES_DIR の folder（固定の名前か、許可した年）にある、タイル番号の写真を読む。番号の検証 → パスの解決（TILES_DIR の外を拒否）→
+// 大きさ・寸法の上限 → 復号。用意できないときは *TileError（理由は固定の文。パスを含まない）。
+func (r *Renderer) loadFrom(folder string, x, y int) (image.Image, error) {
 	limit := 1 << TileZ
 	if x < 0 || x >= limit || y < 0 || y >= limit {
 		return nil, &TileError{reasonTileNumber}
@@ -38,11 +46,11 @@ func (r *Renderer) loadTile(year, x, y int) (image.Image, error) {
 	if err != nil {
 		return nil, &TileError{reasonMissing}
 	}
-	// パスは、整数の年・番号からだけ作る（利用者の文字列は入らない）
-	rel := filepath.Join(strconv.Itoa(year), strconv.Itoa(x)+"_"+strconv.Itoa(y)+".png")
+	// パスは、folder と整数の番号からだけ作る（利用者の文字列は入らない）
+	rel := filepath.Join(folder, strconv.Itoa(x)+"_"+strconv.Itoa(y)+".png")
 	resolved, err := filepath.EvalSymlinks(filepath.Join(base, rel))
 	switch {
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR): // 年のディレクトリが無い・途中がファイル
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR): // folderが無い・途中がファイル
 		return nil, &TileError{reasonMissing}
 	case err != nil: // リンクの輪・権限など
 		return nil, &TileError{reasonUnreadable}

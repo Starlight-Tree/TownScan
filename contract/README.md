@@ -70,8 +70,9 @@ API は、環境変数（`compose.yaml` の api と同じ名前）だけで構�
 | `GET /api/candidates.geojson` | `test_candidates.py` | `application/geo+json`・FeatureCollection・並び・properties（`id`,`class`,`area_m2`,`area_id`）・外周の座標・絞り込み・422 |
 | `GET /api/candidates/{id}` | `test_detail.py` | 9 候補すべての詳細（evidence・geometry・理由ごとの固定の説明文・画像の URL・provenance）・内部の値（tile_x/tile_y）を出さない・404 `not_found`・形が違う id は 422（`path.candidate_id`） |
 | `GET /api/candidates/{id}/image` | `test_image.py` | PNG（`image/png`）・大きさ（64〜1024、既定 512、正方形）・年は 2014・2024 だけ・年ごとの写真・向きと範囲（候補が真ん中・余白は約 20 m・タイルの外へ出ず内側へずらす）・輪郭の色と線種（実線・破線・点線）・`Cache-Control: private`・422・404（候補なし）・404 `tile_not_found`（ファイルなし・壊れたファイル・`TILES_DIR` の外を指すリンク。パスを漏らさない） |
+| `GET /api/areas/{id}/panels/image` | `test_image.py` | PNG・大きさ・地区の全体（切り出さない）・建物とパネルの枠の色（MultiPolygon は全部の部分）・0 棟は枠なし・`Cache-Control: private`・422・404（地区なし・写真なし）。`panels_not_examined` は Go のテストが持つ |
 | `GET /api/metrics` | `test_detail.py` | 評価ファイルの内容そのもの + provenance（2014 年の写真・固定の注記） |
-| `POST /api/chat` | `test_chat_answers.py`・`test_chat_behavior.py` | 代表的な質問 29 件の答え（`tool_calls`・`results`・`content` を全体で）。ツールの選び方・範囲外の断り（`out_of_scope`・`no_photo_period`・`not_implemented`）・文脈（末尾 20 件だけ）・履歴の上限（500 件まで・1 件 2000 文字）・不正な入力は 422・**返答文の数字は結果の値だけから出る**（`support/chat.py` の検査。`guard_numbers` の契約）・SQL インジェクションの文字列が検索を変えない |
+| `POST /api/chat` | `test_chat_answers.py`・`test_chat_behavior.py` | 代表的な質問 36 件の答え（`tool_calls`・`results`・`content` を全体で）。ツールの選び方・範囲外の断り（`out_of_scope`・`no_photo_period`・`not_implemented`）・文脈（末尾 20 件だけ）・履歴の上限（500 件まで・1 件 2000 文字）・不正な入力は 422・**返答文の数字は結果の値だけから出る**（`support/chat.py` の検査。`guard_numbers` の契約）・SQL インジェクションの文字列が検索を変えない |
 | `GET /api/me` | `test_me.py`・`test_me_unconfigured.py` | JWT の検証（ES256 のみ・`iss`/`aud`/`exp`/`sub` 必須・完全一致・10 秒のずれまで・署名・kid・使えない鍵が混ざる JWKS）・`{sub,email,name,picture}` の整形（https の画像・254 文字のメール・100 文字の名前・印字できない文字を除く）・401（固定の文・`WWW-Authenticate: Bearer`・`no-store`）・503（未設定・JWKS 不達） |
 | `GET /api/conversations`・`GET /api/conversations/{id}/messages`・`DELETE /api/conversations/{id}`（履歴。構成 `history`） | `test_history_auth.py`・`test_history_list.py`・`test_history_messages.py`・`test_history_delete.py` | H-A1・L1〜L6・M1〜M5・D1〜D3。未ログインは 401、本人の会話だけ、一覧は新しい順で最大 50 件、全応答が `no-store`、削除は本当に消える |
 | `POST /api/chat` ＋ `conversation_id`（履歴） | `test_history_auth.py`・`test_history_list.py`・`test_history_chat.py` | H-A2・A4・L7・L8・C1〜C7。本文の不正は 422 が先、未ログインは 401、保存は回答を変えない、上限は質問 2000 文字・1 会話 500 件・1 人 50 件 |
@@ -93,7 +94,7 @@ API は、環境変数（`compose.yaml` の api と同じ名前）だけで構�
 
 ## データの準備
 
-検査が読み戻すデータは、`contract/synthetic.py` の合成データ（`kind=synthetic`、run_id `synthetic-test`）。`scripts/test-contract.sh` は、`contract/prepare_data.py` で書いて、`python -m pipeline.load --run` で入れる。手で用意するなら:
+検査が読み戻すデータは、`contract/synthetic.py` の合成データ（`kind=synthetic`、run_id `synthetic-test`）に、太陽光パネル（`support/expected.py` の `PANELS`）を足したもの。`scripts/test-contract.sh` は、`contract/prepare_data.py` で書いて、`python -m pipeline.load --run` で入れる。手で用意するなら:
 
 ```sh
 python contract/prepare_data.py --synthetic contract/synthetic.py --out DIR   # DIR/run（pipeline の出力）・DIR/tiles（写真）・DIR/outside.png。Pillow が要る

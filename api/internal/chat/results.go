@@ -23,6 +23,7 @@ type Args struct {
 	Cls         string   `json:"cls,omitempty"`
 	Limit       *int     `json:"limit,omitempty"` // nil = 指定なし（一覧は 10 件）
 	Reason      string   `json:"reason,omitempty"`
+	Topic       string   `json:"topic,omitempty"` // 断りの文をコードが決める話題（refusalTopics）
 	Message     string   `json:"message,omitempty"`
 	Suggestions []string `json:"suggestions,omitempty"`
 }
@@ -148,6 +149,30 @@ type MapFocusResult struct {
 	Provenance   store.Provenance `json:"provenance"`
 }
 
+// PanelPhoto は、地区 1 つの、パネルの枠つきの写真。
+type PanelPhoto struct {
+	AreaID    string `json:"area_id"`
+	Name      string `json:"name"`
+	Buildings int64  `json:"buildings"`
+	URL       string `json:"url"`
+}
+
+// PanelCountResult は、太陽光パネルを見つけた建物の数（type: panel_count）。写真は 2024 年だけ。
+type PanelCountResult struct {
+	Type           string           `json:"type"`
+	Title          string           `json:"title"`
+	Total          int64            `json:"total"`
+	PhotoYear      int              `json:"photo_year"`
+	AreasSearched  int              `json:"areas_searched"`
+	AreasWith      int              `json:"areas_with_panels"`
+	SplitBuildings int              `json:"split_buildings"` // 区画の境で切れて、対象の中で 2 回数えている建物の数
+	TileSideM      int              `json:"tile_side_m"`
+	PanelAreaM2    int64            `json:"panel_area_m2"` // パネルの面積の合計（参考値。整数に丸める）
+	Photos         []PanelPhoto     `json:"photos"`        // パネルを見つけた地区（多い順。同数は名前の順）。1 地区だけの質問では、0 棟でもその地区を入れる
+	Filter         FilterInfo       `json:"filter"`
+	Provenance     store.Provenance `json:"provenance"`
+}
+
 // Metric は、精度の 1 項目。Value が nil なら未測定（null）。
 type Metric struct {
 	Key   string        `json:"key"`
@@ -164,7 +189,7 @@ type AccuracyResult struct {
 	Provenance store.Provenance `json:"provenance"`
 }
 
-// RefusalResult は、断り（type: refusal）。reason は out_of_scope・no_photo_period・not_implemented・no_data のどれか。
+// RefusalResult は、断り（type: refusal）。reason は refusalReasons か not_examined。
 type RefusalResult struct {
 	Type        string   `json:"type"`
 	Reason      string   `json:"reason"`
@@ -172,8 +197,30 @@ type RefusalResult struct {
 	Suggestions []string `json:"suggestions"`
 }
 
-// 断りの理由（仕様 §4.5）
+// 断りの理由（仕様 §4.5）のうち、refuse ツールで選べるもの
 var refusalReasons = []string{"out_of_scope", "no_photo_period", "not_implemented", "no_data"}
+
+// reasonNotExamined は、いまの解析結果では調べていないときの断りの理由。解析の記録を見てコードが決める（LLM には選ばせない）。
+const reasonNotExamined = "not_examined"
+
+// refusalTopics は、答え方をコードが固定する断り。topic があれば、LLM が書いた理由と文は使わない。
+var refusalTopics = map[string]struct{ reason, message string }{
+	"panel_sheets":     {"out_of_scope", "太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。"},
+	"panel_growth":     {"out_of_scope", "太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。"},
+	"panel_candidates": {"not_implemented", "候補のうち太陽光パネルがある物を数える機能は、まだありません。候補の数と、パネルを見つけた建物の数は、別々に答えられます。"},
+}
+
+// refusalTopicKeys は、refusalTopics の鍵（ツールの定義に出す順）。
+var refusalTopicKeys = []string{"panel_sheets", "panel_growth", "panel_candidates"}
+
+// topicSuggestions は、refusalTopics の断りに添える聞き方の例。
+var topicSuggestions = []string{"太陽光パネルのある建物は何棟？", "候補は何件ありますか？"}
+
+// topicArgs は、topic の断りの引数。知らない topic は ok=false。
+func topicArgs(topic string) (args Args, ok bool) {
+	t, ok := refusalTopics[topic]
+	return Args{Reason: t.reason, Topic: topic}, ok
+}
 
 // defaultSuggestions は、断りに添える、聞き方の例（提案が無いときの既定）。
 var defaultSuggestions = []string{

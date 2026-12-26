@@ -150,18 +150,27 @@ func NewRenderer(tilesDir string) *Renderer {
 	}
 }
 
-// Render は、PNG（RGB 8 ビット。size x size）を作る。写真を用意できなければ *TileError、入力の誤りは ErrInvalid、
-// 待っているあいだに ctx が取り消されれば ctx.Err()。
-func (r *Renderer) Render(ctx context.Context, q Request) ([]byte, error) {
-	if q.Size < MinSize || q.Size > MaxSize {
+// acquire は、大きさを確かめて、画像を作る順番を待つ。戻り値の release は、作り終えたら呼ぶ。
+func (r *Renderer) acquire(ctx context.Context, size int) (release func(), err error) {
+	if size < MinSize || size > MaxSize {
 		return nil, invalid("size が範囲外です")
 	}
 	select {
 	case r.sem <- struct{}{}:
-		defer func() { <-r.sem }()
+		return func() { <-r.sem }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// Render は、PNG（RGB 8 ビット。size x size）を作る。写真を用意できなければ *TileError、入力の誤りは ErrInvalid、
+// 待っているあいだに ctx が取り消されれば ctx.Err()。
+func (r *Renderer) Render(ctx context.Context, q Request) ([]byte, error) {
+	release, err := r.acquire(ctx, q.Size)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
 	// 順序は Python と同じ: 写真（年・番号・パス・復号）→ 切り出し → 拡大 → 外周 → 符号化
 	tile, err := r.loadTile(q.Year, q.TileX, q.TileY)
@@ -173,16 +182,22 @@ func (r *Renderer) Render(ctx context.Context, q Request) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	crop := extract(tile, box)
-
-	// 拡大。Pillow の crop().resize((size, size), BICUBIC) と同じ（核は Catmull-Rom。上の説明）
-	out := image.NewRGBA(image.Rect(0, 0, q.Size, q.Size))
-	xdraw.CatmullRom.Scale(out, out.Bounds(), crop, crop.Bounds(), xdraw.Src, nil)
-
+	out := scaled(tile, box, q.Size)
 	if err := r.drawOutline(out, q, box, tilePx); err != nil {
 		return nil, err
 	}
+	return encode(out)
+}
 
+// scaled は、写真の box の範囲を、size x size に拡大（縮小）したもの。Pillow の crop().resize((size, size), BICUBIC) と同じ（核は Catmull-Rom。上の説明）
+func scaled(tile image.Image, box image.Rectangle, size int) *image.RGBA {
+	crop := extract(tile, box)
+	out := image.NewRGBA(image.Rect(0, 0, size, size))
+	xdraw.CatmullRom.Scale(out, out.Bounds(), crop, crop.Bounds(), xdraw.Src, nil)
+	return out
+}
+
+func encode(out *image.RGBA) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := pngEncoder.Encode(&buf, out); err != nil {
 		return nil, fmt.Errorf("imaging: PNG に書けません: %w", err)

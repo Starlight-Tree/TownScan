@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -622,11 +623,14 @@ func TestSizeOfLikePythonLen(t *testing.T) {
 func TestShowHelp(t *testing.T) {
 	r := callTool(t, newFakeData(), "show_help", Args{}).(TableResult)
 	rows := r.Rows.([]HelpRow)
-	if r.Total != 6 || r.Shown != 6 || len(rows) != 6 || r.Filter != nil || r.Title != "このアプリでできること（聞き方の例）" {
+	if r.Total != 7 || r.Shown != 7 || len(rows) != 7 || r.Filter != nil || r.Title != "このアプリでできること（聞き方の例）" {
 		t.Errorf("使い方: %s", jsonOf(t, r))
 	}
 	if got := jsonOf(t, rows[0]); got != `{"example":"候補は何件ありますか？","result":"件数と候補の写真"}` {
 		t.Errorf("1 行目 = %s", got)
+	}
+	if got := jsonOf(t, rows[5]); got != `{"example":"太陽光パネルのある建物は何棟？","result":"モデルがパネルを見つけた建物の数と写真"}` {
+		t.Errorf("パネルの行 = %s", got)
 	}
 	if got := jsonOf(t, r.Provenance); !strings.Contains(got, `"note":"合成データ（テスト用）です。実データではありません。 結果はすべて、写真から機械が見つけた候補です。"`) {
 		t.Errorf("出どころ = %s", got)
@@ -652,18 +656,90 @@ func TestRefuseTool(t *testing.T) {
 	if r := callTool(t, f, "refuse", Args{Reason: "out_of_scope", Suggestions: []string{"a"}}).(RefusalResult); len(r.Suggestions) != 1 || r.Suggestions[0] != "a" {
 		t.Errorf("渡した提案 = %v", r.Suggestions)
 	}
+	// topic があれば、理由・文・提案はコードが決める
+	for topic, want := range map[string]string{
+		"panel_sheets":     "out_of_scope/太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。",
+		"panel_growth":     "out_of_scope/太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。",
+		"panel_candidates": "not_implemented/候補のうち太陽光パネルがある物を数える機能は、まだありません。候補の数と、パネルを見つけた建物の数は、別々に答えられます。",
+	} {
+		r := callTool(t, f, "refuse", Args{Topic: topic, Reason: "no_data", Message: "x", Suggestions: []string{"a"}}).(RefusalResult)
+		if r.Reason+"/"+r.Message != want || strings.Join(r.Suggestions, "|") != "太陽光パネルのある建物は何棟？|候補は何件ありますか？" {
+			t.Errorf("%s = %s", topic, jsonOf(t, r))
+		}
+	}
+	if len(refusalTopicKeys) != len(refusalTopics) {
+		t.Errorf("ツールの定義に出す topic = %v", refusalTopicKeys)
+	}
+}
+
+// ---- 太陽光パネル ----
+
+func TestCountPanels(t *testing.T) {
+	f := newFakeData()
+	got := jsonOf(t, callTool(t, f, "count_panels", Args{}))
+	want := `{"type":"panel_count","title":"太陽光パネルを見つけた建物（全地区）","total":3,"photo_year":2024,` +
+		`"areas_searched":3,"areas_with_panels":2,"split_buildings":1,"tile_side_m":100,"panel_area_m2":71,` +
+		`"photos":[{"area_id":"` + a1 + `","name":"合成町","buildings":2,"url":"/api/areas/` + a1 + `/panels/image?size=512"},` +
+		`{"area_id":"` + a2 + `","name":"試験町","buildings":1,"url":"/api/areas/` + a2 + `/panels/image?size=512"}],` +
+		`"filter":{"scope":"全地区"},"provenance":{"source":"IGN（フランス国土地理院）の空中写真（BD ORTHO 2024 年）から太陽光パネルを検出した結果","photo_years":[2024],` +
+		`"model":"synthetic-panels","run_id":"synthetic-test","run_kind":"synthetic","note":"合成データ（テスト用）です。実データではありません。 このアプリの写真での検出の正しさは測っていない。"}}`
+	if got != want {
+		t.Errorf("全地区\n got  %s\n want %s", got, want)
+	}
+
+	// 1 地区: 境で切れた建物は、片方の地区だけを数えるので 1 回だけ
+	r := callTool(t, f, "count_panels", Args{AreaIDs: []string{a2}}).(PanelCountResult)
+	if r.Total != 1 || r.SplitBuildings != 0 || r.PanelAreaM2 != 20 || r.AreasSearched != 1 || len(r.Photos) != 1 || r.Filter.AreaID != a2 {
+		t.Errorf("1 地区: %s", jsonOf(t, r))
+	}
+	// 1 地区だけを聞かれたときは、0 棟でも写真を 1 件入れる
+	r = callTool(t, f, "count_panels", Args{Ward: "東区"}).(PanelCountResult)
+	if r.Total != 0 || r.AreasWith != 0 || r.PanelAreaM2 != 0 || len(r.Photos) != 1 || r.Photos[0].Name != "仮想町" || r.Photos[0].Buildings != 0 {
+		t.Errorf("1 地区・0 棟: %s", jsonOf(t, r))
+	}
+	r = callTool(t, f, "count_panels", Args{Ward: "中央区"}).(PanelCountResult)
+	if r.Total != 3 || r.SplitBuildings != 1 || r.AreasSearched != 2 || r.AreasWith != 2 || len(r.Filter.AreaIDs) != 2 {
+		t.Errorf("市町村: %s", jsonOf(t, r))
+	}
+	// 多い順で、同じ数は名前の順
+	f.panels = []store.PanelCount{{AreaID: a1, Buildings: 1}, {AreaID: a2, Buildings: 1}, {AreaID: a3, Buildings: 1}}
+	r = callTool(t, f, "count_panels", Args{}).(PanelCountResult)
+	if names := r.Photos[0].Name + r.Photos[1].Name + r.Photos[2].Name; names != "仮想町合成町試験町" {
+		t.Errorf("並び = %s", names)
+	}
+	// 2 地区以上で 0 棟なら、写真は空（null にしない）
+	f.panels = nil
+	if got := jsonOf(t, callTool(t, f, "count_panels", Args{})); !strings.Contains(got, `"total":0`) || !strings.Contains(got, `"photos":[]`) {
+		t.Errorf("全地区・0 棟: %s", got)
+	}
+}
+
+// 調べていない解析結果と、調べて 0 棟だった解析結果を取り違えない。地区が見つからない断りは、その前に返す。
+func TestCountPanelsTellsNotExaminedFromZero(t *testing.T) {
+	f := newFakeData()
+	f.panels = nil
+	if r := callTool(t, f, "count_panels", Args{}).(PanelCountResult); r.Total != 0 {
+		t.Errorf("調べて 0 棟: %s", jsonOf(t, r))
+	}
+	f.run.Panels = nil
+	r := callTool(t, f, "count_panels", Args{})
+	wantRefusal(t, r, "not_examined", "いまの解析結果では、太陽光パネルを調べていません。0 棟という意味ではありません。")
+	if !slices.Equal(r.(RefusalResult).Suggestions, defaultSuggestions) || slices.Contains(f.calls[1:], "CountPanels") {
+		t.Errorf("調べていない: %s / %v", jsonOf(t, r), f.calls)
+	}
+	wantRefusal(t, callTool(t, f, "count_panels", Args{Ward: "北区"}), "no_data", "「北区」の地区はありません。")
 }
 
 // ---- 登録表 ----
 
 func TestDefaultRegistryHasTheSpecifiedTools(t *testing.T) {
 	reg := DefaultRegistry(0)
-	want := "count_candidates list_candidates compare_areas show_candidate get_accuracy focus_map show_help refuse"
+	want := "count_candidates list_candidates compare_areas show_candidate get_accuracy focus_map count_panels show_help refuse"
 	if got := strings.Join(reg.Names(), " "); got != want {
 		t.Errorf("Names = %s", got)
 	}
 	schemas := reg.Schemas()
-	if len(schemas) != 8 {
+	if len(schemas) != 9 {
 		t.Fatalf("Schemas = %d 件", len(schemas))
 	}
 	b := jsonOf(t, schemas)
@@ -759,7 +835,7 @@ func TestDatabaseErrorsAreNotRefusals(t *testing.T) {
 		args Args
 	}{
 		{"count_candidates", Args{}}, {"list_candidates", Args{}}, {"show_candidate", Args{}}, // compare_areas は、要求の最初に読んだ地区の表（件数つき）だけを使い、DB に聞かない
-		{"show_candidate", Args{CandidateID: "c-226249-105759-1"}}, {"focus_map", Args{}}, {"focus_map", Args{CandidateID: "c-226249-105759-1"}}, {"get_accuracy", Args{}},
+		{"show_candidate", Args{CandidateID: "c-226249-105759-1"}}, {"focus_map", Args{}}, {"focus_map", Args{CandidateID: "c-226249-105759-1"}}, {"get_accuracy", Args{}}, {"count_panels", Args{}},
 	} {
 		f := newFakeData()
 		f.err = store.ErrUnavailable

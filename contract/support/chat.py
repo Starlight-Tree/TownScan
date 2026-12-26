@@ -19,8 +19,8 @@ from support.checks import is_num
 # 数字の検査に落ちたときに返る、数字を含まない固定の文。模擬モデルの通常の返答は、これにならない
 SAFE_TEMPLATE = "結果は下のカードのとおりです。数字はカードに表示された値を見てください。"
 
-REFUSAL_REASONS = {"out_of_scope", "no_photo_period", "not_implemented", "no_data"}
-RESULT_TYPES = {"count", "table", "compare", "map_focus", "detection_image", "accuracy", "refusal"}
+REFUSAL_REASONS = {"out_of_scope", "no_photo_period", "not_implemented", "no_data", "not_examined"}
+RESULT_TYPES = {"count", "table", "compare", "map_focus", "detection_image", "accuracy", "panel_count", "refusal"}
 
 _NUM_RE = re.compile(r"(?<![A-Za-z])\d+(?:,\d{3})*(?:\.\d+)?")
 _KANJI_COUNT_RE = re.compile(r"[〇零一二三四五六七八九十百千万]+\s*(?:件|棟|地区|枚|割|倍|%|％|か所|ヶ所|カ所|平方|パーセント|年)")
@@ -164,6 +164,21 @@ def check_result(r: dict) -> None:
     elif t == "accuracy":
         assert set(r) == {"type", "title", "metrics", "provenance"}, r
         assert all(set(m) == {"key", "label", "value", "note"} and (m["value"] is None or is_num(m["value"])) for m in r["metrics"])
+
+
+    elif t == "panel_count":
+        counts = ("total", "areas_searched", "areas_with_panels", "split_buildings", "panel_area_m2")
+        assert set(r) == {"type", "title", *counts, "photo_year", "tile_side_m", "photos", "filter", "provenance"}, r
+        check_filter(r["filter"])
+        assert all(isinstance(r[k], int) and not isinstance(r[k], bool) and r[k] >= 0 for k in counts), r
+        assert r["photo_year"] == 2024 and r["provenance"]["photo_years"] == [2024] and r["tile_side_m"] == 100, r
+        assert all(set(p) == {"area_id", "name", "buildings", "url"} for p in r["photos"]), r
+        assert all(p["url"] == f"/api/areas/{p['area_id']}/panels/image?size=512" for p in r["photos"]), r
+        found = [p["buildings"] for p in r["photos"]]
+        assert found == sorted(found, reverse=True) and sum(found) == r["total"], r
+        # 写真は、パネルを見つけた地区だけ。1 地区だけを聞かれたときは、0 棟でもその地区が入る
+        assert sum(n > 0 for n in found) == r["areas_with_panels"] <= r["areas_searched"], r
+        assert 0 not in found or ("area_id" in r["filter"] and len(found) == 1), r
 
 
 def check_message(msg: dict) -> None:

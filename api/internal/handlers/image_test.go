@@ -342,6 +342,94 @@ func TestImageTrailingSlashRedirects(t *testing.T) {
 	}
 }
 
+// ---- 太陽光パネルの写真（GET /api/areas/{id}/panels/image） ----
+
+const panelAreaID = "z18-226249-105759"
+
+func panelURL(query string) string { return "/api/areas/" + panelAreaID + "/panels/image" + query }
+
+// panelStore は、パネルを調べた解析結果と、地区 1 つの形（建物は imgCandidate と同じ箱。パネルは MultiPolygon）。
+func panelStore() *fakeStore {
+	run := syntheticRun()
+	run.Panels = &store.Panels{Model: "m"}
+	geom := imgCandidate("confirmed_new").Geometry
+	var g struct {
+		Coordinates json.RawMessage `json:"coordinates"`
+	}
+	_ = json.Unmarshal(geom, &g)
+	multi := json.RawMessage(`{"type":"MultiPolygon","coordinates":[` + string(g.Coordinates) + `]}`)
+	return &fakeStore{run: run, areaPanels: &store.AreaPanels{TileX: imgTileX, TileY: imgTileY, Buildings: []json.RawMessage{geom}, Panels: []json.RawMessage{multi}}}
+}
+
+func panelTilesDir(t *testing.T) string {
+	dir := t.TempDir()
+	imgWriteFile(t, filepath.Join(dir, "2024_z19", fmt.Sprintf("%d_%d.png", imgTileX, imgTileY)), imgPNGBytes(t))
+	return dir
+}
+
+func TestPanelImageDrawsTheFramesOnTheWholeArea(t *testing.T) {
+	fake := panelStore()
+	tt := imgTester(t, fake, panelTilesDir(t))
+	rec := tt.get(panelURL(""))
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || rec.Header().Get("Cache-Control") != "private, max-age=60" {
+		t.Fatalf("状態 %d, ヘッダー %v（本文 %s）", rec.Code, rec.Header(), rec.Body.String())
+	}
+	img := imgDecode(t, rec)
+	if img.Bounds().Dx() != 512 || img.Bounds().Dy() != 512 {
+		t.Errorf("既定の大きさ = %v", img.Bounds())
+	}
+	// 建物とパネルが同じ箱なので、上に描くパネルの色（水色）になる。箱の左上は (200, 200)、右下は (280, 260)
+	r, g, b, _ := img.At(200, 230).RGBA()
+	if r>>8 != 0 || g>>8 != 229 || b>>8 != 255 {
+		t.Errorf("枠の色 = %d,%d,%d", r>>8, g>>8, b>>8)
+	}
+	if strings.Join(fake.calls, ",") != "CurrentRun,GetAreaPanels" || fake.gotArea != panelAreaID {
+		t.Errorf("DB の呼び出し = %v（地区 %q）", fake.calls, fake.gotArea)
+	}
+	if got := imgDecode(t, tt.get(panelURL("?size=64"))).Bounds().Dx(); got != 64 {
+		t.Errorf("size=64: %d", got)
+	}
+}
+
+func TestPanelImageErrors(t *testing.T) {
+	notExamined := panelStore()
+	notExamined.run.Panels = nil
+	noArea := panelStore()
+	noArea.areaPanels = nil
+	bad := panelStore()
+	bad.areaPanels.Panels = []json.RawMessage{json.RawMessage(`{"type":"Point","coordinates":[130.12345,32.67891]}`)}
+	down := panelStore()
+	down.err = store.ErrUnavailable
+	const pattern = `[{"loc":["path","area_id"],"msg":"String should match pattern '^z[0-9]{1,2}-[0-9]{1,7}-[0-9]{1,7}$'"}`
+	for _, c := range []struct {
+		name   string
+		fake   *fakeStore
+		url    string
+		tiles  string
+		status int
+		want   string
+	}{
+		{"地区が無い", noArea, panelURL(""), "", 404, `{"error":{"code":"not_found","message":"地区が見つかりません"}}`},
+		{"パネルを調べていない", notExamined, panelURL(""), "", 404, `{"error":{"code":"panels_not_examined","message":"いまの解析結果では、太陽光パネルを調べていません"}}`},
+		{"写真が無い", panelStore(), panelURL(""), t.TempDir(), 404, `{"error":{"code":"tile_not_found","message":"2024 年の写真を用意できません（この年の写真がありません）"}}`},
+		{"データが無い", &fakeStore{}, panelURL(""), "", 503, `{"error":{"code":"no_data","message":"データが読み込まれていません。python -m pipeline.load で pipeline の出力を読み込んでください"}}`},
+		{"DB に届かない", down, panelURL(""), "", 503, `{"error":{"code":"db_unavailable","message":"データベースに接続できません。しばらくしてから再試行してください"}}`},
+		{"形が壊れている", bad, panelURL(""), panelTilesDir(t), 500, `{"error":{"code":"internal_error","message":"サーバー内部のエラーです"}}`},
+		{"size が範囲外", panelStore(), panelURL("?size=1025"), "", 422,
+			imgValidationHead + `"引数が不正です（query.size）","details":[{"loc":["query","size"],"msg":"Input should be less than or equal to 1024"}]}}`},
+		{"地区の ID の形と size", panelStore(), "/api/areas/x/panels/image?size=1", "", 422,
+			imgValidationHead + `"引数が不正です（path.area_id）","details":` + pattern + `,{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"}]}}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tt := imgTester(t, c.fake, c.tiles)
+			tt.wantJSON(tt.get(c.url), c.status, jsonCT, c.want)
+			if strings.Contains(tt.logText(), "130.12345") {
+				t.Errorf("ログに座標が出ている: %s", tt.logText())
+			}
+		})
+	}
+}
+
 // 候補の詳細の images の URL（/api/candidates/{id}）が指す先は、この API で読める
 func TestDetailImageURLsAreServedByTheImageRoute(t *testing.T) {
 	fake := &fakeStore{run: syntheticRun(), cand: imgCandidate("confirmed_new")}

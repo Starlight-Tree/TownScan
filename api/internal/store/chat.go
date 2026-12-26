@@ -108,7 +108,38 @@ func (s *Store) AreaUnionBBox(ctx context.Context, runID string, areaIDs []strin
 	return &[4]pyjson.Float{pyjson.Float(*w), pyjson.Float(*so), pyjson.Float(*e), pyjson.Float(*n)}, nil
 }
 
+// PanelCount は、地区 1 つの、パネルを見つけた建物の数と、パネルの面積の合計。
+type PanelCount struct {
+	AreaID    string
+	Buildings int64
+	AreaM2    float64
+}
+
+// CountPanels は、パネルを見つけた建物を、地区ごとに数える（地区の id の順。1 棟も無い地区は出ない）。areaIDs が nil なら全地区。
+// パネルがある建物ごとに 1 行なので、行の数が建物の数になる。建物の外の形（building_id が NULL）は、数にも面積にも入れない。
+func (s *Store) CountPanels(ctx context.Context, runID string, areaIDs []string) ([]PanelCount, error) {
+	sql := "SELECT area_id, count(*), sum(area_m2) FROM panels WHERE run_id = $1 AND building_id IS NOT NULL"
+	args := []any{runID}
+	if areaIDs != nil {
+		sql += " AND area_id = ANY($2)"
+		args = append(args, areaIDs)
+	}
+	return queryRows(ctx, s, scanPanelCount, sql+" GROUP BY area_id ORDER BY area_id", args...)
+}
+
+func scanPanelCount(rows pgx.Rows) (PanelCount, error) {
+	var n PanelCount
+	err := rows.Scan(&n.AreaID, &n.Buildings, &n.AreaM2)
+	return n, classify(err)
+}
+
 // ---- 出どころ（チャットの結果に付ける） ----
+
+// PanelProvenance は、パネルの結果の出どころ（写真は 2024 年だけ。モデルは、建物でなくパネルのもの）。run.Panels があること。
+func PanelProvenance(run Run) Provenance {
+	run.Model = run.Panels.Model
+	return newProvenance(run, sourcePanels, []int{PanelYear}, "", notePanels)
+}
 
 // CandidateProvenanceWithNote は、候補の出どころ（写真 2014・2024 年）に、注記を足したもの。
 func CandidateProvenanceWithNote(run Run, note string) Provenance {

@@ -78,6 +78,16 @@ func TestPlanPicksTheTool(t *testing.T) {
 		// ID の前後が英数字・ハイフンなら、ID ではない
 		{"xc-226249-105759-2 の写真", `[{"name":"show_candidate","args":{}}]`},
 		{"c-226249-105759-2-9 の写真", `[{"name":"show_candidate","args":{}}]`},
+		// 太陽光パネル: 答えるのは数だけ。場所・写真・精度を聞かれても同じ。分類・件数の引数は付けない
+		{"太陽光パネルのある建物は何棟？", `[{"name":"count_panels","args":{}}]`},
+		{"太陽光パネルはどこにある？", `[{"name":"count_panels","args":{}}]`},
+		{"合成町のソーラーの写真", `[{"name":"count_panels","args":{"area_ids":["` + a1 + `"]}}]`},
+		{"中央区に太陽光パネルのある建物は何棟？", `[{"name":"count_panels","args":{"ward":"中央区"}}]`},
+		{"パネルの検出の精度は？", `[{"name":"count_panels","args":{}}]`},
+		{"太陽光パネルは何枚ありますか？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_sheets"}}]`},
+		{"太陽光パネルは 2014 年から何棟増えましたか？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_growth"}}]`},
+		{"2014 年の太陽光パネルは？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_growth"}}]`},
+		{"候補のうち太陽光パネルがある物は？", `[{"name":"refuse","args":{"reason":"not_implemented","topic":"panel_candidates"}}]`},
 		// 分からない質問は、断る
 		{"あ", `[{"name":"refuse","args":{"reason":"out_of_scope","message":"` + msgChitchat + `"}}]`},
 		{"こんにちは", `[{"name":"refuse","args":{"reason":"out_of_scope","message":"` + msgChitchat + `"}}]`},
@@ -107,7 +117,6 @@ func TestPlanRefusalsComeInPriorityOrder(t *testing.T) {
 		"衛星で変化の当たりを見せて":                    "not_implemented/" + msgSatellite,
 		"GEE の話":                           "not_implemented/" + msgSatellite,
 		"gee":                              "not_implemented/" + msgSatellite,
-		"太陽光パネルは？":                         "not_implemented/" + msgPanel,
 		"取り壊された建物は？":                       "not_implemented/" + msgDisappear,
 		"建物が減った":                           "not_implemented/" + msgDisappear,
 		"2025年の新築は？":                       "no_photo_period/" + msgYear,
@@ -116,7 +125,9 @@ func TestPlanRefusalsComeInPriorityOrder(t *testing.T) {
 		"最近の新築は？":                          "no_photo_period/" + msgYear,
 		"天気と衛星":                            chat, // 雑談が先
 		"衛星とパネル":                           "not_implemented/" + msgSatellite,
-		"パネルと取り壊し":                         "not_implemented/" + msgPanel,
+		"パネルと取り壊し":                         "not_implemented/" + msgDisappear,
+		"2020年の太陽光パネルは？":                   "no_photo_period/" + msgYear,
+		"太陽光パネルは何枚増えた？":                    "out_of_scope/", // 文は topic で決まる（TestRefuseTool）
 	} {
 		if got := reason(q); got != want {
 			t.Errorf("%q = %s, 期待 %s", q, got, want)
