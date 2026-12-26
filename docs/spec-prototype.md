@@ -491,6 +491,35 @@ python -m pipeline.evaluate_fotbcd --split val --tar data/fr/download/val-000000
   - `reference_detail`: `{name, files, buildings_loaded_in_range, photo_year}`。`protocol.edge_overlap_min`: 縁の除外の重なりの下限（0.5）。
 - `notes` には、**参照の時期**を書く。参照がいつの測量・写真に基づくかは、このパイプラインでは確かめていないと書く。推定として、参照が写真より古ければ、写真にあって参照に無い建物は予測の FP に、参照に残る取り壊し済みの建物は FN に入るので、**物体単位の適合率は、モデルの適合率ではなく、モデルの精度と参照の完全性が混ざった値**だと書く。
 
+### 6.3 パネルの評価（`pipeline/colab/infer_bdappv.py`・`pipeline/evaluate_panels.py`）
+
+屋根の太陽光パネルの分割モデル（[ADR 0017](decisions/0017-panel-model-and-data.md)）を、公開の正解データ BDAPPV の IGN の分で測る（plan の §4.2 の段 2）。**ここの値は BDAPPV の写真の値で、このアプリの写真でのパネルの精度は「未測定」のまま。** 画面・API・チャットには出さない。
+
+```
+python -m pipeline.evaluate_panels --split val    # 閾値と面積の下限を選ぶ → data/bdappv/eval_val.json
+python -m pipeline.evaluate_panels --split test   # 選んだ値で 1 回だけ測る → data/bdappv/eval_test.json
+```
+
+- **データ:** Hugging Face の [`gabrielkasmi/bdappv`](https://huggingface.co/datasets/gabrielkasmi/bdappv)（作者の配布。版 `b25145710c114dca17ea340d660c0a760f05d2f3`）の `ign/` のうち、検証用とテスト用の parquet 4 個（計 1,568,751,246 バイト。SHA-256 を照合する）。写真 1 枚は 400×400 px・0.2 m/px（[論文](https://arxiv.org/abs/2209.03726)）で、約 80 m 四方。学習用と Google の写真は取らない。
+- **区分:** 配布元の分け方（県ごと）に従う。検証用（val）は 3・9・11・23・44・47・52・54・59・66・72・82・88・92 県の 3,206 枚（マスクのある写真は 1,357 枚）、テスト用（test）は 2・4・6・15・16・32・38・42・51・64・67・85・91 県の 2,593 枚（同 1,239 枚）。**区分・県・枚数が合わなければ止める。**
+- **推論（Colab の T4）:** 段 1 と同じモデル・正規化で、400 px のまま 1 回だけかける。`PART` は `setup`・`data`・`list`・`infer`・`pack`。
+  - `data` は、parquet を 1 つずつ取得して照合する。`list` は、区分の枚数と、使うマスクの全部（値は 0 と 255 だけ）を、推論の前に確かめる。
+  - `data` と `infer` は、`remaining` が 0 になるまで繰り返す（1 回の実行に、時間の上限があるため）。
+- **推論の出力（`data/bdappv/ign/`）:** `{val|test}_{番号}_prob.png`（パネルの確率を 1% 刻みで切り捨てた 0〜100 の整数。閾値は 0.01 刻みで選び直せる）、`_mask.png`（正解。マスクのある写真だけ）、`_photo.jpg`（誤りの例の画像用）、`meta.json`。
+- **塊:** 確率が閾値以上の画素を、上下左右のつながりでまとめたもの。面積が下限より小さい塊は捨てる。正解のマスクの塊は捨てない。塊 1 つを設備 1 つと数える（隣り合う設備は 1 つにまとまる）。
+- **指標:**
+  - `pixels`: 画素の IoU・F1。`with_mask_batch_mean`（マスクのある写真だけ・8 枚の束ごとの値の平均。配布元と同じ計算）、`with_mask`（同じ写真の全画素で 1 回）、`all_photos`（マスクの無い写真も入れた全画素で 1 回）。
+  - `presence`: 写真ごとのパネルの有無。正解はマスクの有無、予測は塊が 1 つ以上残るか。正解率・適合率・再現率・F1 と、`false_positive_rate`（マスクの無い写真のうち、パネルがあると答えた割合）。
+  - `count`: 1 枚あたりの設備の数の誤差（MAE）。全部の写真と、マスクのある写真・無い写真に分けた値。
+- **設定の選択:** val だけで、閾値 0.3〜0.9（0.1 刻み）と面積の下限 0・1・2・4・8・16 m² の組から、有無の F1（丸める前の値）が最大のものを選ぶ。同点は、閾値が 0.5 に近い → 閾値が小さい → 下限が小さい。`sweep` に全部の組の値を残す。
+- **test:** `eval_val.json` で選んだ値だけで測る。モデルかデータの版が val と違えば止める。前の `eval_test.json` と設定が違えば止める（test の結果を見て、設定を選び直さないため）。
+- **出力の形:** `dataset`・`used_for_tuning`・`protocol`・`sweep`（val だけ）・`chosen`・`overall`（選んだ設定の値）・`published_setting`（配布元と同じ閾値 0.5・下限なしの値。test では配布ページの値を並べる）・`errors`（誤りの数）・`inference`・`notes`。誤りの例は `data/bdappv/errors_{split}/` の画像（左が写真、右が枠つき。赤が予測、水色が正解）。結果の良し悪しで選ばず、番号のハッシュの順に取る。
+- **読み方の注意:**
+  - マスクの無い写真は、設備の登録がある場所の写真で、見た人がパネルを確かめられなかったもの（登録の位置のずれなど）。パネルが写っているのに見落とされた写真も混ざりうる。
+  - マスクのある写真が約半分。街の屋根よりずっと多いので、適合率と正解率は、街ではこの値より下がりうる。
+  - モデルは、val を見ながら学習を止めている。val の値は高めに出うる。
+  - 束の並びは番号の順で、配布元と同じとは限らない。
+
 ## 7. UI（`frontend/`）
 
 ### 全体の枠（サイドパネル）

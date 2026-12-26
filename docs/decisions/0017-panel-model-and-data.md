@@ -4,6 +4,8 @@
 
 「パネルがある建物の数を数え、面積は参考として添える」は、ユーザーが決めた（2026-12-26。[plan の §4.2](../plan.md)）。ここで決めるのは、試しに使うモデルと、モデル・データの利用条件の読み方。
 
+**今と違う点（2026-12-26）:** 段 2 で測るデータは、下の表の Zenodo の `bdappv.zip` でなく、同じ作者が Hugging Face に置いた [`gabrielkasmi/bdappv`](https://huggingface.co/datasets/gabrielkasmi/bdappv) の `ign/`（検証用とテスト用だけ。1.57 GB）から取る。ページの表示は CC BY 4.0、IGN の写真は Etalab Open License 2.0 で、Zenodo と同じ。下の「未確認」のうち、IGN の写真の解像度は 0.2 m/px（[論文](https://arxiv.org/abs/2209.03726)）、検証用とテスト用の県は[仕様 §6.3](../spec-prototype.md) に書いた。
+
 ## 背景
 
 - 新築の候補に、屋根の太陽光パネルを数える機能を足す（[ADR 0015](0015-move-to-france.md) の「後の拡張」）。
