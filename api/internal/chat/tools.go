@@ -905,7 +905,7 @@ func DefaultRegistry(maxFocusIDs int) *Registry {
 		enumArgument("cls", "分類。指定がなければ none", append(slices.Clone(store.ClassKeys), Unspecified)...),
 		argument("with_panels", "boolean", "モデルが太陽光パネルを見つけた候補だけにするなら true。パネルを聞かれていなければ false"))
 	with := func(extra ...Argument) Arguments { return append(slices.Clone(candidates), extra...) }
-	id := argument("candidate_id", "string", "候補の ID。利用者が書いたときだけ。なければ空文字")
+	id := argument("candidate_id", "string", "候補の ID。利用者が書いたときと、続きの質問が前の返答の 1 棟を指すときだけ。なければ空文字")
 	must(Tool{"count_candidates", "候補の件数を返す", with(), countCandidates})
 	must(Tool{"list_candidates", "候補を面積の大きい順に表で返す",
 		with(argument("limit", "integer", fmt.Sprintf("件数（1〜%d）。言われていなければ 0", maxListLimit))), listCandidates})

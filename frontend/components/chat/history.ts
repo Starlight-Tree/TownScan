@@ -12,13 +12,19 @@ function clip(text: string): string {
   return chars.length > MAX_CONTENT_LENGTH ? chars.slice(0, MAX_CONTENT_LENGTH).join('') : text;
 }
 
+// 写真の回答の本文には、どの候補かが書かれていない。続きの「それを地図で」がその 1 棟を指せるように、送る分にだけ ID を添える（画面の本文は変えない）
+function contentOf(entry: ChatEntry): string {
+  const photo = entry.results?.find((r) => r.type === 'detection_image');
+  return photo ? `${entry.content}（候補 ${photo.candidate_id}）` : entry.content;
+}
+
 /**
  * 画面の会話から、API へ送る messages を作る。
  * - 送信に失敗した発言（failed）は、サーバーに届いていないので含めない
  * - 上限の件数に収まるよう古い方から落とす。落とした結果が assistant から始まらないよう、先頭は user にそろえる
  */
 export function buildRequestMessages(entries: readonly ChatEntry[], text: string): ChatRequestMessage[] {
-  const past = entries.filter((e) => !e.failed).map<ChatRequestMessage>((e) => ({ role: e.role, content: clip(e.content) }));
+  const past = entries.filter((e) => !e.failed).map<ChatRequestMessage>((e) => ({ role: e.role, content: clip(contentOf(e)) }));
   const recent = past.slice(-(MAX_MESSAGES - 1));
   const firstUser = recent.findIndex((m) => m.role === 'user');
   return [...(firstUser < 0 ? [] : recent.slice(firstUser)), { role: 'user', content: clip(text) }];

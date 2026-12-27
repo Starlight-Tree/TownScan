@@ -284,7 +284,7 @@ export function ChatPanel({ actions, renderFigure, onNewConversation, onAnswer }
       if (!text || sending) return false;
       const messages = buildRequestMessages(entries, text);
       const entryId = newId();
-      // 時刻は、質問を作ったこの端末で付ける（表示だけに使う。API へは送らない: messages は buildRequestMessages が役割と本文だけで作る）
+      // 時刻は、質問を作ったこの端末で付ける（表示だけに使う。API へは送らない: messages は buildRequestMessages が、役割と本文〔写真の回答は候補の ID つき〕だけで作る）
       setEntries((prev) => [...prev, { id: entryId, role: 'user', content: text, sentAt: new Date().toISOString() }]);
       setInput('');
       void request(messages, entryId);

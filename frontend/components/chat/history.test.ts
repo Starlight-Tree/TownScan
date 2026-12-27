@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildRequestMessages, MAX_CONTENT_LENGTH, MAX_MESSAGES } from './history';
 import type { ChatEntry } from './types';
+import { detectionImage } from '../../tests/fixtures';
 
 const user = (content: string, failed = false): ChatEntry => ({ id: `u-${content}`, role: 'user', content, ...(failed ? { failed } : {}) });
 const bot = (content: string): ChatEntry => ({ id: `a-${content}`, role: 'assistant', content });
@@ -17,6 +18,12 @@ describe('buildRequestMessages', () => {
       { role: 'assistant', content: 'b' },
       { role: 'user', content: 'c' },
     ]);
+  });
+
+  it('写真の回答には、続きの質問が同じ 1 棟を指せるように、候補の ID を添える', () => {
+    const photo: ChatEntry = { ...bot('写真'), results: [detectionImage] };
+    expect(buildRequestMessages([user('a'), photo], 'それを地図で')[1]).toEqual({ role: 'assistant', content: `写真（候補 ${detectionImage.candidate_id}）` });
+    expect(photo.content).toBe('写真');
   });
 
   it('送信に失敗した発言は含めない', () => {

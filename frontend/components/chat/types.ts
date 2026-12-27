@@ -35,7 +35,7 @@ export interface ChatEntry {
   failed?: boolean;
   /**
    * 質問を送った時刻（ISO 8601）。利用者の発言だけが持ち、端末で作る（回答には付けない）。質問の前に、薄い時刻として出す（lib/sentAt.ts）。
-   * 画面の表示のためだけの値で、API へは送らない（履歴は役割と本文だけ。history.ts）
+   * 画面の表示のためだけの値で、API へは送らない（history.ts）
    */
   sentAt?: string;
   results?: ToolResult[];
