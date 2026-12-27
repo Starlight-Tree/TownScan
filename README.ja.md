@@ -56,8 +56,8 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 
 ```mermaid
 flowchart LR
-    P["IGN の写真（BD ORTHO）<br/>2014 / 2018 / 2021 / 2024"] --> C["GPU で推論<br/>建物・前後の変化・太陽光パネル"]
-    C --> PP["pipeline/<br/>2014 年と 2024 年の比較・3 分類・<br/>最初に見つけた年・パネルと建物の結びつけ"]
+    P["IGN の写真<br/>（BD ORTHO）<br/>2014 / 2018 /<br/>2021 / 2024"] --> C["GPU で推論<br/>建物・<br/>前後の変化・<br/>太陽光パネル"]
+    C --> PP["pipeline/<br/>2014 年と<br/>2024 年の<br/>比較・3 分類・<br/>最初に<br/>見つけた年・<br/>パネルと建物の<br/>結びつけ"]
     PP --> O["out/<br/>run.json・candidates.geojson・<br/>panels.geojson・eval.json"]
     O -->|"python -m pipeline.load"| DB[("Postgres 17")]
 ```
@@ -73,7 +73,7 @@ flowchart LR
     A -.->|"JWKS（任意のログイン）"| W
     A --> DB[("Postgres 17")]
     A -.->|"読み取り専用: 写真タイル"| D[("data/townscan")]
-    B -->|"地図タイル"| G["IGN の公開タイル配信"]
+    B -->|"地図タイル"| G["IGN の<br/>公開タイル配信"]
 ```
 
 `compose.yaml` は、Go の API を動かします。既定（`LLM_PROVIDER=auto`）では、`ANTHROPIC_API_KEY` があれば Claude、無ければ `GEMINI_API_KEY` の Gemini を使います。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
