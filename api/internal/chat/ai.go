@@ -60,7 +60,7 @@ func (s *Service) askAI(ctx context.Context, tc *ToolContext, messages []Message
 		return Call{}, nil, err
 	}
 	s.logf("LLM の使用量: モデル=%s 入力=%d 出力=%d", used.Model, used.Input, used.Output)
-	return s.runDecision(ctx, tc, d)
+	return s.runDecision(ctx, tc, d, text)
 }
 
 // splitQuestion は、会話（古い順。最後が利用者の質問）を、いまの質問と、それまでのやりとりの文に分ける。
@@ -72,8 +72,8 @@ func splitQuestion(messages []Message) (text, previous string) {
 	return strings.TrimFunc(messages[last].Content, isPySpace), PreviousText(messages[:last])
 }
 
-// runDecision は、AI が選んだ道具を実行する。何も選ばなかった・知らない道具・型の違う引数は、断りの結果になる。
-func (s *Service) runDecision(ctx context.Context, tc *ToolContext, d Decision) (Call, Result, error) {
+// runDecision は、AI が選んだ道具を実行する。question は、いまの質問の文。何も選ばなかった・知らない道具・型の違う引数は、断りの結果になる。
+func (s *Service) runDecision(ctx context.Context, tc *ToolContext, d Decision, question string) (Call, Result, error) {
 	refuse := func(call Call, args Args) (Call, Result, error) {
 		result, err := s.registry.Call(ctx, tc, "refuse", args)
 		return call, result, err
@@ -88,6 +88,7 @@ func (s *Service) runDecision(ctx context.Context, tc *ToolContext, d Decision) 
 		return refuse(Call{Name: "refuse", Args: args}, args)
 	}
 	args, ok := argsFromLLM(raw, tc.Areas)
+	args = wholeWardArgs(args, tc.Areas, question)
 	call := Call{Name: truncateRunes(d.Tool, maxToolNameChars), Args: args}
 	if !ok {
 		// 型の違う引数（配列の中の辞書など）。ログには、登録したツールの名前だけを残す（引数の値は出さない）
@@ -134,6 +135,45 @@ func (s *Service) chosenArguments(d Decision) map[string]any {
 		out[a.Name] = v
 	}
 	return out
+}
+
+// wholeWardArgs は、AI が市町村の名前の代わりに、その地区を全部並べたとき、市町村の指定に直す（解析した地区の全部なら、指定なし）。
+// 数える地区は同じで、返答の範囲の名前だけが変わる。利用者が地区の名前を挙げて聞いたときは、直さない。
+func wholeWardArgs(args Args, areas []store.Area, question string) Args {
+	if len(args.AreaIDs) < 2 || args.Ward != "" || len(args.Wards) > 0 {
+		return args
+	}
+	asked := looseKey(normalize(question))
+	total, picked := map[string]int{}, map[string]int{}
+	var wards []string // 並んだ地区のある市町村（地区の順）
+	matched := 0
+	for _, a := range areas {
+		total[a.Ward]++
+		if !slices.Contains(args.AreaIDs, a.ID) {
+			continue
+		}
+		if strings.Contains(asked, looseKey(normalize(a.Name))) {
+			return args
+		}
+		matched++
+		if picked[a.Ward]++; picked[a.Ward] == 1 {
+			wards = append(wards, a.Ward)
+		}
+	}
+	if matched != len(args.AreaIDs) { // 知らない地区がある
+		return args
+	}
+	if matched == len(areas) {
+		args.AreaIDs = nil
+		return args
+	}
+	for _, w := range wards {
+		if w == "" || total[w] < 2 || picked[w] != total[w] {
+			return args
+		}
+	}
+	args.AreaIDs, args.Wards = nil, wards
+	return args
 }
 
 // hasUnknownWard は、引数の ward・wards に、解析した地区のどの市町村にも当たらない名前があるか。

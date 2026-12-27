@@ -121,6 +121,31 @@ func TestChosenArgumentsAreCleaned(t *testing.T) {
 	}
 }
 
+// AI が、市町村の名前の代わりに地区を全部並べても、市町村の名前（全部なら全地区）で答える。利用者が地区の名前を挙げたときは、その名前のまま
+func TestAllAreasOfAWardAreCalledByTheWardName(t *testing.T) {
+	for _, c := range []struct{ name, question, input, scope string }{
+		{"市町村の全地区", "中央区の候補は？", `{"area_ids":["試験町","合成町"]}`, "中央区"},
+		{"市町村の指定もある", "中央区の候補は？", `{"area_ids":["試験町","合成町"],"wards":["中央区"]}`, "中央区"},
+		{"利用者が地区の名前を挙げた", "合成町と試験町の候補は？", `{"area_ids":["合成町","試験町"]}`, "合成町・試験町"},
+		{"解析した地区の全部", "候補がいちばん多い地区は？", `{"area_ids":["合成町","試験町","仮想町"]}`, "全地区"},
+		{"市町村の一部だけの組み合わせ", "候補は？", `{"area_ids":["合成町","仮想町"]}`, "合成町・仮想町"},
+		{"1 地区だけ", "候補は？", `{"area_ids":["仮想町"]}`, "仮想町"},
+	} {
+		s, err := New(newFakeData(), Config{Provider: "claude", Claude: &fakeAI{decision: Decision{Tool: "count_candidates", Input: json.RawMessage(c.input)}}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := mustAsk(t, s, c.question).Results[0].(CountResult).Filter
+		if got.Scope != c.scope || (c.scope == "全地区") != (got.AreaID == "" && got.AreaIDs == nil) {
+			t.Errorf("%s: %+v、期待 %s", c.name, got, c.scope)
+		}
+	}
+	// 知らない地区が混ざっていたら、直さずに断る
+	if r, _ := chosen(t, newFakeData(), "count_candidates", `{"area_ids":["合成町","試験町","無い町"]}`); r.Results[0].(RefusalResult).Reason != "no_data" {
+		t.Errorf("知らない地区 = %s", jsonOf(t, r.Results[0]))
+	}
+}
+
 // 断り: AI は話題を選ぶだけ。理由と文はコードが決め、AI が書いた語は出ない
 func TestRefusalsUseTheFixedTextOfTheTopic(t *testing.T) {
 	if keys := slices.Sorted(func(yield func(string) bool) {
