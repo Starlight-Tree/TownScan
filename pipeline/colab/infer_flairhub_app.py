@@ -1,10 +1,10 @@
-"""アプリの地区の写真（IGN のタイル。2014・2024 年）に、IGN の FLAIR-HUB をかける（Colab の T4 で実行する。仕様 §4.1）。
+"""アプリの地区の写真（IGN のタイル。既定は 2014・2024 年）に、IGN の FLAIR-HUB をかける（Colab の T4 で実行する。仕様 §4.1）。
 
 モデル・重み・組み立て・正規化は infer_flairhub.py と同じ。入力は IGN の公開タイル配信の z18・256 px
 （県 92 の緯度で約 0.39 m/px）で、PIL の双三次で 512 px（約 0.2 m/px。学習の解像度）にする。
 出力は colabio の形: prob_{year}_{x}_{y}_s200.npy（float16・512×512）・tile_{year}_{x}_{y}.png・meta.json。
 
-PART は setup・infer・pack。TILES は {"x", "y"} の一覧（順に意味がある）。
+PART は setup・infer・pack。TILES は {"x", "y"} の一覧（順に意味がある）。間の年（2018・2021 年。仕様 §5.2）は colab_source の years で渡す。
 infer は、時間の上限で区切って保存するので、remaining が 0 になるまで繰り返す（1 回の実行は約 300 秒まで）。
 実行役は colab_source(PART, TILES) の文字列を実行する（Colab には 1 回に 1 つの文字列しか送れない）。
 先頭に行が付くので、このファイルでは from __future__ を使わない。
@@ -31,15 +31,21 @@ base = flair.base
 IGN_WMTS = "https://data.geopf.fr/wmts"
 ZOOM = 18
 YEARS = (2014, 2024)
-# 年ごとのレイヤーとタイルの組の名前（配信の説明 GetCapabilities の値。infer.py で 2026-11-27 に確認したもの）
-LAYERS = {2014: ("ORTHOIMAGERY.ORTHOPHOTOS2014", "PM_0_18"), 2024: ("ORTHOIMAGERY.ORTHOPHOTOS2024", "PM_6_19")}
+# 年ごとのレイヤーとタイルの組の名前（配信の説明 GetCapabilities の値。2014・2024 年は 2026-11-27、2018・2021 年は 2026-12-27 に確認）
+LAYERS = {
+    2014: ("ORTHOIMAGERY.ORTHOPHOTOS2014", "PM_0_18"),
+    2018: ("ORTHOIMAGERY.ORTHOPHOTOS2018", "PM_0_18"),
+    2021: ("ORTHOIMAGERY.ORTHOPHOTOS2021", "PM_6_19"),
+    2024: ("ORTHOIMAGERY.ORTHOPHOTOS2024", "PM_6_19"),
+}
 TILE_PX = 256
 INPUT_PX = flair.IMAGE_PX
 SCALE_KEY = "s200"  # 256 px に対する比が 2.0（colabio の名前の決まり）
 INTERVAL_S = 0.5  # 配信元への負荷を抑える
 OUT_DIR = "/content/app_probs"
 PACK_DIR = "/content/app_pack"
-_OUTPUT_RE = re.compile(r"^(prob_(2014|2024)_\d+_\d+_s200\.npy|tile_(2014|2024)_\d+_\d+\.png|meta\.json)$")
+_YEAR = "|".join(map(str, LAYERS))
+_OUTPUT_RE = re.compile(rf"^(prob_({_YEAR})_\d+_\d+_s200\.npy|tile_({_YEAR})_\d+_\d+\.png|meta\.json)$")
 
 
 def bundle(script, shared, part, tiles):
@@ -58,8 +64,11 @@ def bundle(script, shared, part, tiles):
     return "".join(lines) + script.read_text(encoding="utf-8")
 
 
-def colab_source(part, tiles):
-    return bundle(__file__, ("infer_fotbcd", "infer_flairhub"), part, tiles)
+def colab_source(part, tiles, years=YEARS):
+    years = tuple(years)
+    if not years or len(set(years)) != len(years) or not set(years) <= set(LAYERS):
+        raise ValueError(f"years は {tuple(LAYERS)} の中から、重ねずに選ぶ: {years}")
+    return f"PHOTO_YEARS = {years!r}\n" + bundle(__file__, ("infer_fotbcd", "infer_flairhub"), part, tiles)
 
 
 def tile_url(year, x, y, zoom=ZOOM):
@@ -90,7 +99,7 @@ def record_path(out_dir, year, x, y):
     return Path(out_dir, f"record_{year}_{x}_{y}.json")
 
 
-def run_infer(tiles, out_dir, predict, *, fetch=fetch_tile, sleep=time.sleep, budget_s=base.BUDGET_S, clock=time.monotonic):
+def run_infer(tiles, out_dir, predict, *, years=YEARS, fetch=fetch_tile, sleep=time.sleep, budget_s=base.BUDGET_S, clock=time.monotonic):
     """まだ済んでいない写真を、地区の順・年の順に、取得して推論して保存する。取れないタイルがあれば、そこで止める。
 
     時間の上限を超えたら、次の 1 枚を始めずに戻る（1 回の呼び出しで、少なくとも 1 枚は進む）。戻り値は (進み, 済んだ分の取得の記録)。
@@ -103,7 +112,7 @@ def run_infer(tiles, out_dir, predict, *, fetch=fetch_tile, sleep=time.sleep, bu
     start = clock()
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    photos = [(year, tile["x"], tile["y"]) for tile in tiles for year in YEARS]
+    photos = [(year, tile["x"], tile["y"]) for tile in tiles for year in years]
     todo = [photo for photo in photos if not record_path(out, *photo).is_file()]
     done = 0
     for year, x, y in todo:
@@ -141,7 +150,7 @@ def run_infer(tiles, out_dir, predict, *, fetch=fetch_tile, sleep=time.sleep, bu
     return progress, records
 
 
-def write_meta(out_dir, environment, records):
+def write_meta(out_dir, environment, records, years=YEARS):
     meta = {
         "model": flair.MODEL["repo"],
         "model_revision": flair.MODEL["revision"],
@@ -152,7 +161,7 @@ def write_meta(out_dir, environment, records):
         "normalization": {"input": "RGB 0-255", "mean": list(flair.MEAN), "std": list(flair.STD)},
         "resize": f"PIL BICUBIC {TILE_PX} -> {INPUT_PX} px",
         "source": f"{IGN_WMTS} (WMTS z{ZOOM}, image/jpeg)",
-        "layers": {str(year): LAYERS[year][0] for year in YEARS},
+        "layers": {str(year): LAYERS[year][0] for year in years},
         "scales": {SCALE_KEY: INPUT_PX},
         "tiles": records,
         **environment,
@@ -173,15 +182,15 @@ def unpack(pack_dir, dest_dir):
     return base.unpack(pack_dir, dest_dir, output_re=_OUTPUT_RE)
 
 
-def run_part(part, tiles):
+def run_part(part, tiles, years=YEARS):
     if part == "setup":
         flair.run_part("setup")
     elif part == "infer":
         predict, environment = flair._load_predict()
         Path(OUT_DIR, "meta.json").unlink(missing_ok=True)  # 途中で止まったときに、前の meta.json で詰めない
-        progress, records = run_infer(tiles, OUT_DIR, predict)
+        progress, records = run_infer(tiles, OUT_DIR, predict, years=years)
         if progress["remaining"] == 0:
-            write_meta(OUT_DIR, environment, records)
+            write_meta(OUT_DIR, environment, records, years)
         print("INFER", json.dumps({**progress, "bytes": sum(r["bytes"] for r in records)}))
     elif part == "pack":
         print("PACK", json.dumps(pack(OUT_DIR, PACK_DIR)))
@@ -198,6 +207,6 @@ def cli(argv):
 
 
 if "PART" in globals():  # Colab: colab_source が置く
-    run_part(globals()["PART"], globals()["TILES"])
+    run_part(globals()["PART"], globals()["TILES"], globals()["PHOTO_YEARS"])
 elif __name__ == "__main__":
     raise SystemExit(cli(sys.argv[1:]))

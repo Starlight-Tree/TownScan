@@ -10,12 +10,13 @@
   reason=edge は前の決まりの解析結果にだけある（ローダーが読めるように REASONS に残す）。
 閾値は未検証の初期値（正解データで確かめていない）。run.json の params に残す。
 根拠の数字は丸めた値で分類する（出力した evidence から分類を再現できるように）。
+間の年（2018・2021 年）を渡すと、モデルが最初に見つけた年を根拠に足す（仕様 §5.2。候補の決め方と分類には使わない）。
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import numpy as np
@@ -33,6 +34,9 @@ REASONS = ("new_absent_2014", "present_2014", "ambiguous", "edge", "small")
 DROP_IN_KIBAN = "in_kiban"
 DROP_SMALL = "small"
 DROP_PRESENT_BEFORE = "present_before"
+
+LAST_YEAR = 2024  # 候補を取り出す写真の年
+MID_PRESENT_OV_MIN = 0.5  # 間の年の抽出が候補をこれ以上覆えば、その年に見つけたとする（omission_ov_2014_min の既定と同じ値。ADR 0020）
 
 
 @dataclass(frozen=True)
@@ -104,6 +108,20 @@ def p90_of(values: np.ndarray) -> float:
     return round(float(np.percentile(values, 90)), 4) if values.size else 0.0
 
 
+def first_year(ov_by_year: Mapping[int, float]) -> int | None:
+    """モデルが最初に見つけた年 = そこから LAST_YEAR まで続けて見つけている、いちばん古い年。途中が抜けていれば None（決められない）。
+
+    ov_by_year は {間の年: その年の建物が候補を覆う割合}。
+    """
+    first = LAST_YEAR
+    for year in sorted(ov_by_year, reverse=True):
+        if ov_by_year[year] < MID_PRESENT_OV_MIN:
+            break
+        first = year
+    gap = any(ov >= MID_PRESENT_OV_MIN for year, ov in ov_by_year.items() if year < first)
+    return None if gap else first
+
+
 def build_candidates(
     z: int,
     x: int,
@@ -113,14 +131,17 @@ def build_candidates(
     prob_2014: np.ndarray,
     kiban_lonlat: Sequence,
     params: DiffParams = DiffParams(),
+    mid_buildings: Mapping[int, Sequence[vectorize.Building]] | None = None,
 ) -> tuple[list[dict], dict]:
     """地区 1 つの候補。戻り値は (候補のリスト, 数え上げ)。候補は {"building": buildings_2024 の中の番号, "geometry": lon/lat のポリゴン, "properties": {...}}。
 
     id は number_candidates で振る。prob_2014 は 2014 年の確率の配列（建物を取り出した倍率と同じもの）。
+    mid_buildings（{間の年: 建物}）を渡すと、根拠に ov_{年} と first_year を足す。None なら調べていない（項目を持たない）。
     """
     cover_kiban = cover_of([geo.lonlat_to_metric_geom(g) for g in kiban_lonlat])
     cover_2014 = cover_of([b.geom_m for b in buildings_2014])
     p2014 = vectorize.as_prob_array(prob_2014)
+    mid_covers = {year: cover_of([b.geom_m for b in found]) for year, found in sorted((mid_buildings or {}).items())}
     stats = {"buildings_2024": len(buildings_2024), "in_kiban": 0, "dropped_small": 0, "candidates": 0, **{c: 0 for c in CLASSES}}
 
     cands = []
@@ -133,6 +154,7 @@ def build_candidates(
             key = {DROP_IN_KIBAN: "in_kiban", DROP_SMALL: "dropped_small", DROP_PRESENT_BEFORE: "present_before"}[d.reason]
             stats[key] = stats.get(key, 0) + 1
             continue
+        ov_mid = {year: round(overlap_fraction(b.geom_m, cover), 4) for year, cover in mid_covers.items()}
         minx, miny, maxx, maxy = b.geom_lonlat.bounds
         c = b.geom_lonlat.centroid
         cands.append(
@@ -151,6 +173,7 @@ def build_candidates(
                         "prob_2014_p90": p90,
                         "ov_kiban": ov_kiban,
                         "edge_touch": bool(b.edge_touch),
+                        **({**{f"ov_{year}": ov for year, ov in ov_mid.items()}, "first_year": first_year(ov_mid)} if ov_mid else {}),
                     },
                     "reason": d.reason,
                 },

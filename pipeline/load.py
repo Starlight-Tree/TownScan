@@ -41,6 +41,7 @@ CLASSES = ("confirmed_new", "existing_omission", "uncertain")
 REASONS = ("new_absent_2014", "present_2014", "ambiguous", "edge", "small")
 RUN_KINDS = ("real", "synthetic")
 EVIDENCE_NUMBERS = ("prob_2024_mean", "ov_2014", "prob_2014_p90", "ov_kiban")  # 仕様 §4.2。edge_touch は真偽値
+CANDIDATE_YEAR = BUILDING_YEARS[-1]  # 候補を取り出した写真の年
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _AREA_ID_RE = re.compile(r"^z(\d+)-(\d+)-(\d+)$")
@@ -300,7 +301,38 @@ def _parse_buildings(raw: Any, year: int, run_id: str, area_ids: set[str]) -> li
     return rows
 
 
-def _parse_candidates(raw: Any, run_id: str, area_ids: set[str]) -> list[tuple]:
+def _parse_mid_years(params: dict) -> list[int] | None:
+    """run.json の params.mid_years（仕様 §5.2）の年。None = 間の年を調べていない。"""
+    if "mid_years" not in params:
+        return None
+    pr = _Problems("run.json")
+    info = params["mid_years"]
+    years = info.get("years") if isinstance(info, dict) else None
+    ok = isinstance(years, list) and years and all(_is_int(y) and BUILDING_YEARS[0] < y < CANDIDATE_YEAR for y in years)
+    if not ok or years != sorted(set(years)):
+        pr.add("params.mid_years.years", f"{BUILDING_YEARS[0]} と {CANDIDATE_YEAR} の間の年を、古い順に並べた配列である必要があります: {years!r}")
+    else:
+        _num_field(info, "present_ov_min", "params.mid_years", pr, minimum=0)
+    pr.raise_if_any()
+    return years
+
+
+def _check_first_year(evidence: dict, years: list[int] | None, where: str, pr: _Problems) -> None:
+    """間の年の根拠（ov_{年}・first_year）が、params.mid_years とそろっているか。first_year の null は「決められない」。"""
+    if years is None:
+        if "first_year" in evidence:
+            pr.add(f"{where}.first_year", "run.json の params.mid_years がありません（間の年を調べていない解析結果には書けません）")
+        return
+    for year in years:
+        if not _is_num(evidence.get(f"ov_{year}")):
+            pr.add(f"{where}.ov_{year}", "数値である必要があります")
+    allowed = [*years, CANDIDATE_YEAR]
+    first = evidence.get("first_year", "無し")
+    if first is not None and not (_is_int(first) and first in allowed):
+        pr.add(f"{where}.first_year", f"{' / '.join(map(str, allowed))} か null である必要があります（実際: {first!r}）")
+
+
+def _parse_candidates(raw: Any, run_id: str, area_ids: set[str], mid_years: list[int] | None = None) -> list[tuple]:
     pr = _Problems("candidates.geojson")
     rows: list[tuple] = []
     seen: set[str] = set()
@@ -340,6 +372,7 @@ def _parse_candidates(raw: Any, run_id: str, area_ids: set[str]) -> list[tuple]:
                     pr.add(f"{pw}.evidence.{key}", "数値である必要があります")
             if not isinstance(evidence.get("edge_touch"), bool):
                 pr.add(f"{pw}.evidence.edge_touch", "真偽値（true / false）である必要があります")
+            _check_first_year(evidence, mid_years, f"{pw}.evidence", pr)
         if not pr.total:
             rows.append((cid, run_id, area_id, cls, area_m2, *bbox, *centroid, Jsonb(f["geometry"]), Jsonb(evidence), reason))
     pr.raise_if_any()
@@ -440,7 +473,7 @@ def read_run_dir(out_dir: str | os.PathLike) -> ParsedRun:
     buildings: list[tuple] = []
     for year in BUILDING_YEARS:
         buildings += _parse_buildings(raw[f"buildings_{year}.geojson"], year, run["run_id"], area_ids)
-    candidates = _parse_candidates(raw["candidates.geojson"], run["run_id"], area_ids)
+    candidates = _parse_candidates(raw["candidates.geojson"], run["run_id"], area_ids, _parse_mid_years(run["params"]))
     if not isinstance(raw["eval.json"], dict):
         raise LoadError("eval.json が仕様と合いません: オブジェクトである必要があります")
 

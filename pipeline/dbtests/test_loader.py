@@ -306,6 +306,56 @@ def test_panels_need_both_the_file_and_the_params(panel_run):
         read_run_dir(panel_run)
 
 
+def add_mid_years(run_dir) -> None:
+    """合成データの写しに、間の年の根拠（仕様 §5.2）を足す。1 件目は「決められない」。"""
+    edit_json(run_dir / "run.json", lambda d: d["params"].update({"mid_years": {"years": [2018, 2021], "present_ov_min": 0.5, "layers": {}}}))
+
+    def fill(d):
+        for i, f in enumerate(d["features"]):
+            f["properties"]["evidence"].update({"ov_2018": 0.6, "ov_2021": 0.1 if i == 0 else 0.9, "first_year": None if i == 0 else 2018})
+
+    edit_json(run_dir / "candidates.geojson", fill)
+
+
+def test_a_run_with_the_years_between_keeps_the_first_year(fixture_run):
+    add_mid_years(fixture_run)
+    evidence = [row[-2].obj for row in read_run_dir(fixture_run).candidates]
+    assert [e["first_year"] for e in evidence[:2]] == [None, 2018]
+    assert (evidence[1]["ov_2018"], evidence[1]["ov_2021"]) == (0.6, 0.9)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda e: e.pop("first_year"), "first_year"),
+        (lambda e: e.update(first_year=2014), "2018 / 2021 / 2024 か null"),
+        (lambda e: e.update(first_year="2018"), "2018 / 2021 / 2024 か null"),
+        (lambda e: e.pop("ov_2021"), "ov_2021"),
+        (lambda e: e.update(ov_2018=None), "ov_2018"),
+    ],
+)
+def test_broken_first_years_are_refused(fixture_run, change, message):
+    add_mid_years(fixture_run)
+    edit_json(fixture_run / "candidates.geojson", lambda d: change(d["features"][1]["properties"]["evidence"]))
+    with pytest.raises(LoadError, match=message):
+        read_run_dir(fixture_run)
+
+
+def test_the_first_year_needs_the_params(fixture_run):
+    add_mid_years(fixture_run)
+    edit_json(fixture_run / "run.json", lambda d: d["params"].pop("mid_years"))
+    with pytest.raises(LoadError, match="params.mid_years"):
+        read_run_dir(fixture_run)
+
+
+@pytest.mark.parametrize("years", [None, [], [2021, 2018], [2018, 2018], [2014, 2021], [2018, 2024], ["2018"]])
+def test_broken_years_between_are_refused(fixture_run, years):
+    add_mid_years(fixture_run)
+    edit_json(fixture_run / "run.json", lambda d: d["params"]["mid_years"].update(years=years))
+    with pytest.raises(LoadError, match="mid_years"):
+        read_run_dir(fixture_run)
+
+
 def test_cli_reports_error_and_returns_1(tmp_path, capsys):
     assert main(["--run", str(tmp_path / "none")]) == 1
     assert "エラー: ディレクトリがありません" in capsys.readouterr().err

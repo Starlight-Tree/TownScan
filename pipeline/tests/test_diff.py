@@ -227,3 +227,38 @@ def test_number_candidates_by_area_desc_with_stable_ties():
     assert [o["properties"]["area_m2"] for o in out] == [200.0, 80.0, 50.0, 50.0]
     assert [o["properties"]["centroid"][0] for o in out][2:] == [130.1, 130.3]  # 同じ面積は西から
     assert diff.number_candidates(1, 2, []) == []
+
+
+# ---- モデルが最初に見つけた年（仕様 §5.2） ----
+
+@pytest.mark.parametrize(
+    "ov_2018, ov_2021, expected",
+    [
+        (0.9, 0.9, 2018),  # 2018 年から続けて見つけている
+        (0.5, 0.5, 2018),  # 0.5 は見つけたに入る（境界を含む）
+        (0.4999, 0.5, 2021),
+        (0.0, 0.9, 2021),
+        (0.0, 0.4999, 2024),  # 2024 年だけ
+        (0.9, 0.0, None),  # 途中が抜けている（決められない）
+    ],
+)
+def test_first_year_is_the_start_of_the_unbroken_run_up_to_2024(ov_2018, ov_2021, expected):
+    assert diff.first_year({2018: ov_2018, 2021: ov_2021}) == expected
+    assert diff.first_year({2021: ov_2021, 2018: ov_2018}) == expected  # 渡す順によらない
+
+
+def test_years_between_add_evidence_and_change_nothing_else():
+    a, b, c_, d = (20, 20, 40, 40), (60, 20, 80, 40), (100, 20, 120, 40), (140, 20, 160, 40)
+    found = lambda *rects: vectorize.vectorize_tile(prob_with_rects(list(rects)), *TILE)  # noqa: E731
+    buildings, nothing = found(a, b, c_, d), prob_with_rects([])
+    before, stats_before = diff.build_candidates(*TILE, buildings, [], nothing, [])
+    # a は 2018 年から、b は 2021 年から、c は 2024 年だけ、d は 2018 年にだけ（2021 年は左の 25% しか無い）
+    mid = {2021: found(a, b, (140, 20, 145, 40)), 2018: found(a, d)}
+    after, stats_after = diff.build_candidates(*TILE, buildings, [], nothing, [], mid_buildings=mid)
+    by_rect = {rect: _find(after, rect)["properties"]["evidence"] for rect in (a, b, c_, d)}
+    assert [by_rect[rect]["first_year"] for rect in (a, b, c_, d)] == [2018, 2021, 2024, None]
+    assert by_rect[d]["ov_2018"] == pytest.approx(1, abs=0.02) and by_rect[d]["ov_2021"] == pytest.approx(0.25, abs=0.03)
+    for one in after:
+        for key in ("ov_2018", "ov_2021", "first_year"):
+            del one["properties"]["evidence"][key]
+    assert (after, stats_after) == (before, stats_before)

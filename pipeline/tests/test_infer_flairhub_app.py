@@ -56,6 +56,26 @@ def test_tile_url_names_the_layer_of_each_year():
     assert old.endswith("TILEMATRIX=18&TILEROW=7&TILECOL=5")
 
 
+def test_the_years_between_use_their_own_layers(tmp_path):
+    assert "LAYER=ORTHOIMAGERY.ORTHOPHOTOS2018&" in app.tile_url(2018, 5, 7) and "TILEMATRIXSET=PM_0_18&" in app.tile_url(2018, 5, 7)
+    assert "LAYER=ORTHOIMAGERY.ORTHOPHOTOS2021&" in app.tile_url(2021, 5, 7) and "TILEMATRIXSET=PM_6_19&" in app.tile_url(2021, 5, 7)
+    out = tmp_path / "out"
+    progress, records = app.run_infer(TILES, out, red, years=(2018, 2021), fetch=fake_fetch, sleep=lambda _: None)
+    assert progress["remaining"] == 0 and [r["year"] for r in records] == [2018, 2021, 2018, 2021]
+    app.write_meta(out, {"device": "fake"}, records, (2018, 2021))
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert meta["layers"] == {"2018": "ORTHOIMAGERY.ORTHOPHOTOS2018", "2021": "ORTHOIMAGERY.ORTHOPHOTOS2021"}
+    assert app.pack(out, tmp_path / "pack")["files_total"] == COUNT * 2 + 1
+
+
+def test_the_years_are_put_in_the_source():
+    assert app.colab_source("infer", TILES).startswith("PHOTO_YEARS = (2014, 2024)\n")
+    assert app.colab_source("infer", TILES, [2018, 2021]).startswith("PHOTO_YEARS = (2018, 2021)\n")
+    for years in ((), (2018, 2018), (2019,)):
+        with pytest.raises(ValueError, match="years"):
+            app.colab_source("infer", TILES, years)
+
+
 def test_tiles_are_requested_with_a_generic_client_name(monkeypatch):
     seen = []
 

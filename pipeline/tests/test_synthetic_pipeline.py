@@ -438,3 +438,72 @@ def test_cli_main_runs(synth, tmp_path, capsys):
 def test_make_synthetic_run_cli_without_postprocess(tmp_path, capsys):
     assert make_synthetic_run.main([str(tmp_path / "s"), "--no-postprocess"]) == 0
     assert (tmp_path / "s" / "run1" / "colab" / "meta.json").is_file() and not (tmp_path / "s" / "run1" / "out").exists()
+
+
+# ---- 間の年（仕様 §5.2） ----
+
+def _with_mid(synth, tmp_path, **changes):
+    """入力の写しに、間の年の推論の出力を足す。2018 年は 2014 年と同じ、2021 年は 2024 年と同じ確率（候補はどれも 2021 年から）。"""
+    dst = _copy_input(synth, tmp_path)
+    colab, mid = dst / "run1" / "colab", dst / "mid1" / "colab"
+    mid.mkdir(parents=True)
+    for year, same_as in ((2018, 2014), (2021, 2024)):
+        for path in colab.glob(f"prob_{same_as}_*.npy"):
+            shutil.copy(path, mid / path.name.replace(str(same_as), str(year)))
+    meta = json.loads((colab / "meta.json").read_text(encoding="utf-8"))
+    meta.update({"layers": {"2018": "L2018", "2021": "L2021"}, **changes})
+    (mid / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return dst, mid
+
+
+def _run_mid(dst, mid):
+    return run_postprocess.run_postprocess(
+        dst, reference_path=_ref(dst), panels_dir=dst / "run1" / "panels", mid_dir=mid, created=CREATED, log=lambda m: None
+    )
+
+
+def test_years_between_only_add_the_first_year(synth, tmp_path):
+    dst, mid = _with_mid(synth, tmp_path)
+    _run_mid(dst, mid)
+    out = dst / "run1" / "out"
+    for name in ("areas.json", "buildings_2014.geojson", "buildings_2024.geojson", "panels.geojson", "eval.json"):
+        assert (out / name).read_bytes() == (synth["out"] / name).read_bytes(), name
+    run = json.loads((out / "run.json").read_text(encoding="utf-8"))
+    assert run["params"].pop("mid_years") == {"years": [2018, 2021], "present_ov_min": 0.5, "layers": {"2018": "L2018", "2021": "L2021"}}
+    assert run == synth["load"]("run.json")
+    found = json.loads((out / "candidates.geojson").read_text(encoding="utf-8"))
+    for f in found["features"]:
+        evidence = f["properties"]["evidence"]
+        assert evidence.pop("ov_2018") == evidence["ov_2014"]
+        assert evidence.pop("ov_2021") >= 0.99
+        assert evidence.pop("first_year") == (2018 if f["properties"]["class"] == "existing_omission" else 2021)
+    assert found == synth["load"]("candidates.geojson")
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({"model": "other"}, "model が"),
+        ({"normalization": "other"}, "normalization が"),
+        ({"kind": "real"}, "kind="),
+        ({"layers": {}}, "間の年は"),
+        ({"layers": {"2014": "L2014", "2021": "L2021"}}, "間の年は"),
+    ],
+)
+def test_a_different_inference_is_not_mixed_in(synth, tmp_path, changes, message):
+    dst, mid = _with_mid(synth, tmp_path, **changes)
+    with pytest.raises(ValueError, match=message):
+        _run_mid(dst, mid)
+    assert not (dst / "run1" / "out").exists()
+
+
+def test_a_missing_array_or_record_of_the_years_between_stops_before_writing(synth, tmp_path):
+    dst, mid = _with_mid(synth, tmp_path)
+    for path in mid.glob("prob_2021_*.npy"):
+        path.unlink()
+    with pytest.raises(FileNotFoundError):
+        _run_mid(dst, mid)
+    (mid / "meta.json").unlink()
+    with pytest.raises(ValueError, match="記録"):
+        _run_mid(dst, mid)
+    assert not (dst / "run1" / "out").exists()

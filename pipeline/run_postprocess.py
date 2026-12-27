@@ -4,6 +4,7 @@
 評価するときは、正解の建物データ（GeoJSON。--reference）も要る。無いときは --fixed で倍率・閾値を固定する（精度は未測定）。
 地区名が取れない地区（geocode.json が無い・応答が想定外）は、name=「地区 {x}-{y}」・ward=「区不明」・name_source="fallback"（geocode.area_fields）。
 パネルを調べるときは、パネルの推論の出力（--panels。meta.json・panel_2024_*.npy）も読む（仕様 §5.1）。
+間の年を調べるときは、その推論の出力（--mid。colab と同じ形）も読む（仕様 §5.2）。
 出力: <data-root>/<run>/out（run.json・areas.json・buildings_2014.geojson・buildings_2024.geojson・candidates.geojson・eval.json。--panels を渡せば panels.geojson も）。
 流れ: 評価（2014 年。調整用で倍率・閾値を選ぶ。--fixed なら飛ばす）→ 2 時点の建物ポリゴン → 差分と 3 分類 → パネル。
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from collections.abc import Callable
@@ -102,6 +104,27 @@ def unmeasured_eval(scale: float, threshold: float, model: str | None = None) ->
     }
 
 
+# 間の年の推論が、2014・2024 年の推論と同じでなければならない項目（層と実行環境は違ってよい）
+MID_SAME = ("model", "model_revision", "model_sha256", "encoder", "building_class", "probability", "normalization", "resize", "source", "scales")
+
+
+def load_mid_meta(mid_dir, meta: dict, kind: str) -> dict:
+    """間の年の推論の記録 → run.json の params.mid_years。2014・2024 年の推論と、種類・モデル・前処理が違えば止める。"""
+    mid = colabio.read_meta(mid_dir)
+    if not mid:
+        raise ValueError(f"間の年の推論の記録（meta.json）が無い: {mid_dir}")
+    if mid.get("kind", "real") != kind:
+        raise ValueError(f"間の年の推論の kind={mid.get('kind', 'real')!r} と、解析結果の kind={kind!r} が違う: {mid_dir}")
+    different = [key for key in MID_SAME if mid.get(key) != meta.get(key)]
+    if different:
+        raise ValueError(f"間の年の推論の {'・'.join(different)} が、2014・2024 年の推論と違う: {mid_dir}")
+    layers = mid.get("layers") or {}
+    years = sorted(int(year) for year in layers)
+    if not years or not all(colabio.YEARS[0] < year < colabio.YEARS[-1] for year in years):
+        raise ValueError(f"間の年は {colabio.YEARS[0]} 年と {colabio.YEARS[-1]} 年の間: {years}（{mid_dir}）")
+    return {"years": years, "present_ov_min": diff.MID_PRESENT_OV_MIN, "layers": {str(year): layers[str(year)] for year in years}}
+
+
 def run_postprocess(
     data_root,
     run: str = "run1",
@@ -117,6 +140,7 @@ def run_postprocess(
     geocode_path=None,
     fixed: tuple[float, float] | None = None,
     panels_dir=None,
+    mid_dir=None,
     log: Callable[[str], None] = print,
 ) -> dict:
     """fixed=(倍率, 閾値) を渡すと、正解の建物データを使わない（精度は未測定。差分は写真だけで行う。ADR 0015）。
@@ -124,6 +148,7 @@ def run_postprocess(
     fixed を渡さないときは reference_path（正解の建物の GeoJSON）が要る。既定の置き場は持たない（意図しないデータで評価しない）。
     panels_dir（パネルの推論の出力）を渡さなければ、パネルは調べない（panels.geojson も run.json の params.panels も書かない）。
     そのとき、出力先に前の panels.geojson があれば、何も書かずに止まる（消さない）。
+    mid_dir（間の年の推論の出力）を渡すと、候補の根拠に、モデルが最初に見つけた年を足す。渡さなければ、間の年は調べない。
     """
     if fixed is None and reference_path is None:
         raise ValueError("正解の建物データ（--reference）か、固定の値（--fixed 倍率,閾値）のどちらかが要る")
@@ -140,6 +165,7 @@ def run_postprocess(
     meta = colabio.read_meta(colab_dir)
     kind = resolve_kind(meta, kind)
     panels_meta = panels.load_meta(panels_dir, kind) if panels_dir else None
+    mid_years = load_mid_meta(mid_dir, meta, kind) if mid_dir else None
     if fixed is not None:
         scales = (fixed[0],)
     run_id = run_id or default_run_id(kind, run)
@@ -219,7 +245,11 @@ def run_postprocess(
         p2024 = colabio.load_prob(colab_dir, 2024, x, y, scale)
         b18 = vectorize.vectorize_tile(p2014, z, x, y, threshold=threshold)
         b23 = vectorize.vectorize_tile(p2024, z, x, y, threshold=threshold)
-        cands, stats = diff.build_candidates(z, x, y, b23, b18, p2014, reference_in[(z, x, y)], diff_params)
+        mid_buildings = {
+            year: vectorize.vectorize_tile(colabio.load_prob(mid_dir, year, x, y, scale), z, x, y, threshold=threshold)
+            for year in (mid_years["years"] if mid_years else ())
+        }
+        cands, stats = diff.build_candidates(z, x, y, b23, b18, p2014, reference_in[(z, x, y)], diff_params, mid_buildings)
         cands = diff.number_candidates(x, y, cands)
         stats.update(buildings_2014=len(b18), reference=len(reference_in[(z, x, y)]))
         per_area_stats[aid] = stats
@@ -286,6 +316,7 @@ def run_postprocess(
             "reference": {"file": Path(reference_path).name, "load": ref_stats.as_dict()} if ref_stats else None,
             "colab": colabio.colab_summary(meta),
             **({"panels": panels.run_params(panels_meta, feats_panel, panels.find_split(with_panels))} if panels_meta else {}),
+            **({"mid_years": mid_years} if mid_years else {}),
         },
         "tiles": [tilemath.area_id(*t) for t in tiles],
         "stats": per_area_stats,
@@ -304,6 +335,9 @@ def run_postprocess(
     log(f"書き出し: {out_dir}（候補 {len(feats_cand)} 件: {total_by_class}）")
     if panels_meta:
         log(f"パネル: {panels.count_panels(feats_panel)}（buildings がパネルのある建物、outside が建物の外の形）")
+    if mid_years:
+        first = Counter(f["properties"]["evidence"]["first_year"] for f in feats_cand)
+        log("最初に見つけた年: " + "・".join(f"{year or '決められない'} {n} 件" for year, n in sorted(first.items(), key=lambda i: i[0] or 9999)))
     return {
         "out_dir": str(out_dir),
         "run_id": run_id,
@@ -339,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--thresholds", type=_floats, default=evaluate.DEFAULT_THRESHOLDS)
     ap.add_argument("--fixed", type=_floats, default=None, metavar="倍率,閾値", help="正解の建物データを使わず、この値で候補を作る（精度は未測定）")
     ap.add_argument("--panels", default=None, metavar="フォルダ", help="パネルの推論の出力（例: data/townscan/pv1/colab）。省くとパネルは調べない")
+    ap.add_argument("--mid", default=None, metavar="フォルダ", help="間の年（2018・2021 年）の推論の出力（例: data/townscan/mid1/colab）。省くと調べない")
     ap.add_argument("--kiban-ov-max", type=float, default=d.kiban_ov_max)
     ap.add_argument("--min-area-m2", type=float, default=d.min_area_m2)
     ap.add_argument("--omission-ov-2014-min", type=float, default=d.omission_ov_2014_min)
@@ -358,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         geocode_path=a.geocode,
         fixed=a.fixed,
         panels_dir=a.panels,
+        mid_dir=a.mid,
         diff_params=diff.DiffParams(a.kiban_ov_max, a.min_area_m2, a.omission_ov_2014_min, a.new_ov_2014_max, a.new_p90_max, a.fixed is not None),
     )
     print(json.dumps(summary, ensure_ascii=False))
