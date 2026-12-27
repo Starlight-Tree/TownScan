@@ -10,6 +10,7 @@ import {
   BASE_LAYERS,
   BASE_LAYER_ORDER,
   POLYGON_MIN_ZOOM,
+  canShowPanels,
   displayStatusText,
   scopeFocus,
   type BaseLayerId,
@@ -125,11 +126,11 @@ export function MapPanel(props: Props) {
     }
   }
 
-  // パネルの枠。パネルを調べた解析結果の、拡大ビューの地図だけ（回答の中の図では、読み込みもしない）。調べたのは 2024 年の写真だけなので、2014 年の写真には描かない
+  // パネルの枠。パネルを調べた解析結果の、拡大ビューの地図だけ（回答の中の図では、読み込みもしない）。調べたのは 2024 年の写真だけなので、ほかの年の写真には描かない
   const examined = panelsExamined(areas);
   const withPanelShapes = examined && !props.inline;
   const { state: panelsState } = useAsync((signal) => (withPanelShapes ? getPanelsGeoJson(signal) : notLoaded()), [withPanelShapes ? 1 : 0]);
-  const panelsDrawable = showPanels && base !== 'photo2014';
+  const panelsDrawable = showPanels && canShowPanels(base);
   const panels = panelsDrawable && panelsState.status === 'ready' ? panelsState.data.features : NO_PANELS;
 
   const allFeatures = candidatesState.status === 'ready' ? candidatesState.data : null;
@@ -208,15 +209,20 @@ export function MapPanel(props: Props) {
       {!props.inline && (
       <div className="map-toolbar">
         <div className="map-toolbar__group" role="group" aria-label="地図の種類">
+          {/* 写真は年だけを見せて、1 行に収める。読み上げの名前は「2024 年の写真」 */}
+          <span className="map-toolbar__label" aria-hidden="true">
+            写真
+          </span>
           {BASE_LAYER_ORDER.map((id) => (
             <button
               key={id}
               type="button"
               className="seg-btn"
+              aria-label={BASE_LAYERS[id].label}
               aria-pressed={base === id}
               onClick={() => setBase(id)}
             >
-              {BASE_LAYERS[id].label}
+              {BASE_LAYERS[id].year ? `${BASE_LAYERS[id].year} 年` : BASE_LAYERS[id].label}
             </button>
           ))}
         </div>
@@ -226,7 +232,7 @@ export function MapPanel(props: Props) {
         </label>
         {examined && (
           <label className="check">
-            <input type="checkbox" checked={showPanels} disabled={base === 'photo2014'} onChange={(e) => setShowPanels(e.target.checked)} />
+            <input type="checkbox" checked={showPanels} disabled={!canShowPanels(base)} onChange={(e) => setShowPanels(e.target.checked)} />
             パネルの枠
           </label>
         )}
@@ -347,7 +353,7 @@ export function MapPanel(props: Props) {
           {panels.length > 0 && zoom >= POLYGON_MIN_ZOOM && (
             <span className="map-status__hint">水色の枠は、モデルが見つけたパネルです（見まちがいや見落としがありえます）。</span>
           )}
-          {withPanelShapes && base === 'photo2014' && <span className="map-status__hint">パネルは 2024 年の写真だけで調べています。</span>}
+          {withPanelShapes && !canShowPanels(base) && <span className="map-status__hint">パネルは 2024 年の写真だけで調べています。</span>}
           {/* いつも描き、文だけを替える。読み上げは、いつも DOM にある領域の文が替わったときが確実（文と同時に挿入された領域は、読まれないことがある）。空のあいだは、何も見えず、場所も取らない */}
           <span className="map-status__note" role="status">
             {notice}

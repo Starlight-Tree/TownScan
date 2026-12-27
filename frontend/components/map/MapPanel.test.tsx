@@ -237,7 +237,7 @@ describe('ツールバーの並び（DOM の順 = Tab の順 = 見た目の順�
     const order = Array.from(bar.querySelectorAll<HTMLElement>('button, input, select')).map((el) =>
       el.matches('select') ? '地区の選択' : el.matches('input') ? el.closest('label')!.textContent!.trim() : el.textContent,
     );
-    expect(order).toEqual(['2024 年の写真', '2014 年の写真', '標準地図', '解析した地区の枠', '地区の選択', '表示範囲を戻す']);
+    expect(order).toEqual(['2024 年', '2021 年', '2018 年', '2014 年', '標準地図', '解析した地区の枠', '地区の選択', '表示範囲を戻す']);
   });
 });
 
@@ -665,11 +665,11 @@ describe('地図の下の 1 行の帯（現在表示・案内・通知）と、�
 });
 
 describe('ツールバー（地図の種類・地区・解析した地区の枠を 1 つの帯に）', () => {
-  it('3 つとも、同じ .map-toolbar の中にある（折り返しは CSS）。地図の種類のボタン 3 つのほか、「表示範囲を戻す」が 1 つ', () => {
+  it('3 つとも、同じ .map-toolbar の中にある（折り返しは CSS）。地図の種類のボタン 5 つのほか、「表示範囲を戻す」が 1 つ', () => {
     setup();
     const toolbar = document.querySelector<HTMLElement>('.map-toolbar')!;
     expect(within(toolbar).getByRole('group', { name: '地図の種類' })).toBeInTheDocument();
-    expect(within(toolbar).getAllByRole('button')).toHaveLength(4);
+    expect(within(toolbar).getAllByRole('button')).toHaveLength(6);
     expect(within(toolbar).getByRole('button', { name: '表示範囲を戻す' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('combobox', { name: '地区' })).toBeInTheDocument();
     expect(within(toolbar).getByRole('checkbox', { name: '解析した地区の枠' })).toBeChecked();

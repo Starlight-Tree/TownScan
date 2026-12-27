@@ -1323,7 +1323,7 @@ describe('拡大ビューのタブ（地図・グラフ・写真の比較）', (
     expect(map.closest('[role="tabpanel"]')).toHaveAttribute('hidden');
     // 写真の比較は、候補を選ぶまで空の状態の文
     await userEvent.click(tab('画像'));
-    expect(screen.getByText('候補を選ぶと、2014 年と 2024 年の写真を並べて見られます。')).toBeVisible();
+    expect(screen.getByText('候補を選ぶと、同じ場所の写真を、年ごとに並べて見られます。')).toBeVisible();
     expect(screen.getByText(/地図の印、候補の一覧、チャットの結果の写真から選べます/)).toBeVisible();
     await userEvent.click(tab('地図'));
     expect(screen.getByTestId('leaflet')).toBe(map);
@@ -1366,7 +1366,7 @@ describe('拡大ビューのタブ（地図・グラフ・写真の比較）', (
     await renderLoaded();
     await expand(answerOf(count), view('photos'));
     expect(tab('画像')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('候補を選ぶと、2014 年と 2024 年の写真を並べて見られます。')).toBeVisible();
+    expect(screen.getByText('候補を選ぶと、同じ場所の写真を、年ごとに並べて見られます。')).toBeVisible();
     expect(tab('画像')).toHaveFocus();
   });
 
@@ -1454,7 +1454,7 @@ describe('拡大ビューのタブ（地図・グラフ・写真の比較）', (
   it('写真の比較の空の状態は、フォーカスできる中身が無いパネルなので、外枠にフォーカスできる', async () => {
     await renderReady();
     await userEvent.click(tab('画像'));
-    const empty = screen.getByText('候補を選ぶと、2014 年と 2024 年の写真を並べて見られます。').closest('.result-area__empty') as HTMLElement;
+    const empty = screen.getByText('候補を選ぶと、同じ場所の写真を、年ごとに並べて見られます。').closest('.result-area__empty') as HTMLElement;
     expect(empty).toHaveAttribute('tabindex', '0');
     empty.focus();
     expect(empty).toHaveFocus();

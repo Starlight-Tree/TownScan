@@ -126,7 +126,7 @@ export function candidateImageUrl(id: string, year: number, size = 512): string 
   return `${BASE}/candidates/${encodeURIComponent(id)}/image${query({ year, size })}`;
 }
 
-/** 写真の年（2014 年と 2024 年）。並べる順 */
+/** 件数と一覧のカードに並べる写真の年（前と後）。1 棟の写真の年は、API が結果の images で返す */
 const PHOTO_YEARS = [2014, 2024] as const;
 
 /** 候補の 2014 年と 2024 年の写真の組（年と URL） */
@@ -134,7 +134,7 @@ export function candidateImagePair(id: string): { year: number; url: string }[] 
   return PHOTO_YEARS.map((year) => ({ year, url: candidateImageUrl(id, year) }));
 }
 
-/** 候補の写真に、パネルの枠を重ねるよう頼む（枠は API が描く）。パネルを調べたのは 2024 年の写真だけなので、2014 年の URL は変えない */
+/** 候補の写真に、パネルの枠を重ねるよう頼む（枠は API が描く）。パネルを調べたのは 2024 年の写真だけなので、ほかの年の URL は変えない */
 export function withPanelFrames(photo: { year: number; url: string }): { year: number; url: string } {
   return photo.year === 2024 ? { ...photo, url: `${photo.url}&panels=true` } : photo;
 }

@@ -29,7 +29,7 @@ Next.js 16（App Router・TypeScript strict・Node 24）。仕様は [../docs/sp
 
 - API: ブラウザからは同じオリジンの `/api/*` だけを呼ぶ。転送は `proxy.ts`（実行時の環境変数 `API_URL`。既定 `http://127.0.0.1:8500`）。ただし `/api/auth/*`（ログイン）は転送せず、この画面のサーバー（`app/api/auth/[...all]/route.ts`）が受ける。
   `next.config` の `rewrites` はビルド時に転送先が固定されるため使っていない（実測）。
-- 地図: Leaflet 1.9.4。IGN の公開タイル配信（標準地図 Plan IGN・2014 年と 2024 年の BD ORTHO）を直接読む。
+- 地図: Leaflet 1.9.4。IGN の公開タイル配信（標準地図 Plan IGN・2014・2018・2021・2024 年の BD ORTHO）を直接読む。
 
 ## ログイン（任意。Better Auth・Google だけ）
 

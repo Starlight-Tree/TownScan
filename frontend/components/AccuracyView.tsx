@@ -622,7 +622,7 @@ function Sources() {
     <section className="panel" aria-labelledby="h-sources">
       <h2 id="h-sources" className="panel__title">出典と規約</h2>
       <ul className="plain-list">
-        <li><b>地図・写真</b>: IGN（フランス国土地理院）の公開タイル配信（地図 Plan IGN、航空写真 BD ORTHO の 2014 年・2024 年）。ライセンスは Licence Ouverte 2.0。出典を地図に表示しています。</li>
+        <li><b>地図・写真</b>: IGN（フランス国土地理院）の公開タイル配信（地図 Plan IGN、航空写真 BD ORTHO の 2014・2018・2021・2024 年）。ライセンスは Licence Ouverte 2.0。出典を地図に表示しています。</li>
         <li>
           <b>建物抽出モデル</b>: IGN の <a href="https://huggingface.co/IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet" target="_blank" rel="noopener noreferrer"><code>IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet</code></a>（Licence Ouverte 2.0〔Etalab 2.0〕。最終更新 2026-04-28）。土地の種類を分けるモデルの、建物の出力を使っています。
         </li>
@@ -649,12 +649,12 @@ function Limits({ m }: { m?: MetricsResponse }) {
         <div>
           <b>写真が無い期間</b>
           <br />
-          使える年は 2014 年と 2024 年です。2024 年の撮影より後に建った建物は、写真が無いので確かめられません。
+          地図の背景に選べる写真は、2014・2018・2021・2024 年です。2024 年の撮影より後に建った建物は、写真が無いので確かめられません。
         </div>
         <div>
-          <b>写真は 2 時点</b>
+          <b>比べるのは 2 時点</b>
           <br />
-          撮影は 2014 年 5〜6 月と 2024 年 8 月です。その間のいつ建ったかは分かりません。
+          候補は、2014 年 5〜6 月と 2024 年 8 月の写真だけで決めています。2018・2021 年の写真で分かるのは、モデルが最初に見つけた年までです。建った年は分かりません。
         </div>
         <div>
           <b>地区は新築の多い場所</b>
@@ -681,7 +681,7 @@ function Limits({ m }: { m?: MetricsResponse }) {
         <div>
           <b>対象範囲</b>
           <br />
-          パリ南西の近郊の 12 地区と、2014・2024 年の写真だけです。
+          パリ南西の近郊の 12 地区と、上の年の写真だけです。
         </div>
         <div>
           <b>未実装のもの</b>

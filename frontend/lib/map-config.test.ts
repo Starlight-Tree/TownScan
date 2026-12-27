@@ -4,6 +4,7 @@ import {
   ATTRIBUTION,
   BASE_LAYERS,
   BASE_LAYER_ORDER,
+  canShowPanels,
   BLANK_TILE,
   areasBBox,
   displayStatusText,
@@ -17,15 +18,23 @@ import {
 import { areas } from '../tests/fixtures';
 
 describe('地図の設定', () => {
-  it('IGN の公開タイル配信を直接読む（標準地図・2014・2024 年の写真）', () => {
+  it('IGN の公開タイル配信を直接読む（標準地図と 4 時点の写真）', () => {
     for (const layer of Object.values(BASE_LAYERS)) {
       expect(layer.url.startsWith('https://data.geopf.fr/wmts?')).toBe(true);
       expect(layer.url).toContain('TILEMATRIX={z}&TILEROW={y}&TILECOL={x}');
     }
     expect(BASE_LAYERS.std.url).toContain('LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&');
-    expect(BASE_LAYERS.photo2014.url).toContain('LAYER=ORTHOIMAGERY.ORTHOPHOTOS2014&');
-    expect(BASE_LAYERS.photo2024.url).toContain('LAYER=ORTHOIMAGERY.ORTHOPHOTOS2024&');
-    expect([...BASE_LAYER_ORDER].sort()).toEqual(['photo2014', 'photo2024', 'std']);
+    for (const [year, matrixSet] of [[2014, 'PM_0_18'], [2018, 'PM_0_18'], [2021, 'PM_6_19'], [2024, 'PM_6_19']] as const) {
+      const layer = BASE_LAYERS[`photo${year}`];
+      expect(layer).toMatchObject({ year, label: `${year} 年の写真`, maxNativeZoom: Number(matrixSet.slice(-2)) });
+      expect(layer.url).toContain(`LAYER=ORTHOIMAGERY.ORTHOPHOTOS${year}&`);
+      expect(layer.url).toContain(`TILEMATRIXSET=${matrixSet}&`);
+    }
+    expect(BASE_LAYER_ORDER).toEqual(['photo2024', 'photo2021', 'photo2018', 'photo2014', 'std']);
+  });
+
+  it('パネルの枠は、標準地図と、パネルを調べた 2024 年の写真にだけ重ねる', () => {
+    expect(BASE_LAYER_ORDER.filter(canShowPanels)).toEqual(['photo2024', 'std']);
   });
 
   it('出典（IGN）を必ず表示する文言を持つ', () => {

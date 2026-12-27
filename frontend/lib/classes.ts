@@ -97,6 +97,8 @@ export function reasonText(reason: string | undefined): string | null {
 export const EVIDENCE_FIELDS = [
   { key: 'prob_2024_mean', label: '2024 年の建物らしさ（平均）', kind: 'prob', hint: '高いほど、2024 年の写真で建物らしい' },
   { key: 'ov_2014', label: '2014 年の抽出が覆う割合', kind: 'ratio', hint: '0.5 以上なら、2014 年の写真にも建物がある' },
+  { key: 'ov_2018', label: '2018 年の抽出が覆う割合', kind: 'ratio', hint: '0.5 以上なら、2018 年の写真にも建物がある' },
+  { key: 'ov_2021', label: '2021 年の抽出が覆う割合', kind: 'ratio', hint: '0.5 以上なら、2021 年の写真にも建物がある' },
   { key: 'change_share', label: '前後で変わったと見た割合', kind: 'ratio', hint: '建物の面積のうち、前後を見比べるモデルが「変わった」と見た部分' },
   { key: 'prob_2014_p90', label: '2014 年の建物らしさ（上位 10% の値）', kind: 'prob', hint: '低いほど、2014 年の写真で何も見えていない' },
   { key: 'edge_touch', label: 'タイルの縁に接する', kind: 'bool', hint: '接していると、建物が切れて、面積が実際より小さい場合がある' },

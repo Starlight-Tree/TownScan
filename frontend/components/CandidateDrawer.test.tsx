@@ -255,6 +255,45 @@ describe('候補の詳細（結果領域の「写真の比較」に埋め込む�
   });
 });
 
+describe('4 時点の写真と、モデルが最初に見つけた年', () => {
+  const YEARS = [2014, 2018, 2021, 2024];
+  const show = async (evidence: Partial<typeof detail.evidence>, over: Partial<typeof detail> = {}) => {
+    const images = YEARS.map((year) => ({ year, url: `/api/candidates/c-1-2-1/image?year=${year}&size=512` }));
+    fetchMock.mockResolvedValue(jsonResponse({ ...detail, images, evidence: { ...detail.evidence, ...evidence }, ...over }));
+    render(<CandidateDrawer candidateId="c-1-2-1" onShowOnMap={() => {}} />);
+    return screen.findByRole('region', { name: '2014・2018・2021・2024 年の写真' });
+  };
+  const firstYear = () => screen.queryByRole('region', { name: 'モデルが最初に見つけた年' });
+
+  it('写真を古い順に 4 枚並べ、撮影の月を添える。パネルの枠は 2024 年にだけ頼む', async () => {
+    const photos = await show({ ov_2018: 0.12, ov_2021: 0.93, first_year: 2021 });
+    expect(within(photos).getAllByRole('img').map((i) => i.getAttribute('src'))).toEqual(
+      YEARS.map((y) => `/api/candidates/c-1-2-1/image?year=${y}&size=512${y === 2024 ? '&panels=true' : ''}`),
+    );
+    expect(photos.querySelector('.image-pair')).toHaveAttribute('data-count', '4');
+    expect(photos).toHaveTextContent('撮影は 2014 年が 5〜6 月、2018 年が 7〜8 月、2021 年が 9 月、2024 年が 8 月です。');
+    expect(firstYear()).toHaveTextContent('2021 年の写真です。建った年ではありません。');
+    expect(screen.getByText('2018 年の抽出が覆う割合').closest('.evidence__row')).toHaveTextContent('12 %');
+    expect(screen.getByText('2021 年の抽出が覆う割合').closest('.evidence__row')).toHaveTextContent('93 %');
+  });
+
+  it('決められない候補（null）は、理由を言う。建て替えの候補とほかで、理由が違う', async () => {
+    await show({ first_year: null }, { class: 'existing_omission', reason: 'rebuilt' });
+    expect(firstYear()).toHaveTextContent('決められません。途中の写真に写るのが、建て替わる前の建物かもしれないためです。');
+  });
+
+  it('途中が抜けている候補も、決められない', async () => {
+    await show({ first_year: null });
+    expect(firstYear()).toHaveTextContent('決められません。途中の写真で見つけていない年があるためです。');
+  });
+
+  it('間の年を調べていない解析結果では、節も、間の年の数字も出さない', async () => {
+    await show({});
+    expect(firstYear()).toBeNull();
+    expect(screen.queryByText(/2018 年の抽出/)).not.toBeInTheDocument();
+  });
+});
+
 describe('屋根の太陽光パネル', () => {
   const show = async (over: Partial<typeof detail>) => {
     fetchMock.mockResolvedValue(jsonResponse({ ...detail, ...over }));
@@ -271,7 +310,7 @@ describe('屋根の太陽光パネル', () => {
     const section = await show({ panel: { area_m2: 178.09 } });
     expect(section).toHaveTextContent('モデルが 2024 年の写真から見つけました。面積は約 178 m²（参考値）。');
     expect(section).toHaveTextContent(NOTE);
-    expect(section.previousElementSibling).toBe(screen.getByRole('region', { name: '2014 年と 2024 年の写真' }));
+    expect(section.previousElementSibling).toBe(screen.getByRole('region', { name: '2014・2024 年の写真' }));
   });
 
   it('見つけていない候補（null）: 無いとは言い切らない。写真の凡例は出さない', async () => {

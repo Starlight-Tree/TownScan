@@ -6,7 +6,7 @@ const IGN_WMTS = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSIO
 const ignUrl = (layer: string, matrixSet: string, format: string) =>
   `${IGN_WMTS}&LAYER=${layer}&FORMAT=${format}&TILEMATRIXSET=${matrixSet}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
 
-export type BaseLayerId = 'std' | 'photo2014' | 'photo2024';
+export type BaseLayerId = 'std' | 'photo2014' | 'photo2018' | 'photo2021' | 'photo2024';
 
 export interface BaseLayerDef {
   id: BaseLayerId;
@@ -28,6 +28,22 @@ export const BASE_LAYERS: Record<BaseLayerId, BaseLayerDef> = {
     url: ignUrl('ORTHOIMAGERY.ORTHOPHOTOS2014', 'PM_0_18', 'image/jpeg'),
     maxNativeZoom: 18,
   },
+  photo2018: {
+    id: 'photo2018',
+    label: '2018 年の写真',
+    photo: true,
+    year: 2018,
+    url: ignUrl('ORTHOIMAGERY.ORTHOPHOTOS2018', 'PM_0_18', 'image/jpeg'),
+    maxNativeZoom: 18,
+  },
+  photo2021: {
+    id: 'photo2021',
+    label: '2021 年の写真',
+    photo: true,
+    year: 2021,
+    url: ignUrl('ORTHOIMAGERY.ORTHOPHOTOS2021', 'PM_6_19', 'image/jpeg'),
+    maxNativeZoom: 19,
+  },
   photo2024: {
     id: 'photo2024',
     label: '2024 年の写真',
@@ -38,7 +54,13 @@ export const BASE_LAYERS: Record<BaseLayerId, BaseLayerDef> = {
   },
 };
 
-export const BASE_LAYER_ORDER: BaseLayerId[] = ['photo2024', 'photo2014', 'std'];
+export const BASE_LAYER_ORDER: BaseLayerId[] = ['photo2024', 'photo2021', 'photo2018', 'photo2014', 'std'];
+
+/** パネルを調べた写真の年。ほかの年の写真には、パネルの枠を描かない */
+const PANEL_YEAR = 2024;
+
+/** この背景に、パネルの枠を重ねてよいか（標準地図と、パネルを調べた年の写真だけ） */
+export const canShowPanels = (base: BaseLayerId): boolean => [undefined, PANEL_YEAR].includes(BASE_LAYERS[base].year);
 
 /** 写真のタイルが、いま見えている範囲に届いたか。ok=すべて、partial=一部は標準地図、none=1 枚も無い */
 export type TileStatus = 'ok' | 'partial' | 'none';

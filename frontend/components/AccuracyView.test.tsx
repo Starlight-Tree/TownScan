@@ -490,7 +490,7 @@ describe('/accuracy', () => {
 
     it('既存の限界の項目は残る', async () => {
       await renderReal();
-      for (const t of ['写真が無い期間', '写真は 2 時点', '地区は新築の多い場所', 'タイルの縁', '誤検出の可能性', '対象範囲', '未実装のもの']) {
+      for (const t of ['写真が無い期間', '比べるのは 2 時点', '地区は新築の多い場所', 'タイルの縁', '誤検出の可能性', '対象範囲', '未実装のもの']) {
         expect(screen.getByText(t)).toBeInTheDocument();
       }
     });

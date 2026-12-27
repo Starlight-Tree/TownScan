@@ -79,6 +79,10 @@ export interface CandidateEvidence {
   edge_touch: boolean;
   /** 建て替えの候補だけ: 面積のうち、前後の写真を見比べるモデルが「変わった」と見た割合（仕様 §5.3） */
   change_share?: number;
+  /** 間の年（2018・2021 年）を調べた解析結果だけ（仕様 §5.2）。first_year は、モデルが最初に見つけた年。null は決められない */
+  ov_2018?: number;
+  ov_2021?: number;
+  first_year?: number | null;
 }
 
 export interface Provenance {

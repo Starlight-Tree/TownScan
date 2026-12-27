@@ -26,7 +26,7 @@ interface Props {
 
 /**
  * 候補の詳細。拡大ビューの「写真の比較」の中に収まる、流れの中の部品（地図に重ならない）。
- * 2014・2024 の切り出し、分類の説明、根拠の数字。重なりの表示（ドロワー）をやめたが、名前は変えない（差分を小さく保つ）
+ * 年ごとの写真の切り出し、モデルが最初に見つけた年、分類の説明、根拠の数字。重なりの表示（ドロワー）をやめたが、名前は変えない（差分を小さく保つ）
  */
 export function CandidateDrawer({ candidateId, onShowOnMap, onLoaded, autoFocus = true, focusNonce = 0 }: Props) {
   const rootRef = useRef<HTMLElement>(null);
@@ -111,6 +111,28 @@ export function CandidateDrawer({ candidateId, onShowOnMap, onLoaded, autoFocus 
   );
 }
 
+/** 写真の撮影の月（IGN の配信の索引で、12 地区を確かめた） */
+const PHOTO_MONTHS: Record<number, string> = { 2014: '5〜6 月', 2018: '7〜8 月', 2021: '9 月', 2024: '8 月' };
+
+/** モデルが最初に見つけた年。間の年を調べていない解析結果では出さない */
+function FirstYear({ detail }: { detail: CandidateDetail }) {
+  const year = detail.evidence?.first_year;
+  if (year === undefined) return null;
+  return (
+    <section aria-label="モデルが最初に見つけた年">
+      <h3 className="drawer__h">モデルが最初に見つけた年</h3>
+      <p className="drawer__p">
+        {year !== null
+          ? `${year} 年の写真です。建った年ではありません。`
+          : detail.reason === 'rebuilt'
+            ? '決められません。途中の写真に写るのが、建て替わる前の建物かもしれないためです。'
+            : '決められません。途中の写真で見つけていない年があるためです。'}
+      </p>
+      <p className="drawer__small">見まちがいや見落としがありえます（途中の年の写真では、検出の正しさを測っていません）。</p>
+    </section>
+  );
+}
+
 function DetailBody({ detail, onShowOnMap }: { detail: CandidateDetail; onShowOnMap: (d: CandidateDetail) => void }) {
   const { nameOf } = useAreas();
   // 2024 年の写真に、パネルの枠を重ねるか（重ねた写真は API が作る）
@@ -120,6 +142,8 @@ function DetailBody({ detail, onShowOnMap }: { detail: CandidateDetail; onShowOn
     detail.images && detail.images.length > 0
       ? detail.images
       : candidateImagePair(detail.id);
+  const years = images.map((img) => img.year);
+  const months = years.filter((y) => PHOTO_MONTHS[y]).map((y) => `${y} 年が ${PHOTO_MONTHS[y]}`);
   const reason = reasonText(detail.reason) ?? reasonText(detail.explanation_key) ?? detail.explanation ?? null;
   return (
     <>
@@ -132,9 +156,9 @@ function DetailBody({ detail, onShowOnMap }: { detail: CandidateDetail; onShowOn
         </p>
       </div>
 
-      <section aria-label="2014 年と 2024 年の写真">
+      <section className="drawer__photos" aria-label={`${years.join('・')} 年の写真`}>
         <h3 className="drawer__h">同じ場所の写真（輪郭が、この候補）</h3>
-        <div className="image-pair">
+        <div className="image-pair" data-count={images.length}>
           {images.map((img) => (
             <CandidateImage key={img.year} src={showPanel ? withPanelFrames(img).url : img.url} year={img.year} candidateId={detail.id} />
           ))}
@@ -152,8 +176,12 @@ function DetailBody({ detail, onShowOnMap }: { detail: CandidateDetail; onShowOn
             </label>
           </div>
         )}
-        <p className="drawer__small">出典：IGN（フランス国土地理院）。撮影は 2014 年が 5〜6 月、2024 年が 8 月です。</p>
+        <p className="drawer__small">
+          出典：IGN（フランス国土地理院）。{months.length > 0 && `撮影は ${months.join('、')}です。`}
+        </p>
       </section>
+
+      <FirstYear detail={detail} />
 
       <section aria-label="屋根の太陽光パネル">
         <h3 className="drawer__h">屋根の太陽光パネル</h3>

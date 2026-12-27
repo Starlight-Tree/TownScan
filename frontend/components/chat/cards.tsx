@@ -127,7 +127,7 @@ function PhotoCard({ item, actions, staleRun }: { item: PhotoItem; actions: Resu
   );
 }
 
-/** 候補を、2014 年と 2024 年の写真のカードで並べる */
+/** 候補を、2014 年と 2024 年の写真のカードで並べる（ほかの年は、押して開く詳細で見る） */
 function PhotoCards({ items, label, actions, staleRun = false }: { items: PhotoItem[]; label: string; actions: ResultActions; staleRun?: boolean }) {
   const [open, setOpen] = useState(false);
   const shown = open ? items : items.slice(0, PHOTO_FIRST);

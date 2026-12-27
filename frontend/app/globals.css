@@ -637,7 +637,7 @@ p.banner {
   cursor: pointer;
 }
 
-/* 押せないあいだ（2014 年の写真での「パネルの枠」） */
+/* 押せないあいだ（2024 年でない写真での「パネルの枠」） */
 .check:has(input:disabled) {
   color: var(--muted);
   cursor: default;
@@ -1841,6 +1841,17 @@ p.banner {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+/* 詳細の 4 時点の写真は、幅があれば 1 列に並べて見比べる。狭ければ 2 枚ずつ（チャットの列でも 2 枚ずつ） */
+.drawer__photos {
+  container-type: inline-size;
+}
+
+@container (min-width: 860px) {
+  .drawer__photos .image-pair[data-count='4'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .cand-image__frame {
