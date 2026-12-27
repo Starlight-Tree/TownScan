@@ -29,5 +29,64 @@
   {"id": "refuse-panel", "question": "屋根の太陽光パネルは何枚ありますか？", "tool": "refuse", "reasons": ["out_of_scope"], "topic": "panel_sheets"},
   {"id": "refuse-panel-growth", "question": "太陽光パネルは 2014 年から何棟増えましたか？", "tool": "refuse", "reasons": ["out_of_scope"], "topic": "panel_growth"},
   {"id": "refuse-demolished", "question": "取り壊された建物はどこですか？", "tool": "refuse", "reasons": ["not_implemented"]},
-  {"id": "refuse-satellite", "question": "衛星データで変化した場所を教えてください", "tool": "refuse", "reasons": ["not_implemented"]}
+  {"id": "refuse-satellite", "question": "衛星データで変化した場所を教えてください", "tool": "refuse", "reasons": ["not_implemented"]},
+  {"id": "talk-photo", "turns": [
+    {"question": "Rue de Metz の候補は何件ですか？", "tool": "count_candidates", "filter": {"scope": "Rue de Metz", "cls": ""}},
+    {"question": "その写真を見せて", "tool": "show_candidate", "shows": "Rue de Metz"}
+  ]},
+  {"id": "talk-area-switch", "turns": [
+    {"question": "ル・プレシ・ロバンソンの候補は何件ですか？", "tool": "count_candidates", "filter": {"scope": "ル・プレシ・ロバンソン", "cls": ""}},
+    {"question": "シャトネ・マラブリーでは？", "tool": "count_candidates", "filter": {"scope": "シャトネ・マラブリー", "cls": ""}},
+    {"question": "一覧にして", "tool": "list_candidates", "filter": {"scope": "シャトネ・マラブリー", "cls": ""}},
+    {"question": "地図で見せて", "tool": "focus_map", "shows": "シャトネ・マラブリーの候補"}
+  ]},
+  {"id": "talk-class", "turns": [
+    {"question": "建て替えの候補は何件ありますか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "existing_omission"}},
+    {"question": "一覧にして", "tool": "list_candidates", "filter": {"scope": "全地区", "cls": "existing_omission"}},
+    {"question": "リュエイユ・マルメゾンの分だけ一覧にして", "tool": "list_candidates", "filter": {"scope": "リュエイユ・マルメゾン", "cls": "existing_omission"}}
+  ]},
+  {"id": "talk-class-switch", "turns": [
+    {"question": "2014 年は未検出の候補は何件ですか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "confirmed_new"}},
+    {"question": "未判定は？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "uncertain"}},
+    {"question": "分類を分けずに、全部で何件？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": ""}}
+  ]},
+  {"id": "talk-panel-candidates", "turns": [
+    {"question": "候補のうち太陽光パネルがある物は何件ありますか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "", "with_panels": true}},
+    {"question": "それを一覧にして", "tool": "list_candidates", "filter": {"scope": "全地区", "cls": "", "with_panels": true}},
+    {"question": "地図で見せて", "tool": "focus_map", "shows": "パネルがある候補"}
+  ]},
+  {"id": "talk-panel-buildings", "turns": [
+    {"question": "太陽光パネルのある建物は何棟ありますか？", "tool": "count_panels", "filter": {"scope": "全地区"}},
+    {"question": "ル・プレシ・ロバンソンでは？", "tool": "count_panels", "filter": {"scope": "ル・プレシ・ロバンソン"}}
+  ]},
+  {"id": "talk-same-candidate", "turns": [
+    {"question": "Rue de l’Oiseau Bleu の候補の写真を見せてください", "tool": "show_candidate", "shows": "Rue de l’Oiseau Bleu"},
+    {"question": "それを地図で見せて", "tool": "focus_map", "same_candidate": true},
+    {"question": "Rue de Metz の候補の写真は？", "tool": "show_candidate", "shows": "Rue de Metz"}
+  ]},
+  {"id": "talk-area-from-reply", "turns": [
+    {"question": "未判定の候補がいちばん多い地区はどこですか？", "tool": "compare_areas", "filter": {"scope": "全地区", "cls": "uncertain"}},
+    {"question": "その地区の未判定を一覧にして", "tool": "list_candidates", "filter": {"scope": "Allée Jacques Lermercier", "cls": "uncertain"}}
+  ]},
+  {"id": "talk-new-topic", "turns": [
+    {"question": "Rue de Metz の候補は何件ですか？", "tool": "count_candidates", "filter": {"scope": "Rue de Metz", "cls": ""}},
+    {"question": "このアプリの精度は？", "tool": "get_accuracy"},
+    {"question": "全地区で候補は何件ありますか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": ""}}
+  ]},
+  {"id": "talk-after-refusal", "turns": [
+    {"question": "明日のパリの天気を教えてください", "tool": "refuse", "reasons": ["out_of_scope"]},
+    {"question": "じゃあ、候補は何件ありますか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": ""}}
+  ]},
+  {"id": "talk-refuse-place", "turns": [
+    {"question": "リュエイユ・マルメゾンの候補は何件ですか？", "tool": "count_candidates", "filter": {"scope": "リュエイユ・マルメゾン", "cls": ""}},
+    {"question": "リヨンでは？", "tool": "refuse", "reasons": ["out_of_scope"], "topic": "other_place"}
+  ]},
+  {"id": "talk-refuse-built-year", "turns": [
+    {"question": "いちばん大きい候補の 2018 年の写真を見せてください", "tool": "show_candidate"},
+    {"question": "その年に建った候補は何件ですか？", "tool": "refuse", "reasons": ["out_of_scope"], "topic": "built_year"}
+  ]},
+  {"id": "talk-refuse-sheets", "turns": [
+    {"question": "太陽光パネルのある建物は何棟ありますか？", "tool": "count_panels", "filter": {"scope": "全地区"}},
+    {"question": "枚数は？", "tool": "refuse", "reasons": ["out_of_scope"], "topic": "panel_sheets"}
+  ]}
 ]
