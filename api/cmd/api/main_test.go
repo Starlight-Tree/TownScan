@@ -49,6 +49,7 @@ func TestRunRejectsBadConfigurationWithoutPrintingSecrets(t *testing.T) {
 	}{
 		{"DATABASE_URL が無い", map[string]string{}, "DATABASE_URL"},
 		{"未対応の LLM", map[string]string{"DATABASE_URL": "postgresql://u:" + secret + "@db/x", "LLM_PROVIDER": "openai"}, "LLM_PROVIDER"},
+		{"claude に鍵が無い", map[string]string{"DATABASE_URL": "postgresql://u:" + secret + "@db/x", "LLM_PROVIDER": "claude"}, "ANTHROPIC_API_KEY が要ります"},
 		{"gemini にキーが無い", map[string]string{"DATABASE_URL": "postgresql://u:" + secret + "@db/x", "LLM_PROVIDER": "gemini"}, "GEMINI_API_KEY が要ります"},
 		{"キーの形が不正", map[string]string{"DATABASE_URL": "postgresql://u:" + secret + "@db/x", "LLM_PROVIDER": "gemini", "GEMINI_API_KEY": "key-" + secret + " with space"}, "GEMINI_API_KEY の形"},
 		{"モデル名が不正", map[string]string{"DATABASE_URL": "postgresql://u:" + secret + "@db/x", "LLM_PROVIDER": "gemini", "GEMINI_API_KEY": "k" + secret, "GEMINI_MODEL": "a/b"}, "GEMINI_MODEL の形"},

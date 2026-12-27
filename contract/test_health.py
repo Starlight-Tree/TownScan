@@ -9,7 +9,7 @@ from support.checks import assert_json, same_instant
 
 def test_health_reports_ok_with_the_loaded_run(api):
     body = assert_json(api.get("/api/health"))
-    # llm_model は gemini のときだけ付く（模擬には無い）。キー（GEMINI_API_KEY）は、どのキーにも出ない
+    # llm_model は実 LLM のときだけ付く（模擬には無い）。鍵は、どのキーにも出ない
     assert set(body) == {"status", "db", "llm", "run", "counts"}
     assert body["status"] == "ok" and body["db"] == "ok" and body["llm"] == "mock"
     run = body["run"]

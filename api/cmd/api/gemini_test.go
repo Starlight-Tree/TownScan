@@ -126,23 +126,19 @@ func (s *e2eServer) chat(t *testing.T, question string) (int, string) {
 
 func TestGeminiChatEndToEnd(t *testing.T) {
 	s := newE2EServer(t,
-		toolCall("count_candidates", map[string]any{"cls": "confirmed_new"}),
-		saying("新規出現の候補の件数は、下のカードのとおりです。"))
+		toolCall("count_candidates", map[string]any{"cls": "confirmed_new"}))
 	status, body := s.chat(t, "新規出現の候補は何件ありますか？")
-	// 件数だけの回答の本文は、LLM の文でなく、結果から組み立てた文
-	if status != 200 || !strings.HasPrefix(body, `{"message":{"role":"assistant","content":"モデルが 2024 年の写真だけで見つけた候補は 1 件です（候補は全部で 2 件）。`) || strings.Contains(body, "新規出現の候補の件数は") ||
+	// 本文は、結果から組み立てた文
+	if status != 200 || !strings.HasPrefix(body, `{"message":{"role":"assistant","content":"モデルが 2024 年の写真だけで見つけた候補は 1 件です（候補は全部で 2 件）。`) ||
 		!strings.Contains(body, `"results":[{"type":"count",`) ||
 		!strings.Contains(body, `"total":1,`) || !strings.HasSuffix(body, `"tool_calls":[{"name":"count_candidates","args":{"cls":"confirmed_new"}}]}}`) {
 		t.Errorf("%d %s", status, body)
 	}
-	// 結果に無い数字を書いた文は、安全なテンプレートに替わる（結果は DB の値のまま）
-	s = newE2EServer(t, toolCall("compare_areas", nil), saying("候補は 9999 件です。"))
+	// 道具を選ばずに書いた文は、返さない
+	s = newE2EServer(t, saying("候補は 9999 件です。"))
 	status, body = s.chat(t, "地区ごとに比べて")
-	if status != 200 || !strings.Contains(body, `"content":"`+chat.SafeTemplate+`"`) || !strings.Contains(body, `"type":"compare"`) || strings.Contains(body, "9999") {
+	if status != 200 || !strings.Contains(body, `"type":"refusal"`) || strings.Contains(body, "9999") || strings.Contains(s.logs.String(), "9999") {
 		t.Errorf("%d %s", status, body)
-	}
-	if logs := s.logs.String(); !strings.Contains(logs, "安全なテンプレートに差し替えました") || strings.Contains(logs, "9999") {
-		t.Errorf("ログ = %s", logs)
 	}
 }
 
@@ -168,9 +164,9 @@ func TestGeminiFailureIsA502WithoutLeakingAnything(t *testing.T) {
 		t.Errorf("呼び出し %d 回", s.gemini.calls)
 	}
 	// 一時的な失敗（503）は、1 回やり直して、成功する。やり直したことは、種別つきでログに残る
-	s = newE2EServer(t, failing(503, "UNAVAILABLE"), toolCall("show_help", nil), saying("結果のとおりです。"))
+	s = newE2EServer(t, failing(503, "UNAVAILABLE"), toolCall("show_help", nil))
 	status, body = s.chat(t, "使い方は？")
-	if status != 200 || !strings.Contains(body, `"content":"結果のとおりです。"`) || s.gemini.calls != 3 {
+	if status != 200 || !strings.Contains(body, `"content":"このアプリは、パリ南西の近郊の空中写真から、`) || !strings.Contains(body, `"tool_calls":[{"name":"show_help","args":{}}]`) || s.gemini.calls != 2 {
 		t.Errorf("%d %s（呼び出し %d 回）", status, body, s.gemini.calls)
 	}
 	if logs := s.logs.String(); !strings.Contains(logs, "やり直します: 種別=server HTTP=503 理由=UNAVAILABLE") || strings.Contains(logs, e2eKey) {

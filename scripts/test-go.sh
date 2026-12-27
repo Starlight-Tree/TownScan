@@ -41,13 +41,14 @@ ensure_volume() { # 無ければ作り、実行ユーザーが書けるように
   fi
 }
 
+# メモリーは 2g（Anthropic の SDK を -race で組み立てると、1g では止められる）
 # go を、ホストのユーザーで流す。使い方: go_in_docker "NETWORK" "GOPROXY の値" [docker の追加の引数...] -- go のサブコマンド...
 go_in_docker() {
   local net="$1" proxy="$2"; shift 2
   local extra=()
   while [ "$1" != "--" ]; do extra+=("$1"); shift; done
   shift
-  docker run --rm --user "$UIDGID" --memory 1g --network "$net" ${extra[@]+"${extra[@]}"} \
+  docker run --rm --user "$UIDGID" --memory 2g --network "$net" ${extra[@]+"${extra[@]}"} \
     -e HOME=/tmp -e GOCACHE=/gocache -e GOMODCACHE=/gomod -e GOTOOLCHAIN=local -e GOPROXY="$proxy" \
     -v "$MODCACHE:/gomod" -v "$BUILDCACHE:/gocache" -v "$ROOT/api:/src" -w /src \
     --entrypoint /usr/local/go/bin/go "$GO_IMG" "$@"

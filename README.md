@@ -16,7 +16,7 @@ The photos on the right are the four largest "not detected in 2014" candidates; 
 
 ## Features
 
-- **A chat grounded in tool results.** Cards, charts and maps are drawn from the tool results as they are. A reply whose only result is a count, a candidate list, one candidate's photos, the accuracy report or a refusal is worded by code ([ADR 0013](docs/decisions/0013-one-view-per-answer.md)). Other replies are written by the model, and one with a number that is not in the results is replaced with a fixed text ([ADR 0009](docs/decisions/0009-llm-writes-result-numbers.md)); other claims are not checked. Out-of-scope questions are declined. The model is Gemini (an API key is needed).
+- **A chat grounded in tool results.** Cards, charts and maps are drawn from the tool results as they are. The model only picks a tool; the reply text is always written by code ([ADR 0022](docs/decisions/0022-claude-chat-model.md)). Out-of-scope questions are declined. The model is Claude Haiku 5.5; a local run can use the Gemini free tier instead.
 - **Two classes of candidates.** Each building outline extracted from the 2024 photo is checked against the 2014 photo. Buildings also detected in 2014 are dropped; the rest are "not detected in 2014" (`confirmed_new`) or "undecided" (`uncertain`).
 - **Map and photo comparison.** Candidates on IGN map and photo tiles, and the 2014 and 2024 crops of one building side by side.
 - **An accuracy page that shows its limits.** For this app's photos it says "not measured" and makes up no numbers. Values measured on a separate validation set are shown apart, labeled as coming from the data used for tuning. The extraction scale and threshold are fixed values that have not been checked on this app's photos (how they were chosen: [ADR 0016](docs/decisions/0016-flair-hub-model.md)).
@@ -36,9 +36,9 @@ flowchart LR
     B -->|"map tiles"| G["IGN tile service"]
 ```
 
-A question goes through the API's chat: Gemini picks from nine tools (counts, comparison, list, photos, map, solar panel counts, accuracy, help, refusal), and the cards are built from the tool's result. How the reply text is worded and checked is described under Features.
+A question goes through the API's chat: the model picks one of nine tools (counts, comparison, list, photos, map, solar panel counts, accuracy, help, refusal), and the cards are built from the tool's result.
 
-`compose.yaml` runs the Go API with Gemini (`LLM_PROVIDER=gemini` by default). The API is checked by the contract tests (`contract/`). Loading data is done in Python (`docker compose run --rm loader python -m pipeline.load …`).
+`compose.yaml` runs the Go API. By default (`LLM_PROVIDER=auto`) it uses Claude if `ANTHROPIC_API_KEY` is set, otherwise Gemini with `GEMINI_API_KEY`. The API is checked by the contract tests (`contract/`). Loading data is done in Python (`docker compose run --rm loader python -m pipeline.load …`).
 
 The data comes from an offline pipeline, run on demand:
 
@@ -68,8 +68,8 @@ scripts/dev-up.sh    # builds the frontend and starts db, api and web
 
 - App: <http://127.0.0.1:3500>
 - `data/` is not in Git (the photos are not redistributed), so a fresh clone starts with no candidates. The files a run needs are in [docs/spec-prototype.md](docs/spec-prototype.md) §4.1.
-- Stop: `docker compose down` (add `-v` to delete the DB). Checks: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]` (the Go tests are separate: `scripts/test-go.sh`). The eval of which tool real Gemini picks is in [evals/](evals/README.md).
-- A Gemini API key (`GEMINI_API_KEY`) is required: with the default settings the API does not start without it. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign in at <http://localhost:3500>, not `127.0.0.1`, and never change `BETTER_AUTH_SECRET` once it is set.
+- Stop: `docker compose down` (add `-v` to delete the DB). Checks: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]` (the Go tests are separate: `scripts/test-go.sh`). The eval of which tool Claude picks is in [evals/](evals/README.md).
+- An LLM key is required: `GEMINI_API_KEY` (free tier) or `ANTHROPIC_API_KEY` (paid). With the default settings the API does not start without one. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign in at <http://localhost:3500>, not `127.0.0.1`, and never change `BETTER_AUTH_SECRET` once it is set.
 
 ## Documentation
 

@@ -18,7 +18,7 @@ func llmTester(t *testing.T, fc *fakeChat) (*tester, func() string) {
 	t.Helper()
 	tt := newTester(t, &fakeStore{})
 	var logs []string
-	tt.h = New(Deps{Store: tt.fake, LLMProvider: "gemini", GeminiModel: "gemini-test", Chat: fc, Logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }})
+	tt.h = New(Deps{Store: tt.fake, LLMProvider: "gemini", LLMModel: "gemini-test", Chat: fc, Logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }})
 	return tt, func() string { return strings.Join(logs, "\n") }
 }
 

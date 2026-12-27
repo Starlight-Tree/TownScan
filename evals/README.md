@@ -9,13 +9,15 @@
 ## 実行
 
 ```bash
-python3 evals/run_chat_tools.py              # 何も送らず、件数だけを出す
-python3 evals/run_chat_tools.py --run --real # 実 Gemini に送る（実 API。先に件数と回数を示して承認を得る）
+python3 evals/run_chat_tools.py   # 何も送らず、件数だけを出す
+scripts/evals.sh                  # Claude に送る（有料の実 API。先に件数と回数を示して承認を得る）
 ```
 
-実 Gemini では、1 問につき約 2 回の呼び出しになります（再試行があれば増えます）。間隔は 7 秒です。返答の本文を読むときは `--show-replies` を付けます。
+評価は、いつも Claude で流します（[ADR 0022](../docs/decisions/0022-claude-chat-model.md)）。`scripts/evals.sh` は、手元の DB を読む API を一時的に立て、終わったら消します。鍵は、環境変数 `ANTHROPIC_API_KEY` か、端末の非表示の入力欄から受け取り、保存しません。
 
-評価の道具そのものの確認には、模擬モデルを使います（Claude Code の内部の検証だけ）。模擬モデルの結果は、実 Gemini の成績ではありません。
+1 問につき 1 回の呼び出しです（再試行があれば増えます）。返答の本文を読むときは `--show-replies` を付けます。動いている手元の API（Gemini の無料キー）に送るときは `python3 evals/run_chat_tools.py --run --real` です（間隔は 7 秒）。
+
+評価の道具そのものの確認には、模擬モデルを使います（Claude Code の内部の検証だけ）。模擬モデルの結果は、実 LLM の成績ではありません。
 
 ```bash
 scripts/with-mock-llm.sh python3 evals/run_chat_tools.py --run

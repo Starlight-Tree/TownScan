@@ -4,8 +4,8 @@
 手元で動いている API（実データを読み込んだもの）に、1 問ずつ送る。判定するのは、呼んだツールの名前と、
 結果の絞り込み（範囲・分類・パネルがある候補だけか）か断りの理由と話題（topic）だけ。返答の本文は判定しない（人が読むときは --show-replies）。
 
-何も付けないと、送らずに件数だけを出す。送るのは --run。API の LLM が実 Gemini のときは、
-質問文とツールの結果が Google へ送られるので、--real も要る。標準ライブラリだけで動く。
+何も付けないと、送らずに件数だけを出す。送るのは --run。API の LLM が実物（Claude・Gemini）のときは、
+質問文が外へ送られるので、--real も要る。Claude で流すときは scripts/evals.sh から使う。標準ライブラリだけで動く。
 """
 
 from __future__ import annotations
@@ -21,8 +21,10 @@ from pathlib import Path
 
 CASES = Path(__file__).with_name("chat_tool_cases.json")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
-# 実 Gemini は、1 問で、ツールを選ぶ呼び出しと本文を書く呼び出しの、約 2 回（再試行があれば増える）
-CALLS_PER_QUESTION = 2
+# 1 問で、道具を選ぶ呼び出しの 1 回（再試行があれば増える）
+CALLS_PER_QUESTION = 1
+# 質問の間隔（秒）。Gemini の無料枠は、1 分あたりの回数に上限がある
+INTERVALS = {"gemini": 7.0}
 
 
 def judge(case: dict, reply: dict) -> list[str]:
@@ -63,9 +65,9 @@ def request(url: str, body: dict | None = None) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", action="store_true", help="API へ質問を送る")
-    parser.add_argument("--real", action="store_true", help="API の LLM が実 Gemini でも送る")
+    parser.add_argument("--real", action="store_true", help="API の LLM が実物でも送る")
     parser.add_argument("--base", default="http://127.0.0.1:8500", help="手元の API の URL")
-    parser.add_argument("--interval", type=float, help="質問の間隔（秒）。既定は、実 Gemini が 7、模擬が 0")
+    parser.add_argument("--interval", type=float, help="質問の間隔（秒）。既定は、Gemini が 7、ほかは 0")
     parser.add_argument("--only", nargs="+", metavar="ID", help="この id の質問だけ")
     parser.add_argument("--show-replies", action="store_true", help="返答の本文も出す（判定には使わない）")
     args = parser.parse_args()
@@ -79,7 +81,7 @@ def main() -> int:
     if urllib.parse.urlsplit(args.base).hostname not in LOCAL_HOSTS:
         parser.error("--base は手元の API（127.0.0.1・localhost）だけ")
 
-    print(f"質問 {len(cases)} 件（実 Gemini なら、呼び出しは約 {len(cases) * CALLS_PER_QUESTION} 回）")
+    print(f"質問 {len(cases)} 件（実 LLM なら、呼び出しは約 {len(cases) * CALLS_PER_QUESTION} 回）")
     if not args.run:
         print("何も送っていません。送るには --run を付けます。")
         return 0
@@ -97,7 +99,7 @@ def main() -> int:
     if run_kind != "real":
         print(f"実データが読み込まれていません（run の種類: {run_kind}）。質問の地区名は実データのものです。", file=sys.stderr)
         return 2
-    interval = args.interval if args.interval is not None else (0.0 if llm == "mock" else 7.0)
+    interval = args.interval if args.interval is not None else INTERVALS.get(llm, 0.0)
     print(f"LLM: {llm} {health.get('llm_model', '') if llm != 'mock' else ''}".rstrip())
 
     passed = 0

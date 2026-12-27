@@ -16,7 +16,7 @@
 
 ## 機能
 
-- **ツールの結果を根拠にするチャット。** カード・グラフ・地図は、ツールの結果のまま描きます。件数・候補の一覧・写真・精度・お断りの結果 1 件だけの回答は、本文をコードが決めます（[ADR 0013](docs/decisions/0013-one-view-per-answer.md)）。それ以外の本文はモデルが書き、結果に無い数字があれば固定の文に差し替えます（[ADR 0009](docs/decisions/0009-llm-writes-result-numbers.md)）。数字以外の主張は、この検査の外です。範囲外の質問は断ります。モデルは Gemini です（キーが要ります）。
+- **ツールの結果を根拠にするチャット。** カード・グラフ・地図は、ツールの結果のまま描きます。モデルはツールを選ぶだけで、返答の文はいつもコードが作ります（[ADR 0022](docs/decisions/0022-claude-chat-model.md)）。範囲外の質問は断ります。モデルは Claude Haiku 5.5 です。手元では、Gemini の無料枠でも動きます。
 - **新築候補の 2 分類。** 2024 年の写真から取り出した建物の外形を、2014 年の写真と比べます。2014 年でも検出した建物は外し、残りを「2014 年は未検出」（`confirmed_new`）と「未判定」（`uncertain`）に分けます。
 - **地図と写真の見比べ。** 候補を IGN の地図と写真の上に描き、1 棟の 2014 年と 2024 年の写真を並べます。
 - **限界を隠さない精度ページ。** このアプリの写真では「未測定」と出し、数字を作りません。別の検証用データで測った値は、「調整に使ったデータの値」と断って、分けて出します。抽出の倍率と閾値は固定の値で、このアプリの写真では確かめていません（選び方は [ADR 0016](docs/decisions/0016-flair-hub-model.md)）。
@@ -36,9 +36,9 @@ flowchart LR
     B -->|"地図タイル"| G["IGN の公開タイル配信"]
 ```
 
-質問は API のチャットを通ります。Gemini が 9 つのツール（件数・比較・一覧・写真・地図・太陽光パネルの数・精度・使い方・お断り）から選び、カードはツールの結果から作ります。本文の決め方と数字の検査は、上の「機能」のとおりです。
+質問は API のチャットを通ります。モデルが 9 つのツール（件数・比較・一覧・写真・地図・太陽光パネルの数・精度・使い方・お断り）から 1 つ選び、本文とカードはツールの結果から作ります。
 
-`compose.yaml` は、Go の API を Gemini（既定が `LLM_PROVIDER=gemini`）で動かします。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
+`compose.yaml` は、Go の API を動かします。既定（`LLM_PROVIDER=auto`）では、`ANTHROPIC_API_KEY` があれば Claude、無ければ `GEMINI_API_KEY` の Gemini を使います。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
 
 データは、必要なときに流すオフラインの処理で作ります。
 
@@ -68,8 +68,8 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 
 - 画面: <http://127.0.0.1:3500>
 - `data/` は Git に入れていない（写真は再配布しない）ので、クローンしただけでは候補は空です。実行に必要なファイルは [docs/spec-prototype.md](docs/spec-prototype.md) §4.1 にあります。
-- 止める: `docker compose down`（DB ごと消すときは `-v`）。検査: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]`（Go のテストは別で、`scripts/test-go.sh`）。実 Gemini のツール選択の評価は [evals/](evals/README.md) です。
-- Gemini の API キー（`GEMINI_API_KEY`）は必須です（既定の設定では、無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。ログインは <http://localhost:3500> で試します（`127.0.0.1` では戻れません）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
+- 止める: `docker compose down`（DB ごと消すときは `-v`）。検査: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]`（Go のテストは別で、`scripts/test-go.sh`）。Claude のツール選択の評価は [evals/](evals/README.md) です。
+- LLM のキーが 1 つ要ります。`GEMINI_API_KEY`（無料枠）か `ANTHROPIC_API_KEY`（有料）です（既定の設定では、どちらも無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。ログインは <http://localhost:3500> で試します（`127.0.0.1` では戻れません）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
 
 ## 文書
 

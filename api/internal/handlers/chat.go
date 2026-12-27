@@ -104,8 +104,8 @@ func (a *api) chat(w http.ResponseWriter, r *http.Request, _ httpx.Params) {
 	if err != nil {
 		var llm *chat.LLMError
 		if errors.As(err, &llm) {
-			// 実 LLM が使えないとき。模擬には切り替えない。ログと応答に出すのは、失敗の種類・HTTP の状態・Google の理由の定数だけ
-			// （キー・URL・質問や返答の本文・Google のエラーの本文は入れない）。frontend は {error:{code,message}} の message を「送信できませんでした」に出して、再送を出す
+			// 実 LLM が使えないとき。模擬には切り替えない。ログと応答に出すのは、失敗の種類・HTTP の状態・相手が返した理由の定数だけ
+			// （キー・URL・質問や返答の本文・相手のエラーの本文は入れない）。frontend は {error:{code,message}} の message を「送信できませんでした」に出して、再送を出す
 			kind, status, reason := llm.LogFields()
 			a.logf("LLM が応答できませんでした: 種別=%s HTTP=%s 理由=%s", kind, status, reason)
 			httpx.WriteError(w, apierr.LLMUnavailable())

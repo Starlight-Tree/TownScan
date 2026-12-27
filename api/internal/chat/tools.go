@@ -19,7 +19,7 @@ import (
 
 // チャットのツール: 登録表（Registry）と、組み込みのツール。backend/app/chat/tools.py と同じ。
 //
-// ツールは「名前・説明・引数の JSON Schema・ハンドラー」を持つ。後から衛星の道具を足すときは、Registry.Register を 1 回呼ぶだけ
+// ツールは「名前・説明・引数の定義・ハンドラー」を持つ。後から衛星の道具を足すときは、Registry.Register を 1 回呼ぶだけ
 // （模擬モデルの規則と、結果の文章化 Render を足す）。
 // 数字・件数・座標は、ここ（DB の結果）からだけ出る。LLM に書かせない。SQL は、store のパラメーターつきの問い合わせだけを使う。
 
@@ -75,11 +75,11 @@ func (tc *ToolContext) areaByID(id string) *store.Area {
 // Handler は、ツールの本体。Result を返すか、ToolError（断りになる）か、そのほかのエラー（DB の不調など。応答は 5xx）を返す。
 type Handler func(ctx context.Context, tc *ToolContext, args Args) (Result, error)
 
-// Tool は、登録するツール。Parameters は、実 LLM に渡す tool 定義にそのまま使える JSON Schema。
+// Tool は、登録するツール。Arguments は、AI に渡す引数の定義（書いた順に送る。全部必須）。
 type Tool struct {
 	Name        string
 	Description string
-	Parameters  map[string]any
+	Arguments   Arguments
 	Handler     Handler
 }
 
@@ -111,12 +111,12 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return t, ok
 }
 
-// Schemas は、実 LLM に渡す定義（名前・説明・引数の JSON Schema）。
-func (r *Registry) Schemas() []map[string]any {
-	out := make([]map[string]any, 0, len(r.order))
-	for _, n := range r.order {
+// Definitions は、AI に渡す道具の定義（登録した順）。Claude と Gemini で同じものを使う。
+func (r *Registry) Definitions() []ToolDefinition {
+	out := make([]ToolDefinition, len(r.order))
+	for i, n := range r.order {
 		t := r.tools[n]
-		out = append(out, map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Parameters})
+		out[i] = ToolDefinition{Name: t.Name, Description: t.Description, Arguments: t.Arguments}
 	}
 	return out
 }
@@ -835,7 +835,11 @@ func showHelp(_ context.Context, tc *ToolContext, _ Args) (Result, error) {
 // refuseTool は、範囲外の質問を断る。topic があれば、理由・文・聞き方の例はコードが決める。reason が表に無ければ out_of_scope にする。
 func refuseTool(_ context.Context, _ *ToolContext, args Args) (Result, error) {
 	if t, ok := refusalTopics[args.Topic]; ok {
-		return newRefusal(t.reason, t.message, topicSuggestions), nil
+		var suggestions []string // nil なら、既定の聞き方の例
+		if strings.HasPrefix(args.Topic, "panel_") {
+			suggestions = topicSuggestions
+		}
+		return newRefusal(t.reason, t.message, suggestions), nil
 	}
 	reason := args.Reason
 	if !slices.Contains(refusalReasons, reason) {
@@ -850,35 +854,21 @@ func refuseTool(_ context.Context, _ *ToolContext, args Args) (Result, error) {
 
 // ---- 登録 ----
 
-func objectSchema(props map[string]any, required ...string) map[string]any {
-	s := map[string]any{"type": "object", "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
+// 引数の定義。全部必須で、「指定がない」は決まった値で書かせる（Unspecified の説明）。
+func argument(name, kind, description string) Argument {
+	return Argument{Name: name, Schema: map[string]any{"type": kind, "description": description}}
 }
 
-func areaProps() map[string]any {
-	return map[string]any{
-		"area_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "地区の id（z18-x-y）の配列。省略すると全地区"},
-		"ward":     map[string]any{"type": "string", "description": "市町村名（例: ナンテール・ムードン）。area_ids の代わりに使える"},
-		"wards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "市町村名の配列（2 つ以上の市町村をまとめて見るとき）。その市町村の地区の和集合"},
-	}
+func namesArgument(name, description string) Argument {
+	a := argument(name, "array", description)
+	a.Schema["items"] = map[string]any{"type": "string"}
+	return a
 }
 
-func clsProp() map[string]any {
-	return map[string]any{"type": "string", "enum": store.ClassKeys, "description": "分類。省略すると全分類"}
-}
-
-func withProps(base map[string]any, extra map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range extra {
-		out[k] = v
-	}
-	return out
+func enumArgument(name, description string, values ...string) Argument {
+	a := argument(name, "string", description)
+	a.Schema["enum"] = values
+	return a
 }
 
 // DefaultRegistry は、組み込みのツールを登録した表。maxFocusIDs は、地図に渡す候補 ID の上限（0 以下なら既定の 5000）。
@@ -892,27 +882,24 @@ func DefaultRegistry(maxFocusIDs int) *Registry {
 			panic(err) // 組み込みの名前の重複は、書き間違い
 		}
 	}
-	area, cls := areaProps(), clsProp()
-	panels := map[string]any{"type": "boolean", "description": "true にすると、モデルが 2024 年の写真から太陽光パネルを見つけた候補だけにする。パネルを聞かれていなければ省略する"}
-	must(Tool{"count_candidates", "候補の件数を返す（cls が無ければ全体と分類ごとの内訳、あればその分類の件数と全体の件数）",
-		objectSchema(withProps(area, map[string]any{"cls": cls, "with_panels": panels})), countCandidates})
+	area := Arguments{
+		namesArgument("area_ids", "地区の名前（指示の一覧にある名前）。指定がなければ空の配列"),
+		namesArgument("wards", "市町村の名前（指示の一覧にある名前）。指定がなければ空の配列"),
+	}
+	candidates := append(slices.Clone(area),
+		enumArgument("cls", "分類。指定がなければ none", append(slices.Clone(store.ClassKeys), Unspecified)...),
+		argument("with_panels", "boolean", "モデルが太陽光パネルを見つけた候補だけにするなら true。パネルを聞かれていなければ false"))
+	with := func(extra ...Argument) Arguments { return append(slices.Clone(candidates), extra...) }
+	id := argument("candidate_id", "string", "候補の ID。利用者が書いたときだけ。なければ空文字")
+	must(Tool{"count_candidates", "候補の件数を返す", with(), countCandidates})
 	must(Tool{"list_candidates", "候補を面積の大きい順に表で返す",
-		objectSchema(withProps(area, map[string]any{"cls": cls, "with_panels": panels, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxListLimit}})), listCandidates})
-	must(Tool{"compare_areas", "地区ごとの候補数を比べる",
-		objectSchema(withProps(area, map[string]any{"cls": cls, "with_panels": panels})), compareAreas})
-	must(Tool{"show_candidate", "候補 1 棟の 2014・2024 年の写真（輪郭つき）を返す。id を省略すると条件に合う最大の候補",
-		objectSchema(withProps(area, map[string]any{"candidate_id": map[string]any{"type": "string"}, "cls": cls, "with_panels": panels})), showCandidate})
-	must(Tool{"get_accuracy", "実測した建物抽出の精度（評価用・調整用）を返す", objectSchema(map[string]any{}), getAccuracy})
-	must(Tool{"focus_map", "地図を地区・候補に合わせる",
-		objectSchema(withProps(area, map[string]any{"candidate_id": map[string]any{"type": "string"}, "cls": cls, "with_panels": panels})), focusMap(maxFocusIDs)})
-	must(Tool{"count_panels", "2024 年の写真でモデルが太陽光パネルを見つけた建物の数と、その区画の写真を返す（候補でない建物も数える。候補のうちパネルがある物は、候補のツールの with_panels で絞る）", objectSchema(area), countPanels})
-	must(Tool{"show_help", "このアプリでできることと、聞き方の例を返す", objectSchema(map[string]any{}), showHelp})
-	must(Tool{"refuse", "範囲外の質問を断る",
-		objectSchema(map[string]any{
-			"reason": map[string]any{"type": "string", "enum": refusalReasons},
-			"topic": map[string]any{"type": "string", "enum": refusalTopicKeys,
-				"description": "太陽光パネルの質問を断るときだけ。panel_sheets は枚数、panel_growth は 2014 年からの増え方や 2014 年のパネル"},
-			"message": map[string]any{"type": "string"},
-		}, "reason"), refuseTool})
+		with(argument("limit", "integer", fmt.Sprintf("件数（1〜%d）。言われていなければ 0", maxListLimit))), listCandidates})
+	must(Tool{"compare_areas", "地区ごとの候補数を比べる", with(), compareAreas})
+	must(Tool{"show_candidate", "候補 1 棟の 2014・2024 年の写真（輪郭つき）を返す。candidate_id が空文字なら、条件に合う最大の候補", with(id), showCandidate})
+	must(Tool{"get_accuracy", "実測した建物抽出の精度を返す", nil, getAccuracy})
+	must(Tool{"focus_map", "地図を地区・候補に合わせる", with(id), focusMap(maxFocusIDs)})
+	must(Tool{"count_panels", "2024 年の写真でモデルが太陽光パネルを見つけた建物の数と、その区画の写真を返す（候補でない建物も数える）", slices.Clone(area), countPanels})
+	must(Tool{"show_help", "このアプリでできることと、聞き方の例を返す", nil, showHelp})
+	must(Tool{"refuse", "答えられない質問を断る", Arguments{enumArgument("topic", "断る理由の種類", refusalTopicKeys...)}, refuseTool})
 	return r
 }

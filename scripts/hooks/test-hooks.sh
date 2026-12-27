@@ -22,6 +22,8 @@ check "Stop: mock で 1 回目は止める"           block "$(echo '{"stop_hook
 check "Stop: mock でも stop_hook_active なら通す" pass  "$(echo '{"stop_hook_active": true}' | ./stop-check-llm.sh)"
 serve gemini
 check "Stop: gemini なら通す"                   pass  "$(echo '{}' | ./stop-check-llm.sh)"
+serve claude
+check "Stop: claude なら通す"                   pass  "$(echo '{}' | ./stop-check-llm.sh)"
 export LLM_HEALTH_URL=http://127.0.0.1:1/api/health
 check "Stop: api に届かなければ通す"             pass  "$(echo '{}' | ./stop-check-llm.sh)"
 # --- PreToolUse

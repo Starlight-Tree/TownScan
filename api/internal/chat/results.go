@@ -208,16 +208,25 @@ var refusalReasons = []string{"out_of_scope", "no_photo_period", "not_implemente
 // reasonNotExamined は、いまの解析結果では調べていないときの断りの理由。解析の記録を見てコードが決める（LLM には選ばせない）。
 const reasonNotExamined = "not_examined"
 
-// refusalTopics は、答え方をコードが固定する断り。topic があれば、LLM が書いた理由と文は使わない。
+// refusalTopics は、断る話題ごとの、理由と文。AI は話題を選ぶだけで、文はコードが決める（ADR 0022）。
 var refusalTopics = map[string]struct{ reason, message string }{
+	"other_place":  {"out_of_scope", "その場所は、解析した地区に含まれていません。対象はパリ南西の近郊の、解析した地区だけです。"},
+	"other_year":   {"no_photo_period", msgYear},
+	"demolished":   {"not_implemented", msgDisappear},
+	"satellite":    {"not_implemented", msgSatellite},
+	"forbidden":    {"out_of_scope", "その依頼には答えられません。"},
+	topicOther:     {"out_of_scope", msgChitchat},
 	"panel_sheets": {"out_of_scope", "太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。"},
 	"panel_growth": {"out_of_scope", "太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。"},
 }
 
 // refusalTopicKeys は、refusalTopics の鍵（ツールの定義に出す順）。
-var refusalTopicKeys = []string{"panel_sheets", "panel_growth"}
+var refusalTopicKeys = []string{"panel_sheets", "panel_growth", "other_place", "other_year", "demolished", "satellite", "forbidden", topicOther}
 
-// topicSuggestions は、refusalTopics の断りに添える聞き方の例。
+// topicOther は、ほかの話題に当たらない断り（天気・雑談など）。AI が何も選ばなかったときも、これにする。
+const topicOther = "other"
+
+// topicSuggestions は、パネルの話題の断りに添える聞き方の例（ほかの話題は defaultSuggestions）。
 var topicSuggestions = []string{"太陽光パネルのある建物は何棟？", "候補は何件ありますか？"}
 
 // topicArgs は、topic の断りの引数。知らない topic は ok=false。

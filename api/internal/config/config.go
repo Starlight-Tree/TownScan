@@ -1,6 +1,6 @@
 // Package config は、環境変数からの設定。名前・既定・検証は backend/app/config.py と同じ。
 //
-// 秘密（DB のパスワードは DATABASE_URL に、Gemini のキーは GEMINI_API_KEY に入る）は、表示・ログ・エラーに出さない。
+// 秘密（DB のパスワードは DATABASE_URL に、LLM の鍵は ANTHROPIC_API_KEY・GEMINI_API_KEY に入る）は、表示・ログ・エラーに出さない。
 // 秘密の型（Secret）は、fmt・ログ・JSON のどれで書いても伏せ字になる（値を取り出すのは Reveal だけ）。
 package config
 
@@ -9,12 +9,16 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 )
 
-// 実 LLM（Gemini）の既定のモデル。変えるときは GEMINI_MODEL で上書きする（docs/decisions/0003-llm-provider.md）
+// Claude の既定のモデル。変えるときは ANTHROPIC_MODEL で上書きする（docs/decisions/0022-claude-chat-model.md）
+const DefaultClaudeModel = "claude-haiku-5-5"
+
+// Gemini（手元だけ）の既定のモデル。変えるときは GEMINI_MODEL で上書きする（docs/decisions/0003-llm-provider.md）
 const DefaultGeminiModel = "gemini-3.5-flash-lite"
 
 // JWT の aud の既定（画面側の JWT_AUDIENCE と同じ値）
@@ -23,14 +27,14 @@ const DefaultAuthAudience = "townscan"
 // 既定の写真タイルの置き場
 const DefaultTilesDir = "/data/townscan/tiles"
 
-// SupportedLLMProviders は、LLM_PROVIDER に使える値。
-var SupportedLLMProviders = []string{"mock", "gemini"}
+// SupportedLLMProviders は、LLM_PROVIDER に使える値。auto は、鍵で決める（手元の既定。resolveProvider）。
+var SupportedLLMProviders = []string{"auto", "claude", "gemini", "mock"}
 
 // キーは HTTP ヘッダーに載せる。空白・改行・日本語が混ざると、値そのもの（=キー）を含む例外が出るので、先に形で止める
-var geminiKeyPattern = regexp.MustCompile(`^[\x21-\x7e]+$`)
+var keyPattern = regexp.MustCompile(`^[\x21-\x7e]+$`)
 
-// モデル名は URL の path に入る。`/`・`:`・`?` などを通さない
-var geminiModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+// モデル名は URL の path に入る（Gemini）。`/`・`:`・`?` などを通さない
+var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // Error は、設定が足りない・不正なとき（backend の ConfigError）。起動時に出して止める。メッセージに秘密の値は入れない。
 type Error struct{ Message string }
@@ -76,12 +80,17 @@ type Auth struct {
 type Config struct {
 	DatabaseURL Secret
 	TilesDir    string
+	// 使う LLM（claude・gemini・mock）。auto で決められなかったとき（鍵が無い）だけ auto のまま
 	LLMProvider string
+	// Cloud Run（本番）で動いているか（K_SERVICE）。本番では claude だけを使う
+	CloudRun bool
 	// nil = ログインは未設定（/api/me は 503。ほかの機能は影響を受けない）
 	Auth *Auth
-	// 実 LLM（Gemini。任意）。LLM_PROVIDER=gemini のときだけ使う
-	GeminiAPIKey Secret
-	GeminiModel  string
+	// 実 LLM の鍵とモデル。選んだ方だけを使う
+	AnthropicAPIKey Secret
+	ClaudeModel     string
+	GeminiAPIKey    Secret
+	GeminiModel     string
 }
 
 // Logf は、警告の出力先（log.Printf など）。nil なら出さない。
@@ -103,42 +112,69 @@ func Load(get func(string) string, logf Logf) (Config, error) {
 	if provider == "" {
 		provider = "mock"
 	}
-	model := pyStrip(get("GEMINI_MODEL"))
-	if model == "" {
-		model = DefaultGeminiModel
+	orDefault := func(name, def string) string {
+		if v := pyStrip(get(name)); v != "" {
+			return v
+		}
+		return def
 	}
-	return Config{
-		DatabaseURL:  Secret(dsn),
-		TilesDir:     tiles,
-		LLMProvider:  provider,
-		Auth:         authFromEnv(get, logf),
-		GeminiAPIKey: Secret(pyStrip(get("GEMINI_API_KEY"))),
-		GeminiModel:  model,
-	}, nil
+	c := Config{
+		DatabaseURL:     Secret(dsn),
+		TilesDir:        tiles,
+		LLMProvider:     provider,
+		CloudRun:        pyStrip(get("K_SERVICE")) != "",
+		Auth:            authFromEnv(get, logf),
+		AnthropicAPIKey: Secret(pyStrip(get("ANTHROPIC_API_KEY"))),
+		ClaudeModel:     orDefault("ANTHROPIC_MODEL", DefaultClaudeModel),
+		GeminiAPIKey:    Secret(pyStrip(get("GEMINI_API_KEY"))),
+		GeminiModel:     orDefault("GEMINI_MODEL", DefaultGeminiModel),
+	}
+	c.LLMProvider = c.resolveProvider()
+	return c, nil
 }
 
-// Validate は、起動時の検査（未対応の LLM_PROVIDER・gemini なのにキーが無い・形が不正）。キーの値は、どの文にも入れない。
-func (c Config) Validate() error {
-	supported := false
-	for _, p := range SupportedLLMProviders {
-		if c.LLMProvider == p {
-			supported = true
-		}
+// resolveProvider は、auto を、鍵で決める（StoreChat の手元と同じ順）: Claude の鍵があれば claude、無くて Gemini の無料キーがあれば gemini。
+// どちらも無ければ auto のまま（Validate が起動を止める。模擬には落とさない）。本番は、鍵に関わらず claude。
+func (c Config) resolveProvider() string {
+	switch {
+	case c.LLMProvider != "auto":
+		return c.LLMProvider
+	case c.CloudRun || c.AnthropicAPIKey != "":
+		return "claude"
+	case c.GeminiAPIKey != "":
+		return "gemini"
 	}
-	if !supported {
+	return "auto"
+}
+
+// Validate は、起動時の検査（未対応の LLM_PROVIDER・本番で claude 以外・鍵が無い・形が不正）。鍵の値は、どの文にも入れない。
+func (c Config) Validate() error {
+	if !slices.Contains(SupportedLLMProviders, c.LLMProvider) {
 		return errorf("LLM_PROVIDER=%s は未対応です。使えるのは %s です（既定は mock）", pyRepr(c.LLMProvider), strings.Join(SupportedLLMProviders, "・"))
 	}
-	if c.LLMProvider == "gemini" {
-		key := c.GeminiAPIKey.Reveal()
-		if key == "" {
-			return errorf("LLM_PROVIDER=gemini には GEMINI_API_KEY が要ります（Infisical に登録したなら infisical run 経由で api を作り直す。使わないなら .env に書く）")
-		}
-		if !geminiKeyPattern.MatchString(key) {
-			return errorf("GEMINI_API_KEY の形が正しくありません（空白・改行・全角文字を含まない 1 行の文字列にしてください）")
-		}
-		if !geminiModelPattern.MatchString(c.GeminiModel) {
-			return errorf("GEMINI_MODEL の形が正しくありません（英数字・ドット・ハイフン・アンダースコアだけ。例: gemini-3.5-flash-lite）")
-		}
+	if c.CloudRun && c.LLMProvider != "claude" {
+		return errorf("本番（Cloud Run）では LLM_PROVIDER=%s を使えません。使えるのは claude だけです", c.LLMProvider)
+	}
+	switch c.LLMProvider {
+	case "auto":
+		return errorf("LLM_PROVIDER=auto には、ANTHROPIC_API_KEY か GEMINI_API_KEY が要ります（Infisical に登録したなら infisical run 経由で api を作り直す。使わないなら .env に書く）")
+	case "claude":
+		return checkLLM("claude", "ANTHROPIC", c.AnthropicAPIKey, c.ClaudeModel, DefaultClaudeModel)
+	case "gemini":
+		return checkLLM("gemini", "GEMINI", c.GeminiAPIKey, c.GeminiModel, DefaultGeminiModel)
+	}
+	return nil
+}
+
+// checkLLM は、実 LLM の鍵とモデル名の形を確かめる。name は、環境変数の名前の頭（<name>_API_KEY・<name>_MODEL）。
+func checkLLM(provider, name string, key Secret, model, example string) error {
+	switch {
+	case key == "":
+		return errorf("LLM_PROVIDER=%s には %s_API_KEY が要ります（Infisical に登録したなら infisical run 経由で api を作り直す。使わないなら .env に書く）", provider, name)
+	case !keyPattern.MatchString(key.Reveal()):
+		return errorf("%s_API_KEY の形が正しくありません（空白・改行・全角文字を含まない 1 行の文字列にしてください）", name)
+	case !modelPattern.MatchString(model):
+		return errorf("%s_MODEL の形が正しくありません（英数字・ドット・ハイフン・アンダースコアだけ。例: %s）", name, example)
 	}
 	return nil
 }

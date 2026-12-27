@@ -132,7 +132,7 @@ func TestValidateRejectsUnsupportedProviders(t *testing.T) {
 		}
 	}
 	err := Config{LLMProvider: "openai"}.Validate()
-	want := "LLM_PROVIDER='openai' は未対応です。使えるのは mock・gemini です（既定は mock）"
+	want := "LLM_PROVIDER='openai' は未対応です。使えるのは auto・claude・gemini・mock です（既定は mock）"
 	if err == nil || err.Error() != want {
 		t.Errorf("message = %v\n期待 = %s", err, want)
 	}
@@ -328,6 +328,50 @@ func TestHTTPURLEdgeCases(t *testing.T) {
 	for _, in := range []string{"", "/", "http:///x", "http://:80", "mailto:a@b", "http://h:65536", "http://h:-1"} {
 		if got, good := httpURL(in); good {
 			t.Errorf("httpURL(%q) = %q は不正のはず", in, got)
+		}
+	}
+}
+
+// ---- どの LLM を使うか（auto・本番） ----
+
+func TestAutoPicksTheProviderFromTheKeys(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		env        map[string]string
+		want, fail string // fail は、起動を止める文の一部（空なら起動できる）
+	}{
+		{"手元: Claude の鍵があれば claude", map[string]string{"ANTHROPIC_API_KEY": "a", "GEMINI_API_KEY": "g"}, "claude", ""},
+		{"手元: Gemini の無料キーだけなら gemini", map[string]string{"GEMINI_API_KEY": "g"}, "gemini", ""},
+		{"手元: 鍵が無ければ、模擬に落とさず止まる", nil, "auto", "ANTHROPIC_API_KEY か GEMINI_API_KEY が要ります"},
+		{"本番: Claude の鍵で claude", map[string]string{"K_SERVICE": "s", "ANTHROPIC_API_KEY": "a"}, "claude", ""},
+		{"本番: Gemini のキーがあっても claude", map[string]string{"K_SERVICE": "s", "GEMINI_API_KEY": "g"}, "claude", "ANTHROPIC_API_KEY が要ります"},
+		{"本番: gemini の指定は止まる", map[string]string{"K_SERVICE": "s", "GEMINI_API_KEY": "g", "LLM_PROVIDER": "gemini"}, "gemini", "本番（Cloud Run）では LLM_PROVIDER=gemini を使えません"},
+		{"本番: 模擬の指定も止まる", map[string]string{"K_SERVICE": "s", "LLM_PROVIDER": "mock"}, "mock", "本番（Cloud Run）では LLM_PROVIDER=mock を使えません"},
+	} {
+		env := map[string]string{"LLM_PROVIDER": "auto"}
+		for k, v := range c.env {
+			env[k] = v
+		}
+		got := mustLoad(t, with(db, env))
+		err := got.Validate()
+		if got.LLMProvider != c.want || (c.fail == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), c.fail) {
+			t.Errorf("%s: %s・%v", c.name, got.LLMProvider, err)
+		}
+	}
+}
+
+func TestClaudeSettings(t *testing.T) {
+	claude := func(key, model string) Config {
+		return mustLoad(t, with(db, map[string]string{"LLM_PROVIDER": "claude", "ANTHROPIC_API_KEY": key, "ANTHROPIC_MODEL": model}))
+	}
+	if c := claude("k", ""); c.ClaudeModel != "claude-haiku-5-5" || c.Validate() != nil {
+		t.Errorf("既定 = %s・%v", c.ClaudeModel, c.Validate())
+	}
+	for _, c := range []struct{ key, model, want string }{
+		{"", "", "ANTHROPIC_API_KEY が要ります"}, {"secret key", "", "ANTHROPIC_API_KEY の形"}, {"k", "a/b", "ANTHROPIC_MODEL の形"},
+	} {
+		if err := claude(c.key, c.model).Validate(); err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "secret key") {
+			t.Errorf("%+v: %v", c, err)
 		}
 	}
 }

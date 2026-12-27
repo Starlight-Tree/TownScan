@@ -23,6 +23,9 @@ const (
 // msgPanelsNotExamined は、いまの解析結果がパネルを調べていないときの断り。0 棟と読まれないように言う。
 const msgPanelsNotExamined = "いまの解析結果では、太陽光パネルを調べていません。0 棟という意味ではありません。"
 
+// msgNoMatch は、AI が、解析した地区に無い市町村名を書いたときの断り（書かれた語は写さない）。
+const msgNoMatch = "該当するデータがありません。"
+
 // noDataMessage は、run が 1 つも無いときの断り（データの読み込み方の案内を含む）。
 const noDataMessage = "データがまだ読み込まれていません。python -m pipeline.load で、pipeline の出力を読み込んでください。"
 
@@ -93,7 +96,7 @@ func Render(r Result) string {
 	return "結果を表示します。"
 }
 
-// renderAlone は、実 LLM のとき、結果 1 件だけの回答で、LLM の文の代わりに使う本文（service.go）。LLM の文を使う型（比較・地図・使い方の表）は ok=false。
+// renderAlone は、実 LLM のときの、件数・一覧・写真・精度・パネルの数・お断りの本文（composeBrief）。ほかの型（比較・地図・使い方の表）は ok=false。
 func renderAlone(r Result) (text string, ok bool) {
 	switch v := r.(type) {
 	case CountResult:
@@ -114,7 +117,7 @@ func renderAlone(r Result) (text string, ok bool) {
 	return "", false
 }
 
-// composeBrief は、実 LLM の文が途中で終わっていて使えないときの本文。結果ごとの短い文を、つなぐ。
+// composeBrief は、実 LLM のときの本文。LLM の文は使わず、結果ごとの短い文を、つなぐ（ADR 0022）。
 // 模擬モデルの文（Compose）と違い、分類の名前と候補の ID を書かない。
 func composeBrief(results []Result) string {
 	var b strings.Builder

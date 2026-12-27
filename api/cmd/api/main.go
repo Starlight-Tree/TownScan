@@ -2,8 +2,8 @@
 //
 // 決定: docs/decisions/0005-api-in-go.md（API は Go、解析は Python）。振る舞いの正本は docs/spec-prototype.md §4.4。
 // いまあるのは読み取りのエンドポイント（/api/health・/api/areas・/api/candidates・/api/candidates.geojson・/api/candidates/{id}・/api/metrics）と、
-// 検出画像（/api/candidates/{id}/image。internal/imaging）、認証（/api/me。internal/auth）、チャット（POST /api/chat。模擬モデルと、
-// LLM_PROVIDER=gemini のときの実 LLM。internal/chat）。
+// 検出画像（/api/candidates/{id}/image。internal/imaging）、認証（/api/me。internal/auth）、チャット（POST /api/chat。実 LLM は Claude か Gemini。
+// 模擬モデルは検査だけ。internal/chat）。
 //
 // 使い方:
 //
@@ -27,6 +27,7 @@ import (
 
 	"townscan/api/internal/auth"
 	"townscan/api/internal/chat"
+	"townscan/api/internal/chat/claude"
 	"townscan/api/internal/config"
 	"townscan/api/internal/handlers"
 	"townscan/api/internal/httpx"
@@ -41,9 +42,9 @@ const (
 	// 上限を大きくしないのは、JSON を復号するとメモリーが本文の約 50 倍になるため（[{},{},…] のような本文は、要素 1 つ 3 バイトで map 1 つ・約 150 バイトになる）。
 	// 8 MiB だと 1 本の要求で約 400 MB、4 MiB なら約 200 MB。それでも要求を重ねられれば足りなくなるので、コンテナのメモリー上限は 1 GiB 以上にする（README の「チャット」）。
 	maxBodyBytes = 4 << 20
-	// 1 回の要求の全体の期限と、DB の statement_timeout。どちらも、チャットの Gemini の期限（chat.RequestDeadline = 27 秒）に合わせる。
+	// 1 回の要求の全体の期限と、DB の statement_timeout。どちらも、チャットの LLM の期限（chat.RequestDeadline = 27 秒）に合わせる。
 	// frontend の Next.js が /api/* を転送するときの待ちの既定は 30 秒なので、それより前に、API が（502・503 などで）応答できる。
-	// 要求の期限は、DB の問い合わせと Gemini への通信を、期限で打ち切る。DB の文は、期限を超えて走り続けない
+	// 要求の期限は、DB の問い合わせと LLM への通信を、期限で打ち切る。DB の文は、期限を超えて走り続けない
 	requestDeadline = chat.RequestDeadline
 	// 停止の合図から、処理中の応答を待つ時間
 	shutdownGrace = 10 * time.Second
@@ -100,9 +101,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 		return 2
 	}
 	defer st.Close()
-	// チャット。LLM_PROVIDER=gemini のときだけ、Gemini のキー・モデルを渡す。キーが無ければ、黙って模擬に落とさず、DB を待つ前に止まる
+	// チャット。選んだ LLM の鍵・モデルだけを渡す。鍵が無ければ、黙って模擬に落とさず、上の Validate が止める
 	chatCfg := chat.Config{Provider: cfg.LLMProvider}
-	if cfg.LLMProvider == "gemini" {
+	switch cfg.LLMProvider {
+	case "claude":
+		chatCfg.Claude = claude.New(cfg.AnthropicAPIKey, cfg.ClaudeModel)
+	case "gemini":
 		chatCfg.Gemini = chat.GeminiConfig{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel, Deadline: requestDeadline}
 	}
 	chatSvc, err := chat.New(st, chatCfg, logger.Printf)
@@ -147,7 +151,7 @@ func buildHandler(cfg config.Config, st handlers.Reader, chatSvc handlers.Chatte
 		History:     history,
 		Auth:        newAuthenticator(cfg, logf),
 		LLMProvider: cfg.LLMProvider,
-		GeminiModel: cfg.GeminiModel,
+		LLMModel:    llmModel(cfg),
 		TilesDir:    cfg.TilesDir,
 		Chat:        chatSvc,
 		Logf:        logf,
@@ -159,6 +163,17 @@ func buildHandler(cfg config.Config, st handlers.Reader, chatSvc handlers.Chatte
 		httpx.LimitBody(maxBodyBytes),
 		httpx.Timeout(requestDeadline),
 	)
+}
+
+// llmModel は、いま使うモデルの名前（/api/health が返す）。模擬なら空。
+func llmModel(cfg config.Config) string {
+	switch cfg.LLMProvider {
+	case "claude":
+		return cfg.ClaudeModel
+	case "gemini":
+		return cfg.GeminiModel
+	}
+	return ""
 }
 
 // newAuthenticator は、/api/me のログインの確認。ログインが未設定（cfg.Auth が nil）なら nil で、/api/me が 503 になるだけ（ほかの入口は影響を受けない）。

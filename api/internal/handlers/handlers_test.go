@@ -189,7 +189,7 @@ func TestHealthWithoutDataIsStillOK(t *testing.T) {
 
 func TestHealthShowsGeminiModelButNoKey(t *testing.T) {
 	fake := &fakeStore{}
-	h := New(Deps{Store: fake, LLMProvider: "gemini", GeminiModel: "gemini-3.5-flash-lite"})
+	h := New(Deps{Store: fake, LLMProvider: "gemini", LLMModel: "gemini-3.5-flash-lite"})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/health", nil))
 	want := `{"status":"ok","db":"ok","llm":"gemini","run":null,"counts":{"areas":0,"candidates":0,"buildings":0},"llm_model":"gemini-3.5-flash-lite"}`

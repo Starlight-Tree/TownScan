@@ -36,20 +36,20 @@ func answer(t *testing.T, s *Service, msgs ...Message) Reply {
 	return r
 }
 
-func TestNewAcceptsTheMockModelAndGeminiOnly(t *testing.T) {
+func TestNewAcceptsOnlyTheKnownProviders(t *testing.T) {
 	f := newFakeData()
-	if s, err := New(f, Config{Provider: "mock"}, nil); err != nil || s == nil || s.gemini != nil {
+	if s, err := New(f, Config{Provider: "mock"}, nil); err != nil || s == nil || s.ai != nil {
 		t.Fatalf("mock: %v", err)
 	}
 	// gemini は、キーがあれば作れる。無ければ、黙って模擬に落とさず、明確なエラーで止まる（キーは文に入れない）
-	if s, err := New(f, Config{Provider: "gemini", Gemini: GeminiConfig{APIKey: "k-secret-marker", Model: "m"}}, nil); err != nil || s.gemini == nil {
+	if s, err := New(f, Config{Provider: "gemini", Gemini: GeminiConfig{APIKey: "k-secret-marker", Model: "m"}}, nil); err != nil || s.ai == nil {
 		t.Errorf("gemini: %v", err)
 	}
 	_, err := New(f, Config{Provider: "gemini", Gemini: GeminiConfig{Model: "m"}}, nil)
 	if err == nil || !strings.Contains(err.Error(), "LLM_PROVIDER=gemini") || !strings.Contains(err.Error(), "GEMINI_API_KEY") {
 		t.Errorf("キー無しの gemini: %v", err)
 	}
-	for _, p := range []string{"", "openai", "Mock", "mock ", "GEMINI"} {
+	for _, p := range []string{"", "auto", "openai", "Mock", "mock ", "GEMINI", "Claude"} {
 		if _, err := New(f, Config{Provider: p, Gemini: GeminiConfig{APIKey: "k", Model: "m"}}, nil); err == nil {
 			t.Errorf("%q は受け付けないはず", p)
 		}

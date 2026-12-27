@@ -40,9 +40,9 @@ type Deps struct {
 	Store Reader
 	// /api/me のログインの確認。nil ならログインは未設定（/api/me は 503。ほかの入口は影響を受けない）。どの入口も、ログインを要求しない
 	Auth Authenticator
-	// /api/health が返す LLM の名前（"mock" か "gemini"）。GeminiModel は gemini のときだけ返す（キーは持たない）
+	// /api/health が返す LLM の名前（"claude"・"gemini"・"mock"）。LLMModel は、mock でないときだけ返す（鍵は持たない）
 	LLMProvider string
-	GeminiModel string
+	LLMModel    string
 	// 検出画像の写真タイルの置き場（TILES_DIR）。空なら、どの写真も無い扱い（404 tile_not_found）
 	TilesDir string
 	// POST /api/chat を行うもの。nil なら、このルートは作らない（chat.go）
@@ -160,8 +160,8 @@ type healthBody struct {
 
 func (a *api) health(w http.ResponseWriter, r *http.Request, _ httpx.Params) {
 	body := healthBody{Status: "ok", DB: "ok", LLM: a.d.LLMProvider}
-	if a.d.LLMProvider == "gemini" {
-		m := a.d.GeminiModel // モデル名は出してよい（キーは出さない）
+	if a.d.LLMProvider != "mock" {
+		m := a.d.LLMModel // モデル名は出してよい（鍵は出さない）
 		body.LLMModel = &m
 	}
 	// ヘルスチェックは、原因を問わず「DB が使えない」と返す

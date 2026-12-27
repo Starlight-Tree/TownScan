@@ -137,7 +137,7 @@ FROM generate_series(1, 200) AS n;
 
 ## 実装の内部の検査
 
-HTTP から見えない・実装の言語に依存する検査（例外の変換・ツールの登録表・JWKS の保持・設定の読み取り・Gemini の窓口の再試行と期限）は、契約に足さず、Go のテスト（`api/`。`go test -race`）が持つ。Gemini の検査は `api/internal/chat/gemini_test.go`・`api/cmd/api/gemini_test.go`（偽の Gemini は `net/http/httptest`）。契約は、実 API を呼ばない・`LLM_PROVIDER=mock` だけ。ローダー・スキーマ・スクリプトの検査は `pipeline/dbtests/`・`scripts/tests/`（`scripts/test-loader.sh`）。
+HTTP から見えない・実装の言語に依存する検査（例外の変換・ツールの登録表・JWKS の保持・設定の読み取り・Gemini の窓口の再試行と期限）は、契約に足さず、Go のテスト（`api/`。`go test -race`）が持つ。実 LLM の検査は `api/internal/chat/` の `ai_test.go`・`gemini_test.go`・`claude/claude_test.go` と `api/cmd/api/gemini_test.go`（偽のサーバーは `net/http/httptest`）。契約は、実 API を呼ばない・`LLM_PROVIDER=mock` だけ。ローダー・スキーマ・スクリプトの検査は `pipeline/dbtests/`・`scripts/tests/`（`scripts/test-loader.sh`）。
 
 ## ファイル
 

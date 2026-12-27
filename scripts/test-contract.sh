@@ -85,7 +85,7 @@ case "$TARGET" in
       local)
         target_build() {
           local out; out="$(mktemp -d "${TMPDIR:-/tmp}/townscan-contract-go.XXXXXX")"
-          docker run --rm --user "$(id -u):$(id -g)" --memory 1g --network none \
+          docker run --rm --user "$(id -u):$(id -g)" --memory 2g --network none \
             -e HOME=/tmp -e GOCACHE=/gocache -e GOMODCACHE=/gomod -e GOTOOLCHAIN=local -e GOPROXY=off -e CGO_ENABLED=0 \
             -v townscan-gomodcache:/gomod -v tsgo-gobuildcache:/gocache -v "$PWD/api:/src:ro" -v "$out:/out" -w /src \
             --entrypoint /usr/local/go/bin/go docunavi-dev build -trimpath -ldflags='-s -w' -o /out/api ./cmd/api \

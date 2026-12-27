@@ -18,9 +18,9 @@ import (
 )
 
 // 実 LLM（Gemini）の窓口: generateContent を呼ぶ HTTP のクライアント（再試行・期限・失敗の分類）。backend/app/chat/gemini_model.py の
-// GeminiClient・post_json・RequestBudget と同じ振る舞い。往復（function calling）の本体は gemini_model.go。
+// GeminiClient・post_json・RequestBudget と同じ振る舞い。道具を選ばせる本体は gemini_model.go。手元だけで使う（ADR 0022）。
 //
-// 失敗（キーが無効・429・5xx・タイムアウト・壊れた応答・往復やツール呼び出しの上限超過）は、模擬に黙って切り替えず、*LLMError にして返す
+// 失敗（キーが無効・429・5xx・タイムアウト・壊れた応答）は、模擬に黙って切り替えず、*LLMError にして返す
 // （API としては 502）。エラー・ログ・応答には、失敗の種類・HTTP の状態・Google が返した理由の定数（INVALID_ARGUMENT など）だけを持たせる。
 // キー・URL・質問や返答の本文・Google のエラー本文は、持たせない。キーは URL に付けず、ヘッダー（x-goog-api-key）で送る。
 //
@@ -64,10 +64,6 @@ const (
 	kindBlocked      = "blocked"
 	kindNoCandidates = "no_candidates"
 	kindEmptyContent = "empty_content"
-	kindEmptyText    = "empty_text"
-	kindNoToolCall   = "no_tool_call"
-	kindTooManyCalls = "too_many_tool_calls"
-	kindTooManyRound = "too_many_rounds"
 	kindBadFunction  = "invalid_function_call"
 )
 
@@ -166,7 +162,7 @@ func newGeminiClient(cfg GeminiConfig, logf func(string, ...any)) (*geminiClient
 		sleep:       sleepCtx,
 	}
 	if c.httpc == nil {
-		c.httpc = newHTTPClient()
+		c.httpc = NewHTTPClient()
 	} else { // 渡されたクライアントでも、リダイレクトは追わない（キーのヘッダーを別のホストへ送らない）
 		cp := *c.httpc
 		cp.CheckRedirect = noRedirect
@@ -186,9 +182,9 @@ func orDuration(d, def time.Duration) time.Duration {
 	return d
 }
 
-// newHTTPClient は、リダイレクトを追わない HTTP クライアント。追うと、キーのヘッダーを別のホストへ送ってしまう恐れがある
+// NewHTTPClient は、リダイレクトを追わない HTTP クライアント。追うと、キーのヘッダーを別のホストへ送ってしまう恐れがある
 // （3xx は、そのまま「http_error」の失敗になる）。待ちの上限は、呼び出しごとの context で付ける。環境のプロキシ設定は、標準のとおり使う（Python の urllib と同じ）。
-func newHTTPClient() *http.Client {
+func NewHTTPClient() *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	return &http.Client{
 		Transport:     tr,
@@ -297,16 +293,16 @@ func (c *geminiClient) postJSON(ctx context.Context, body map[string]any, timeou
 
 	resp, err := c.httpc.Do(req)
 	if err != nil {
-		return nil, transportFailure(ctx, err) // err には URL が入る。文は持ち越さない
+		return nil, TransportFailure(ctx, err) // err には URL が入る。文は持ち越さない
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-		return nil, httpFailure(resp.StatusCode, raw)
+		return nil, StatusFailure(resp.StatusCode, errorReason(raw))
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return nil, transportFailure(ctx, err)
+		return nil, TransportFailure(ctx, err)
 	}
 	if len(raw) > maxResponseBytes {
 		return nil, newLLMError(kindTooLarge, 0, "")
@@ -318,8 +314,8 @@ func (c *geminiClient) postJSON(ctx context.Context, body map[string]any, timeou
 	return parsed, nil
 }
 
-// transportFailure は、通信のエラーを、失敗の種類にする。クライアントが切ったとき（親の ctx の取り消し）は、そのエラー。
-func transportFailure(parent context.Context, err error) error {
+// TransportFailure は、通信のエラーを、失敗の種類にする。クライアントが切ったとき（親の ctx の取り消し）は、そのエラー。
+func TransportFailure(parent context.Context, err error) error {
 	if errors.Is(parent.Err(), context.Canceled) {
 		return context.Canceled
 	}
@@ -330,8 +326,8 @@ func transportFailure(parent context.Context, err error) error {
 	return newLLMError(kindNetwork, 0, "")
 }
 
-// httpFailure は、HTTP の失敗（2xx 以外）を、失敗の種類にする。本文は、Google の理由の定数（status と details の reason）だけを取る。
-func httpFailure(status int, raw []byte) *LLMError {
+// StatusFailure は、HTTP の失敗（2xx 以外）を、失敗の種類にする。reason は、相手が返した理由の定数（定数の形でなければ、残さない）。
+func StatusFailure(status int, reason string) *LLMError {
 	kind := kindHTTPError
 	switch {
 	case status == 401 || status == 403:
@@ -345,7 +341,7 @@ func httpFailure(status int, raw []byte) *LLMError {
 	case status >= 500:
 		kind = kindServer
 	}
-	return newLLMError(kind, status, errorReason(raw))
+	return newLLMError(kind, status, reason)
 }
 
 // errorReason は、Google のエラー本文から、理由の定数（status と details の reason）だけを取る。message は取らない。

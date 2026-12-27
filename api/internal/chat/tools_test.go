@@ -873,14 +873,16 @@ func TestDefaultRegistryHasTheSpecifiedTools(t *testing.T) {
 	if got := strings.Join(reg.Names(), " "); got != want {
 		t.Errorf("Names = %s", got)
 	}
-	schemas := reg.Schemas()
-	if len(schemas) != 9 {
-		t.Fatalf("Schemas = %d 件", len(schemas))
-	}
-	b := jsonOf(t, schemas)
-	for _, s := range []string{`"input_schema":{"properties":{},"type":"object"}`, `"maximum":50`, `"enum":["confirmed_new","existing_omission","uncertain"]`, `"required":["reason"]`} {
+	b := jsonOf(t, reg.Definitions())
+	for _, s := range []string{`"enum":["confirmed_new","existing_omission","uncertain","none"]`, "件数（1〜50）", `"Name":"refuse"`} {
 		if !strings.Contains(b, s) {
 			t.Errorf("定義に %s が無い: %s", s, b)
+		}
+	}
+	// 数の範囲は、形を固定する指定（strict）が受け付けないので、定義に入れない。解析の記録で決まる理由は、AI に選ばせない
+	for _, s := range []string{"minimum", "maximum", "not_examined"} {
+		if strings.Contains(b, s) {
+			t.Errorf("定義に %s がある: %s", s, b)
 		}
 	}
 	if _, ok := reg.Get("count_candidates"); !ok {
@@ -900,7 +902,7 @@ type untitledResult struct{}
 func TestRegistryAcceptsANewToolLater(t *testing.T) {
 	reg := DefaultRegistry(0)
 	tool := Tool{
-		Name: "gee_change_hint", Description: "衛星の変化の当たり（後から足す道具の例）", Parameters: objectSchema(map[string]any{}),
+		Name: "gee_change_hint", Description: "衛星の変化の当たり（後から足す道具の例）",
 		Handler: func(context.Context, *ToolContext, Args) (Result, error) {
 			return heatmapResult{"変化の当たり（例）"}, nil
 		},
@@ -911,7 +913,7 @@ func TestRegistryAcceptsANewToolLater(t *testing.T) {
 	if err := reg.Register(tool); err == nil || !strings.Contains(err.Error(), "既に登録されています") {
 		t.Errorf("同じ名前の 2 度目の登録は失敗: %v", err)
 	}
-	if !strings.Contains(strings.Join(reg.Names(), " "), "gee_change_hint") || !strings.Contains(jsonOf(t, reg.Schemas()), "gee_change_hint") {
+	if !strings.Contains(strings.Join(reg.Names(), " "), "gee_change_hint") || !strings.Contains(jsonOf(t, reg.Definitions()), "gee_change_hint") {
 		t.Error("足したツールが一覧に無い")
 	}
 	r, err := reg.Call(context.Background(), toolCtx(newFakeData()), "gee_change_hint", Args{})
