@@ -98,6 +98,16 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def pick_device(torch):
+    """使う GPU の (種類, 記録に残す名前)。NVIDIA を先に見て、無ければ Mac の GPU（MPS）。どちらも無ければ止める。"""
+    if torch.cuda.is_available():
+        return "cuda", torch.cuda.get_device_name(0)
+    if torch.backends.mps.is_available():
+        chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=True).stdout.strip()
+        return "mps", f"{chip} (MPS)"
+    raise RuntimeError("GPU が無い。NVIDIA の GPU か、Mac の GPU がある所で実行する")
+
+
 def _matches(path, nbytes, sha256):
     return Path(path).is_file() and Path(path).stat().st_size == nbytes and sha256_file(path) == sha256
 

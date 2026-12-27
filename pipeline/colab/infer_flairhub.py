@@ -79,14 +79,7 @@ def colab_source(part, split="val"):
     )
 
 
-def pick_device(torch):
-    """使う GPU の (種類, 記録に残す名前)。NVIDIA を先に見て、無ければ Mac の GPU（MPS）。どちらも無ければ止める。"""
-    if torch.cuda.is_available():
-        return "cuda", torch.cuda.get_device_name(0)
-    if torch.backends.mps.is_available():
-        chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=True).stdout.strip()
-        return "mps", f"{chip} (MPS)"
-    raise RuntimeError("GPU が無い。NVIDIA の GPU か、Mac の GPU がある所で実行する")
+pick_device = base.pick_device
 
 
 def on_cpu(forward):

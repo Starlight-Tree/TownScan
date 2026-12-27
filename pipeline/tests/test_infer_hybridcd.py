@@ -76,6 +76,13 @@ def test_app_photos_are_only_for_the_pairs_of_val():
         hy.colab_source("infer", photos={**PHOTOS, "dataset": {"sha256": inf.TEST_DATASET["sha256"]}})
 
 
+def test_app_areas_are_kept_apart_from_the_pairs_of_fotbcd():
+    areas = {**PHOTOS, "areas": ["z18-132739-90287"], "dataset": {"name": "TownScan", "split": "app"}}
+    assert hy.job_of("val", areas) == (hy.PHOTOS_TAR, f"{hy.OUT_DIR}_areas", {"ign_tiles": None})
+    with pytest.raises(ValueError):
+        hy.job_of("test", areas)
+
+
 def test_a_tar_that_differs_from_its_record_is_not_used(tmp_path, monkeypatch, capsys):
     tar = tmp_path / "photos.tar"
     monkeypatch.setattr(hy, "PHOTOS_TAR", str(tar))
@@ -86,6 +93,21 @@ def test_a_tar_that_differs_from_its_record_is_not_used(tmp_path, monkeypatch, c
             hy.run_part("data", photos=PHOTOS)
     hy.run_part("data", photos={**PHOTOS, "sha256": inf.sha256_file(tar)})
     assert capsys.readouterr().out.startswith("DATA {")
+
+
+@pytest.mark.parametrize("have, installs", [(hy.TIMM_VERSION, 0), ("1.0.12", 1), (None, 1)])
+def test_timm_is_installed_only_when_the_version_differs(monkeypatch, have, installs):
+    calls = []
+    monkeypatch.setattr(hy, "_installed", lambda _: have)
+    monkeypatch.setattr(hy.subprocess, "run", lambda command, **_: calls.append(command[-1]))
+    monkeypatch.setattr(hy.base, "download", lambda *_, **__: None)
+    monkeypatch.setattr(hy, "_load_predict", lambda: (None, {}))
+    hy.run_part("setup")
+    assert calls == [f"timm=={hy.TIMM_VERSION}"] * installs
+
+
+def test_a_missing_package_has_no_version():
+    assert hy._installed("no-such-package-townscan") is None
 
 
 def test_downloads_are_pinned():

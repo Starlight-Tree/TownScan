@@ -1,4 +1,4 @@
-"""FOTBCD に、変化を直接見つけるモデル（HybridSiam-CD）をかけて、変化の確率を保存する（Colab の T4 で実行する）。
+"""FOTBCD に、変化を直接見つけるモデル（HybridSiam-CD）をかけて、変化の確率を保存する（NVIDIA の GPU か、Mac の GPU で実行する）。
 
 今の方式（前後の写真で別々に建物を見つけて比べる）と比べる試し。アプリの推論は変えていない。
 モデル: FOTBCD の作者の基準モデル（github abdelpy/FOTBCD-datasets。コードは MIT）。土台は DINOv3（衛星写真版の ViT-L）と ResNet34。
@@ -12,12 +12,14 @@
 出力: <条件>/{番号}_change_512.npy（float16）と <条件>/meta.json。
 アプリの写真（IGN の配信タイル）で測るときは、組の升目に並べ直した画像の tar（fotbcd_tiles --photos）を Colab へ送り、
 その記録を colab_source(PART, photos=記録) で渡す。条件は ign_tiles の 1 つ（拡大は、並べ直すときに済んでいる）。val だけ。
+アプリの地区そのもの（正解は無い）は、記録に areas（番号の順の地区 id）を入れて渡す。FOTBCD の組とは、出力の置き場と記録の dataset を分ける。
 
 PART は setup・data・infer（流れは infer_flairhub.py と同じ。実行役は colab_source(PART) の文字列を実行する）。
 先頭に行が付くので、このファイルでは from __future__ を使わない。
 test は 1 回だけ使う（ADR 0015）。colab_source(PART, "test") と書いたときだけ動く（条件は infer_fotbcd.py と同じ）。
 """
 
+import importlib.metadata
 import importlib.util
 import io
 import json
@@ -65,6 +67,8 @@ def job_of(split="val", photos=None):
     if photos is None:
         tar_path, out_dir, _ = base.work_paths(split, OUT_DIR, "")  # 詰める処理は無い（実行役が持ち帰る）
         return tar_path, out_dir, CONDITIONS
+    if split == "val" and "areas" in photos:
+        return PHOTOS_TAR, f"{OUT_DIR}_areas", {photos["condition"]: None}
     if split != "val" or photos["dataset"]["sha256"] != dataset["sha256"]:
         raise ValueError("アプリの写真で測るのは、val の組だけ")
     return PHOTOS_TAR, f"{OUT_DIR}_photos", {photos["condition"]: None}
@@ -186,14 +190,21 @@ def write_meta(out_dir, environment, total, dataset=base.DATASET, *, conditions=
         )
 
 
+def _installed(package):
+    """入っている版。無ければ None。"""
+    try:
+        return importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def _load_predict():
-    """T4 にモデルを読み込んで、predict と、記録する実行環境を返す。"""
+    """GPU にモデルを読み込んで、predict と、記録する実行環境を返す。"""
     import numpy as np
     import timm
     import torch
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("GPU が無い。T4 のランタイムで実行する")
+    device, device_name = base.pick_device(torch)
     if timm.__version__ != TIMM_VERSION:
         raise RuntimeError(f"版が違う: timm {timm.__version__}。新しいランタイムで PART=setup から実行する")
     for path, spec in ((CODE_PATH, CODE), (WEIGHTS_PATH, WEIGHTS)):
@@ -206,17 +217,17 @@ def _load_predict():
     model = code.HybridChangeDetector(encoder_name=ENCODER, pretrained=False)
     checkpoint = torch.load(WEIGHTS_PATH, map_location="cpu", weights_only=True)
     model.load_state_dict(checkpoint.get("model", checkpoint), strict=True)
-    model.to("cuda").eval()
+    model.to(device).eval()
 
     def tensor(tiles):
-        return torch.from_numpy(np.ascontiguousarray(tiles.transpose(0, 3, 1, 2))).to("cuda")
+        return torch.from_numpy(np.ascontiguousarray(tiles.transpose(0, 3, 1, 2))).to(device)
 
     def predict(before, after):
-        with torch.no_grad(), torch.amp.autocast("cuda"):  # 作者の評価と同じ半精度
+        with torch.no_grad(), torch.amp.autocast("cuda", enabled=device == "cuda"):  # 作者の評価と同じ半精度。Mac は、ふつうの精度
             logits = model(tensor(before), tensor(after))
         return torch.sigmoid(logits.float())[:, 0].cpu().numpy()
 
-    environment = {"torch": torch.__version__, "timm": timm.__version__, "device": torch.cuda.get_device_name(0)}
+    environment = {"torch": torch.__version__, "timm": timm.__version__, "device": device_name}
     return predict, environment
 
 
@@ -224,7 +235,8 @@ def run_part(part, split="val", photos=None):
     dataset = base.dataset_of(split)
     tar_path, out_dir, conditions = job_of(split, photos)
     if part == "setup":
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", f"timm=={TIMM_VERSION}"], check=True)
+        if _installed("timm") != TIMM_VERSION:  # Mac では、専用のフォルダに入れた物を先に見せるので、入れ直さない
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", f"timm=={TIMM_VERSION}"], check=True)
         code_url = f"https://raw.githubusercontent.com/{CODE['repo']}/{CODE['revision']}/{CODE['file']}"
         base.download(code_url, CODE_PATH, nbytes=CODE["bytes"], sha256=CODE["sha256"])
         # confirm=t は、大きいファイルをブラウザで取るときの「ウイルスを調べられない」の確認に当たる（中身はハッシュで照合する）
@@ -241,6 +253,8 @@ def run_part(part, split="val", photos=None):
     elif part == "infer":
         predict, environment = _load_predict()
         result = run_infer(tar_path, out_dir, predict, conditions=conditions)
+        if photos is not None and "areas" in photos:
+            dataset = photos["dataset"]
         if result["remaining"] == 0:
             write_meta(out_dir, environment, result["total"], dataset, conditions=conditions, photos=photos)
         print("INFER", json.dumps(result))
