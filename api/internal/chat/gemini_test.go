@@ -809,7 +809,7 @@ func TestGeminiChoosesOneToolInOneCall(t *testing.T) {
 	if got := jsonOf(t, req.Body["toolConfig"]); got != `{"functionCallingConfig":{"mode":"ANY"}}` {
 		t.Errorf("toolConfig = %s", got)
 	}
-	if got := jsonOf(t, req.Body["systemInstruction"]); got != jsonOf(t, map[string]any{"parts": []any{map[string]any{"text": Instructions(newFakeData().areas)}}}) {
+	if got := jsonOf(t, req.Body["systemInstruction"]); got != jsonOf(t, map[string]any{"parts": []any{map[string]any{"text": Instructions(newFakeData().areas, store.Run{})}}}) {
 		t.Errorf("指示文が違う: %s", got)
 	}
 }

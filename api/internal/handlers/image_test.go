@@ -83,6 +83,7 @@ func imgTester(t *testing.T, fake *fakeStore, tilesDir string) *tester {
 func imgTilesDir(t *testing.T) string {
 	dir := t.TempDir()
 	imgWriteTile(t, dir, 2014, 50)
+	imgWriteTile(t, dir, 2018, 100)
 	imgWriteTile(t, dir, 2024, 200)
 	return dir
 }
@@ -142,6 +143,7 @@ func TestImageYearAndSizeFollowTheQuery(t *testing.T) {
 		wantBlue uint32
 	}{
 		{"?year=2024", 512, 200},
+		{"?year=2018", 512, 100},
 		{"?year=2014&size=64", 64, 50},
 		{"?year=2014&size=1024", 1024, 50},
 		{"?size=100&year=2024", 100, 200},
@@ -176,13 +178,13 @@ func TestImageValidationComesFirstAndNamesTheParameter(t *testing.T) {
 		where string
 	}{
 		{"year が無い", imgURL(""), `[{"loc":["query","year"],"msg":"Field required"}]`, "query.year"},
-		{"year が空", imgURL("?year="), `[{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"}]`, "query.year"},
-		{"year が 2017", imgURL("?year=2017"), `[{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"}]`, "query.year"},
-		{"year が 2025", imgURL("?year=2025"), `[{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"}]`, "query.year"},
-		{"year の末尾に空白", imgURL("?year=2014%20"), `[{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"}]`, "query.year"},
-		{"year の先頭に 0", imgURL("?year=02018"), `[{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"}]`, "query.year"},
-		{"year にパス", imgURL("?year=2014/../../etc/passwd"), `[{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"}]`, "query.year"},
-		{"year に NUL", imgURL("?year=2014%00"), `[{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"}]`, "query.year"},
+		{"year が空", imgURL("?year="), `[{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"}]`, "query.year"},
+		{"year が 2017", imgURL("?year=2017"), `[{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"}]`, "query.year"},
+		{"year が 2025", imgURL("?year=2025"), `[{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"}]`, "query.year"},
+		{"year の末尾に空白", imgURL("?year=2014%20"), `[{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"}]`, "query.year"},
+		{"year の先頭に 0", imgURL("?year=02018"), `[{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"}]`, "query.year"},
+		{"year にパス", imgURL("?year=2014/../../etc/passwd"), `[{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"}]`, "query.year"},
+		{"year に NUL", imgURL("?year=2014%00"), `[{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"}]`, "query.year"},
 		{"size が 63", imgURL("?year=2014&size=63"), `[{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"}]`, "query.size"},
 		{"size が 1025", imgURL("?year=2014&size=1025"), `[{"loc":["query","size"],"msg":"Input should be less than or equal to 1024"}]`, "query.size"},
 		{"size が整数でない", imgURL("?year=2014&size=abc"), `[{"loc":["query","size"],"msg":"Input should be a valid integer, unable to parse string as an integer"}]`, "query.size"},
@@ -191,7 +193,7 @@ func TestImageValidationComesFirstAndNamesTheParameter(t *testing.T) {
 		{"候補の ID の形", "/api/candidates/c-1-2/image?year=2014", `[{"loc":["path","candidate_id"],"msg":"String should match pattern '^c-[0-9]{1,7}-[0-9]{1,7}-[0-9]{1,7}$'"}]`, "path.candidate_id"},
 		// 複数の誤りは、宣言の順（候補の ID → year → size）に全部並ぶ。message は先頭のもの
 		{"全部不正", "/api/candidates/x/image?year=1&size=1",
-			`[{"loc":["path","candidate_id"],"msg":"String should match pattern '^c-[0-9]{1,7}-[0-9]{1,7}-[0-9]{1,7}$'"},{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"},{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"}]`,
+			`[{"loc":["path","candidate_id"],"msg":"String should match pattern '^c-[0-9]{1,7}-[0-9]{1,7}-[0-9]{1,7}$'"},{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"},{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"}]`,
 			"path.candidate_id"},
 	}
 	for _, c := range cases {
@@ -488,7 +490,7 @@ func TestImagePanelsArgument(t *testing.T) {
 	tt := imgTester(t, withPanel(panelRun()), dir)
 	tt.wantJSON(tt.get("/api/candidates/x/image?panels=1&size=1&year=1"), 422, jsonCT, imgValidationHead+`"引数が不正です（path.candidate_id）","details":[`+
 		`{"loc":["path","candidate_id"],"msg":"String should match pattern '^c-[0-9]{1,7}-[0-9]{1,7}-[0-9]{1,7}$'"},`+
-		`{"loc":["query","year"],"msg":"Input should be '2014' or '2024'"},{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"},`+wrong+`]}}`)
+		`{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"},{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"},`+wrong+`]}}`)
 }
 
 // 候補の詳細の images の URL（/api/candidates/{id}）が指す先は、この API で読める

@@ -63,6 +63,9 @@ func candidate(id, areaID, areaName, class string, area float64) store.Candidate
 }
 
 // newFakeData は、契約の検査の合成データと同じ内容（パネルは、合成町 2 棟〔うち 1 棟が候補〕・試験町 1 棟・仮想町 0 棟。合成町と試験町の境に 1 組）。
+// midRun は、間の年を調べた解析結果。
+func midRun() store.Run { return store.Run{MidYears: []int{2018, 2021}} }
+
 func newFakeData() *fakeData {
 	f := &fakeData{run: syntheticRun()}
 	f.run.Panels = &store.Panels{Model: "synthetic-panels", Split: [][2]string{{a1, a2}}}

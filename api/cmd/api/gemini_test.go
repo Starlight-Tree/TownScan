@@ -129,7 +129,7 @@ func TestGeminiChatEndToEnd(t *testing.T) {
 		toolCall("count_candidates", map[string]any{"cls": "confirmed_new"}))
 	status, body := s.chat(t, "新規出現の候補は何件ありますか？")
 	// 本文は、結果から組み立てた文
-	if status != 200 || !strings.HasPrefix(body, `{"message":{"role":"assistant","content":"モデルが 2024 年の写真だけで見つけた候補は 1 件です（候補は全部で 2 件）。`) ||
+	if status != 200 || !strings.HasPrefix(body, `{"message":{"role":"assistant","content":"モデルが 2014 年の写真では見つけていない候補は 1 件です（候補は全部で 2 件）。`) ||
 		!strings.Contains(body, `"results":[{"type":"count",`) ||
 		!strings.Contains(body, `"total":1,`) || !strings.HasSuffix(body, `"tool_calls":[{"name":"count_candidates","args":{"cls":"confirmed_new"}}]}}`) {
 		t.Errorf("%d %s", status, body)

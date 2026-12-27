@@ -38,7 +38,7 @@ func TestRenderCount(t *testing.T) {
 		want string
 	}{
 		{"全分類", Args{}, "新しく建ったか、建て替わった可能性がある建物の候補は 9 件です。解析した 3 区画（各約 100 m 四方）のすべてにあり、どの区画も 3 件です。"},
-		{"1 地区・1 分類", Args{AreaIDs: []string{a1}, Cls: "confirmed_new"}, "合成町で、モデルが 2024 年の写真だけで見つけた候補は 1 件です（候補は全部で 3 件）。対象は、約 100 m 四方の区画です。"},
+		{"1 地区・1 分類", Args{AreaIDs: []string{a1}, Cls: "confirmed_new"}, "合成町で、モデルが 2014 年の写真では見つけていない候補は 1 件です（候補は全部で 3 件）。対象は、約 100 m 四方の区画です。"},
 		{"未判定だけ", Args{Cls: "uncertain"}, "判定できていない候補は 2 件です（候補は全部で 9 件）。解析した 3 区画（各約 100 m 四方）のうち 2 区画にあり、どの区画も 1 件です。"},
 		{"0 件", Args{AreaIDs: []string{a3}, Cls: "uncertain"}, "仮想町で、判定できていない候補はありません。対象は、約 100 m 四方の区画です。"},
 	} {
@@ -149,7 +149,7 @@ func TestRenderCountWithPanels(t *testing.T) {
 	// 分類つき（ツールの結果から）。分類で絞る前の全体（overall）は、本文に書かない
 	f := newFakeData()
 	got := Render(callTool(t, f, "count_candidates", Args{Cls: "confirmed_new", WithPanels: true}))
-	if want := "モデルが 2024 年の写真だけで見つけた候補 4 件のうち、" + found + " 1 件です。解析した 3 区画（各約 100 m 四方）のうち、1 区画にあります。" + doubt; got != want {
+	if want := "モデルが 2014 年の写真では見つけていない候補 4 件のうち、" + found + " 1 件です。解析した 3 区画（各約 100 m 四方）のうち、1 区画にあります。" + doubt; got != want {
 		t.Errorf("分類つき\n got  %s\n want %s", got, want)
 	}
 }
@@ -249,7 +249,7 @@ func TestRenderListBrief(t *testing.T) {
 		{TableResult{Total: 7, Shown: 7, Filter: &FilterInfo{Scope: "試験町"}}, "試験町で、新しく建ったか、建て替わった可能性がある建物の候補は 7 件です。"},
 		{TableResult{Total: 1234, Shown: 10, Filter: &FilterInfo{Scope: "全地区"}}, "新しく建ったか、建て替わった可能性がある建物の候補は 1,234 件です。一覧は、面積の大きい順の 10 件です。"},
 		{TableResult{Filter: &FilterInfo{Scope: "仮想町", Cls: "uncertain"}}, "仮想町で、判定できていない候補はありません。"},
-		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Cls: "confirmed_new"}}, "モデルが 2024 年の写真だけで見つけた候補は 2 件です。"},
+		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Cls: "confirmed_new"}}, "モデルが 2014 年の写真では見つけていない候補は 2 件です。"},
 		// パネルがある候補だけ
 		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Scope: "試験町", WithPanels: true}}, "試験町で、新しく建ったか、建て替わった可能性がある建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 2 件です。" +
 			"見まちがいや見落としがありえます（検出の正しさは測っていません）。"},
@@ -348,7 +348,7 @@ func TestRenderRefusalIsTheMessageAndComposeJoinsInOrder(t *testing.T) {
 		results = append(results, r)
 	}
 	want := Render(results[0]) + Render(results[1])
-	if got := Compose(results); got != want || !strings.HasPrefix(got, "モデルが 2024 年の写真だけで見つけた候補は 4 件です") || !strings.HasSuffix(got, "と聞けます。") {
+	if got := Compose(results); got != want || !strings.HasPrefix(got, "モデルが 2014 年の写真では見つけていない候補は 4 件です") || !strings.HasSuffix(got, "と聞けます。") {
 		t.Errorf("Compose = %s", got)
 	}
 	if got := Compose(nil); got != "" {

@@ -148,6 +148,13 @@ type Run struct {
 	CreatedAt time.Time
 	Model     string  // NULL は ""
 	Panels    *Panels // パネルを調べていない解析結果は nil（0 棟とは違う。panels の表の行の数では見分けられない）
+	MidYears  []int   // 間の年（仕様 §5.2。古い順）。調べていない解析結果は nil
+}
+
+// PhotoYears は、候補 1 棟の写真を見せる年（古い順）。間の年を調べた解析結果では、間の年も入る。
+func (r Run) PhotoYears() []int {
+	years := append([]int{photoYears[0]}, r.MidYears...)
+	return append(years, photoYears[1:]...)
 }
 
 // Panels は、解析の記録（runs.params の panels。仕様 §5.1）のうち、API が使う分。
@@ -231,6 +238,17 @@ type Candidate struct {
 	Panel    *CandidatePanel // 結びついたパネル。無ければ nil（調べていない解析結果でも nil）
 }
 
+// FirstYear は、モデルが最初に見つけた年（根拠の first_year。仕様 §5.2）。間の年を調べていないか、決められない候補では 0。
+func (c Candidate) FirstYear() int {
+	var e struct {
+		FirstYear int `json:"first_year"`
+	}
+	if json.Unmarshal(c.Evidence, &e) != nil {
+		return 0
+	}
+	return e.FirstYear
+}
+
 // CandidatePanel は、候補に結びついたパネル。Geometry は、GeoJSON の Polygon か MultiPolygon（写真の枠に使う）。
 type CandidatePanel struct {
 	AreaM2   pyjson.Float    `json:"area_m2"`
@@ -294,9 +312,9 @@ func (s *Store) CurrentRun(ctx context.Context) (*Run, error) {
 	defer c.Release()
 	var r Run
 	var model *string
-	var panels json.RawMessage
-	err = c.QueryRow(ctx, "SELECT run_id, kind, created_at, model, params->'panels' FROM runs ORDER BY created_at DESC, run_id DESC LIMIT 1").
-		Scan(&r.RunID, &r.Kind, &r.CreatedAt, &model, &panels)
+	var panels, midYears json.RawMessage
+	err = c.QueryRow(ctx, "SELECT run_id, kind, created_at, model, params->'panels', params->'mid_years'->'years' FROM runs ORDER BY created_at DESC, run_id DESC LIMIT 1").
+		Scan(&r.RunID, &r.Kind, &r.CreatedAt, &model, &panels, &midYears)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -309,6 +327,11 @@ func (s *Store) CurrentRun(ctx context.Context) (*Run, error) {
 	if panels != nil {
 		if err := json.Unmarshal(panels, &r.Panels); err != nil {
 			return nil, fmt.Errorf("store: 解析の記録（params.panels）を読めません: %w", err)
+		}
+	}
+	if midYears != nil {
+		if err := json.Unmarshal(midYears, &r.MidYears); err != nil {
+			return nil, fmt.Errorf("store: 解析の記録（params.mid_years）を読めません: %w", err)
 		}
 	}
 	return &r, nil

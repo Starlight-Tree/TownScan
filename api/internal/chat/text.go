@@ -17,8 +17,12 @@ const (
 	msgSatellite = "衛星による「変化の当たり」は未実装です。いま答えられるのは、空中写真から棟ごとに見つけた候補の件数・一覧・写真の見比べ、太陽光パネルを見つけた建物の数、精度です。"
 	msgDisappear = "取り壊し・減少（2014 年にあって 2024 年に無い建物）は調べていません。" +
 		"このアプリが答えるのは、2024 年の写真で見つけた建物の候補だけです。"
-	msgYear = "写真があるのは 2014 年と 2024 年だけです。それ以外の年（2025 年以降を含む）の棟の確認はできません。"
 )
+
+// yearMessage は、写真が無い年の質問の断り。years は、写真がある年（store.Run.PhotoYears）。
+func yearMessage(years []int) string {
+	return "写真があるのは " + yearsText(years) + "だけです。それ以外の年（2025 年以降を含む）の棟の確認はできません。"
+}
 
 // msgPanelsNotExamined は、いまの解析結果がパネルを調べていないときの断り。0 棟と読まれないように言う。
 const msgPanelsNotExamined = "いまの解析結果では、太陽光パネルを調べていません。0 棟という意味ではありません。"
@@ -157,7 +161,7 @@ const maxNamedAreas = 3
 
 // countSubjects は、分類を指定した件数の呼び名。分類の名前は本文に出さず、何の条件かは分かるように、モデルが確認した事実で言う。
 var countSubjects = map[string]string{
-	store.ClassConfirmedNew:     "モデルが 2024 年の写真だけで見つけた候補",
+	store.ClassConfirmedNew:     "モデルが 2014 年の写真では見つけていない候補",
 	store.ClassExistingOmission: "建て替わった可能性がある建物の候補",
 	store.ClassUncertain:        "判定できていない候補",
 }
@@ -390,7 +394,11 @@ func renderCompareBrief(r CompareResult) string {
 }
 
 func renderDetectionImage(r DetectionImageResult) string {
-	return fmt.Sprintf("候補 %s の写真を、%d 年と %d 年で並べます。%s", r.CandidateID, r.Images[0].Year, r.Images[1].Year, r.Caption)
+	years := make([]int, len(r.Images))
+	for i, img := range r.Images {
+		years[i] = img.Year
+	}
+	return fmt.Sprintf("候補 %s の写真を、%sで並べます。%s", r.CandidateID, yearsText(years), r.Caption)
 }
 
 // renderAccuracyBrief は、精度の結果 1 件だけの回答の本文（実 LLM のとき。service.go）。

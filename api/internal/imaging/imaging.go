@@ -5,7 +5,7 @@
 // 候補がタイルの縁にあるときは、正方形のまま、タイルの内側へずらす（外側を埋めた画素を作らない）。
 //
 // 安全の決まり（テストで確かめる）:
-//   - 年は許可リスト（2014・2024）だけ。タイルのパスは、DB の整数 x・y と許可済みの年からだけ作る（利用者の文字列を使わない）
+//   - 年は許可リスト（Years）だけ。タイルのパスは、DB の整数 x・y と許可済みの年からだけ作る（利用者の文字列を使わない）
 //   - 解決したパス（シンボリックリンクを辿った先）が TILES_DIR の外なら読まない。開くときも os.Root で TILES_DIR の中に閉じ込める
 //   - ファイルの大きさ・画像の寸法を、復号の前に上限で止める（巨大な画像でメモリーを食わない）。同時に作る数にも上限がある
 //   - 応答・ログに、パス・環境の詳細を出さない（TileError の Reason は固定の文だけ）
@@ -62,8 +62,8 @@ const (
 // pngEncoder は、応答の PNG の符号化（上の説明のとおり BestSpeed。状態を持たないので、同時に使ってよい）。
 var pngEncoder = png.Encoder{CompressionLevel: png.BestSpeed}
 
-// Years は、写真の年の許可リスト。
-var Years = []int{2014, 2024}
+// Years は、写真の年の許可リスト。どの年を見せるかは、解析結果で決まる（store.Run.PhotoYears）。
+var Years = []int{2014, 2018, 2021, 2024}
 
 // Ref は、候補の写真 1 枚の URL（詳細 API の images と、チャットの写真の結果）。
 type Ref struct {
@@ -71,10 +71,10 @@ type Ref struct {
 	URL  string `json:"url"`
 }
 
-// Refs は、候補の写真の URL を、年（Years）の順に並べたもの。大きさは DefaultSize。
-func Refs(candidateID string) []Ref {
-	refs := make([]Ref, 0, len(Years))
-	for _, y := range Years {
+// Refs は、候補の写真の URL を、years の順に並べたもの。大きさは DefaultSize。
+func Refs(candidateID string, years []int) []Ref {
+	refs := make([]Ref, 0, len(years))
+	for _, y := range years {
 		refs = append(refs, Ref{Year: y, URL: fmt.Sprintf("/api/candidates/%s/image?year=%d&size=%d", candidateID, y, DefaultSize)})
 	}
 	return refs

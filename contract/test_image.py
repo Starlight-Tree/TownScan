@@ -176,7 +176,7 @@ def test_size_out_of_range_or_not_an_integer_is_422(api, size):
 
 
 @pytest.mark.parametrize("year", [2017, 2019, 2020, 2025, 0, -1, "abc", "", "2014/../../etc/passwd", "../2014", "2014.0", " 2014", "02018", "1e3", "2014 "])
-def test_year_must_be_exactly_2014_or_2024(api, year):
+def test_year_must_be_one_of_the_photo_years(api, year):
     assert_validation_error(fetch(api, year=year), "query", "year")
 
 

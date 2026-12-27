@@ -385,8 +385,8 @@ func (a *api) candidateDetail(w http.ResponseWriter, r *http.Request, p httpx.Pa
 		Geometry:       cand.Geometry,
 		ExplanationKey: cand.Reason,
 		Explanation:    store.Explanation(cand.Reason),
-		Images:         imaging.Refs(cand.ID),
-		Provenance:     store.CandidateProvenance(*run),
+		Images:         imaging.Refs(cand.ID, run.PhotoYears()),
+		Provenance:     store.CandidatePhotoProvenance(*run, ""),
 	}
 	if run.Panels != nil {
 		detail.Panel = &cand.Panel

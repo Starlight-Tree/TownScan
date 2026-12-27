@@ -43,7 +43,7 @@ func TestTheReplyIsAlwaysWrittenByCode(t *testing.T) {
 		{"比較（同じ件数の地区は並べる）", "compare_areas", `{` + none + `}`,
 			"新しく建ったか、建て替わった可能性がある建物の候補が最も多いのは、仮想町・合成町・試験町の各 3 件です。"},
 		{"比較（分類の指定）", "compare_areas", `{"area_ids":[],"wards":["中央区"],"cls":"confirmed_new","with_panels":false}`,
-			"中央区で、モデルが 2024 年の写真だけで見つけた候補が最も多いのは、試験町の 2 件です。"},
+			"中央区で、モデルが 2014 年の写真では見つけていない候補が最も多いのは、試験町の 2 件です。"},
 		{"比較（1 件も無い）", "compare_areas", `{"area_ids":[],"wards":["東区"],"cls":"uncertain","with_panels":false}`, "東区で、判定できていない候補はありません。"},
 		{"写真", "show_candidate", `{` + none + `,"candidate_id":"c-226249-105759-2"}`, "合成町・面積 約 302 m²。輪郭は機械が抽出した範囲で、確定ではありません。"},
 		{"地図", "focus_map", `{` + none + `,"candidate_id":""}`, "候補を地図に表示します。"},
@@ -133,6 +133,9 @@ func TestRefusalsUseTheFixedTextOfTheTopic(t *testing.T) {
 		t.Errorf("話題の表と、道具の定義が違う: %v・%v", keys, refusalTopicKeys)
 	}
 	for topic, want := range refusalTopics {
+		if topic == "other_year" {
+			want.message = yearMessage([]int{2014, 2024})
+		}
 		r, _ := chosen(t, newFakeData(), "refuse", `{"topic":"`+topic+`","message":"候補は 7777 件です。"}`)
 		got := r.Results[0].(RefusalResult)
 		suggestions := defaultSuggestions
@@ -171,7 +174,7 @@ func TestRefusalsUseTheFixedTextOfTheTopic(t *testing.T) {
 		}
 	}
 	// 固定の文は、結果に入れたとき、数字の検査に通る
-	fixed := []string{msgChitchat, msgSatellite, msgPanelsNotExamined, msgDisappear, msgYear, msgNoMatch, noDataMessage}
+	fixed := []string{msgChitchat, msgSatellite, msgPanelsNotExamined, msgDisappear, yearMessage([]int{2014, 2024}), yearMessage([]int{2014, 2018, 2021, 2024}), msgNoMatch, noDataMessage}
 	for _, topic := range refusalTopics {
 		fixed = append(fixed, topic.message)
 	}
@@ -196,7 +199,7 @@ func TestWhatTheAIIsGiven(t *testing.T) {
 	}
 	mustAsk(t, s, " 最後の質問 ", history...)
 	q := ai.asked[0]
-	if q.Text != "最後の質問" || q.Instructions != Instructions(newFakeData().areas) || len(q.Tools) != 9 {
+	if q.Text != "最後の質問" || q.Instructions != Instructions(newFakeData().areas, store.Run{}) || len(q.Tools) != 9 {
 		t.Errorf("渡したもの = %q・道具 %d", q.Text, len(q.Tools))
 	}
 	if lines := strings.Split(strings.TrimSuffix(q.Previous, "\n"), "\n"); len(lines) != 20 || lines[1] != "返答: 返答f" || lines[19] != "返答: 返答o" { // 見出し + 19 件
@@ -229,7 +232,7 @@ func TestAIFailuresAreReturnedAndNeverFallBackToTheMock(t *testing.T) {
 }
 
 func TestInstructionsHaveTheRulesAndOnlyAreaNames(t *testing.T) {
-	text := Instructions(newFakeData().areas)
+	text := Instructions(newFakeData().areas, midRun())
 	for _, tool := range DefaultRegistry(0).Definitions() {
 		if !strings.Contains(text, "- "+tool.Name+": ") {
 			t.Errorf("指示に道具 %s の説明が無い", tool.Name)
@@ -247,12 +250,31 @@ func TestInstructionsHaveTheRulesAndOnlyAreaNames(t *testing.T) {
 		t.Error("地区の ID が指示に入っている")
 	}
 	for _, areas := range [][]store.Area{nil, {{ID: "z", Name: ""}}} {
-		if !strings.HasSuffix(Instructions(areas), "（地区のデータがありません）") {
+		if !strings.HasSuffix(Instructions(areas, store.Run{}), "（地区のデータがありません）") {
 			t.Errorf("地区が無いとき: %v", areas)
 		}
 	}
-	if !strings.Contains(Instructions([]store.Area{{ID: "z", Name: "名無し区の町"}}), "- 市町村の分からない地区: 名無し区の町") {
+	if !strings.Contains(Instructions([]store.Area{{ID: "z", Name: "名無し区の町"}}, store.Run{}), "- 市町村の分からない地区: 名無し区の町") {
 		t.Error("市町村の無い地区")
+	}
+}
+
+// 写真がある年は、解析結果で決まる。間の年を調べていなければ、その年の話題（built_year）も渡さない
+func TestInstructionsNameTheYearsOfTheRun(t *testing.T) {
+	for _, c := range []struct {
+		run       store.Run
+		years     string
+		builtYear bool
+	}{{store.Run{}, "2014 年と 2024 年", false}, {midRun(), "2014・2018・2021・2024 年", true}} {
+		text := Instructions(nil, c.run)
+		for _, want := range []string{"（オー・ド・セーヌ県）の " + c.years + "です。", "候補 1 棟の、" + c.years + "の写真", "- other_year: " + c.years + "以外の年"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("指示に無い: %s", want)
+			}
+		}
+		if got := strings.Contains(text, "- built_year: ") && strings.Contains(text, "2018 年と 2021 年の写真を見たいだけ"); got != c.builtYear || strings.Contains(text, "2018") != c.builtYear {
+			t.Errorf("間の年 %v: built_year = %v", c.run.MidYears, got)
+		}
 	}
 }
 

@@ -65,7 +65,7 @@ func TestAnswerReturnsToolCallsResultsAndContent(t *testing.T) {
 	if got := jsonOf(t, r.ToolCalls); got != `[{"name":"count_candidates","args":{"cls":"confirmed_new"}}]` {
 		t.Errorf("tool_calls = %s", got)
 	}
-	if want := "モデルが 2024 年の写真だけで見つけた候補は 4 件です（候補は全部で 9 件）。解析した 3 区画（各約 100 m 四方）のすべてにあり、最も多いのは試験町の 2 件、次が仮想町・合成町の各 1 件です。"; r.Content != want {
+	if want := "モデルが 2014 年の写真では見つけていない候補は 4 件です（候補は全部で 9 件）。解析した 3 区画（各約 100 m 四方）のすべてにあり、最も多いのは試験町の 2 件、次が仮想町・合成町の各 1 件です。"; r.Content != want {
 		t.Errorf("content = %s", r.Content)
 	}
 	// 応答のキーの並び（Python の dict と同じ）

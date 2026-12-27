@@ -317,10 +317,13 @@ func candidateByID(ctx context.Context, tc *ToolContext, id string) (*store.Cand
 	return cand, nil
 }
 
+// notePanelCandidates は、パネルがある候補だけにしたときの、出どころの注記。
+const notePanelCandidates = "パネルの検出の正しさは測っていない。"
+
 // provenance は、候補の結果の出どころ。withPanels（パネルがある候補だけにしたとき）なら、パネルの注記を足す。
 func provenance(tc *ToolContext, withPanels bool) store.Provenance {
 	if withPanels {
-		return store.CandidateProvenanceWithNote(tc.Run, "パネルの検出の正しさは測っていない。")
+		return store.CandidateProvenanceWithNote(tc.Run, notePanelCandidates)
 	}
 	return store.CandidateProvenance(tc.Run)
 }
@@ -575,12 +578,20 @@ func showCandidate(ctx context.Context, tc *ToolContext, args Args) (Result, err
 	if err != nil {
 		return nil, err
 	}
-	caption := fmt.Sprintf("%s・面積 約 %s m²。", areaNameOf(cand.Summary), pyFixed(float64(cand.AreaM2), 0)) +
-		"輪郭は機械が抽出した範囲で、確定ではありません。"
+	caption := fmt.Sprintf("%s・面積 約 %s m²。", areaNameOf(cand.Summary), pyFixed(float64(cand.AreaM2), 0))
+	if y := cand.FirstYear(); y > 0 {
+		caption += fmt.Sprintf("モデルが最初に見つけたのは %d 年の写真です（建った年ではありません）。", y)
+	}
+	caption += "輪郭は機械が抽出した範囲で、確定ではありません。"
+	note := ""
+	if args.WithPanels && args.CandidateID == "" {
+		note = notePanelCandidates
+	}
+	years := tc.Run.PhotoYears()
 	return DetectionImageResult{
-		Type: "detection_image", Title: "候補 " + cand.ID + " の写真（2014 年と 2024 年）", CandidateID: cand.ID, Class: cand.Class,
-		Images:  imaging.Refs(cand.ID),
-		Caption: caption, Provenance: provenance(tc, args.WithPanels && args.CandidateID == ""),
+		Type: "detection_image", Title: "候補 " + cand.ID + " の写真（" + yearsText(years) + "）", CandidateID: cand.ID, Class: cand.Class,
+		Images:  imaging.Refs(cand.ID, years),
+		Caption: caption, Provenance: store.CandidatePhotoProvenance(tc.Run, note),
 	}, nil
 }
 
@@ -818,7 +829,7 @@ func showHelp(_ context.Context, tc *ToolContext, _ Args) (Result, error) {
 		{"候補は何件ありますか？", "件数と候補の写真"},
 		{"地区ごとに候補数を比べてください", "地区の比較"},
 		{"面積の大きい候補を一覧で見せてください", "候補の一覧（表）"},
-		{"いちばん大きい候補の写真を見せてください", "2014 年と 2024 年の写真の見比べ"},
+		{"いちばん大きい候補の写真を見せてください", yearsText(tc.Run.PhotoYears()) + "の写真の見比べ"},
 		{"その地図での位置は？", "地図で場所を示す"},
 		{"太陽光パネルのある建物は何棟？", "モデルがパネルを見つけた建物の数と写真"},
 		{"候補のうち太陽光パネルがある物は何件？", "パネルがある候補の件数と写真"},
@@ -833,13 +844,17 @@ func showHelp(_ context.Context, tc *ToolContext, _ Args) (Result, error) {
 }
 
 // refuseTool は、範囲外の質問を断る。topic があれば、理由・文・聞き方の例はコードが決める。reason が表に無ければ out_of_scope にする。
-func refuseTool(_ context.Context, _ *ToolContext, args Args) (Result, error) {
+func refuseTool(_ context.Context, tc *ToolContext, args Args) (Result, error) {
 	if t, ok := refusalTopics[args.Topic]; ok {
 		var suggestions []string // nil なら、既定の聞き方の例
 		if strings.HasPrefix(args.Topic, "panel_") {
 			suggestions = topicSuggestions
 		}
-		return newRefusal(t.reason, t.message, suggestions), nil
+		message := t.message
+		if args.Topic == "other_year" {
+			message = yearMessage(tc.Run.PhotoYears())
+		}
+		return newRefusal(t.reason, message, suggestions), nil
 	}
 	reason := args.Reason
 	if !slices.Contains(refusalReasons, reason) {
@@ -895,7 +910,7 @@ func DefaultRegistry(maxFocusIDs int) *Registry {
 	must(Tool{"list_candidates", "候補を面積の大きい順に表で返す",
 		with(argument("limit", "integer", fmt.Sprintf("件数（1〜%d）。言われていなければ 0", maxListLimit))), listCandidates})
 	must(Tool{"compare_areas", "地区ごとの候補数を比べる", with(), compareAreas})
-	must(Tool{"show_candidate", "候補 1 棟の 2014・2024 年の写真（輪郭つき）を返す。candidate_id が空文字なら、条件に合う最大の候補", with(id), showCandidate})
+	must(Tool{"show_candidate", "候補 1 棟の、年ごとの写真（輪郭つき）を返す。candidate_id が空文字なら、条件に合う最大の候補", with(id), showCandidate})
 	must(Tool{"get_accuracy", "実測した建物抽出の精度を返す", nil, getAccuracy})
 	must(Tool{"focus_map", "地図を地区・候補に合わせる", with(id), focusMap(maxFocusIDs)})
 	must(Tool{"count_panels", "2024 年の写真でモデルが太陽光パネルを見つけた建物の数と、その区画の写真を返す（候補でない建物も数える）", slices.Clone(area), countPanels})

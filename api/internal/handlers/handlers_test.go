@@ -513,6 +513,25 @@ func TestCandidateDetail(t *testing.T) {
 	}
 }
 
+// 間の年を調べた解析結果では、写真が 4 時点になり、出どころで、候補を決めた 2 時点と分けて言う
+func TestCandidateDetailWithTheYearsBetween(t *testing.T) {
+	run := syntheticRun()
+	run.MidYears = []int{2018, 2021}
+	c := detailCandidate()
+	c.Evidence = json.RawMessage(`{"ov_2018":0.1,"ov_2021":0.9,"first_year":2021}`)
+	body := newTester(t, &fakeStore{run: run, cand: c}).get("/api/candidates/c-226250-105759-1").Body.String()
+	const u = "/api/candidates/c-226250-105759-1/image?year="
+	for _, want := range []string{
+		`"evidence":{"ov_2018":0.1,"ov_2021":0.9,"first_year":2021}`,
+		`"images":[{"year":2014,"url":"` + u + `2014&size=512"},{"year":2018,"url":"` + u + `2018&size=512"},{"year":2021,"url":"` + u + `2021&size=512"},{"year":2024,"url":"` + u + `2024&size=512"}]`,
+		`2 時点を比較した結果。最初に見つけた年は、2018・2021 年の写真も使った結果","photo_years":[2014,2018,2021,2024]`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("応答に無い: %s\n%s", want, body)
+		}
+	}
+}
+
 // panel は、調べた解析結果だけに出す（images の前）。見つけていなければ null
 func TestCandidateDetailPanel(t *testing.T) {
 	body := func(run *store.Run, panel *store.CandidatePanel) string {

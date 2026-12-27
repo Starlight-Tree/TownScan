@@ -334,6 +334,27 @@ func TestCandidatesWithPanels(t *testing.T) {
 }
 
 // 調べていない（params に panels が無い）ことは、表の行の数でなく、解析の記録で見分ける。
+// 写真を見せる年は、間の年を調べた解析結果だけ 4 時点
+func TestCurrentRunTellsThePhotoYears(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	seedRun(t, s, "r1", "real", "2026-01-01T00:00:00Z", "m")
+	for params, want := range map[string][]int{
+		`{}`: {2014, 2024},
+		`{"mid_years": {"years": [2018, 2021], "present_ov_min": 0.5}}`: {2014, 2018, 2021, 2024},
+	} {
+		exec(t, s, "UPDATE runs SET params = $1::jsonb", params)
+		run, err := s.CurrentRun(ctx)
+		if err != nil || !slices.Equal(run.PhotoYears(), want) {
+			t.Errorf("%s: %+v, %v", params, run, err)
+		}
+	}
+	exec(t, s, `UPDATE runs SET params = '{"mid_years": {"years": "x"}}'::jsonb`)
+	if _, err := s.CurrentRun(ctx); err == nil || isUnavailable(err) {
+		t.Errorf("読めない記録: %v", err)
+	}
+}
+
 func TestCurrentRunTellsWhetherPanelsWereExamined(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

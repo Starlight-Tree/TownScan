@@ -13,11 +13,19 @@ import (
 	"townscan/api/internal/store"
 )
 
-// 検出画像の引数の検証（routes.py の candidate_image: year は Literal["2014","2024"]、size は Query(512, ge=64, le=1024)）
+// 検出画像の引数の検証（year は imaging.Years のどれか、size は 64〜1024）
 var (
-	yearLiteral = httpx.Literal{"2014", "2024"}
+	yearLiteral = photoYearLiteral()
 	sizeRange   = httpx.IntRange{Ge: imaging.MinSize, Le: imaging.MaxSize}
 )
+
+func photoYearLiteral() httpx.Literal {
+	out := make(httpx.Literal, len(imaging.Years))
+	for i, y := range imaging.Years {
+		out[i] = strconv.Itoa(y)
+	}
+	return out
+}
 
 // imageAPI は、GET /api/candidates/{id}/image と GET /api/areas/{id}/panels/image。写真は TILES_DIR から読む。
 type imageAPI struct {
@@ -104,7 +112,7 @@ func rawBytes(in []json.RawMessage) [][]byte {
 
 // get は、候補の写真の切り出し（輪郭つきの PNG）。順序は Python と同じ:
 // 検証（422。candidate_id → year → size → panels の順に集める）→ run が無ければ 503 → 候補が無ければ 404 → 写真を用意できなければ 404（tile_not_found）。
-// panels=true なら、候補に結びついたパネルの枠を重ねる。2014 年・パネルの無い候補・パネルを調べていない解析結果では、枠なしの同じ写真。
+// panels=true なら、候補に結びついたパネルの枠を重ねる。2024 年でない写真・パネルの無い候補・パネルを調べていない解析結果では、枠なしの同じ写真。
 func (h *imageAPI) get(w http.ResponseWriter, r *http.Request, p httpx.Params) {
 	var errs httpx.Errors
 	id := p["candidate_id"]

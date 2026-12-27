@@ -134,7 +134,7 @@ type CompareResult struct {
 // ImageRef は、検出画像の URL（年ごと）。
 type ImageRef = imaging.Ref
 
-// DetectionImageResult は、候補 1 棟の 2014・2024 年の写真（type: detection_image）。
+// DetectionImageResult は、候補 1 棟の、年ごとの写真（type: detection_image）。
 type DetectionImageResult struct {
 	Type        string           `json:"type"`
 	Title       string           `json:"title"`
@@ -211,17 +211,18 @@ const reasonNotExamined = "not_examined"
 // refusalTopics は、断る話題ごとの、理由と文。AI は話題を選ぶだけで、文はコードが決める（ADR 0022）。
 var refusalTopics = map[string]struct{ reason, message string }{
 	"other_place":  {"out_of_scope", "その場所は、解析した地区に含まれていません。対象はパリ南西の近郊の、解析した地区だけです。"},
-	"other_year":   {"no_photo_period", msgYear},
+	"other_year":   {"no_photo_period", ""}, // 文は、写真がある年で変わる（yearMessage）
+	"built_year":   {"out_of_scope", "何年に建ったかで、候補を数えたり絞り込んだりすることはできません。候補 1 棟の写真は、年ごとに並べて見られます。"},
 	"demolished":   {"not_implemented", msgDisappear},
 	"satellite":    {"not_implemented", msgSatellite},
 	"forbidden":    {"out_of_scope", "その依頼には答えられません。"},
 	topicOther:     {"out_of_scope", msgChitchat},
 	"panel_sheets": {"out_of_scope", "太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。"},
-	"panel_growth": {"out_of_scope", "太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。"},
+	"panel_growth": {"out_of_scope", "太陽光パネルを調べたのは 2024 年の写真だけなので、ほかの年の数や、増え方は答えられません。"},
 }
 
 // refusalTopicKeys は、refusalTopics の鍵（ツールの定義に出す順）。
-var refusalTopicKeys = []string{"panel_sheets", "panel_growth", "other_place", "other_year", "demolished", "satellite", "forbidden", topicOther}
+var refusalTopicKeys = []string{"panel_sheets", "panel_growth", "other_place", "other_year", "built_year", "demolished", "satellite", "forbidden", topicOther}
 
 // topicOther は、ほかの話題に当たらない断り（天気・雑談など）。AI が何も選ばなかったときも、これにする。
 const topicOther = "other"

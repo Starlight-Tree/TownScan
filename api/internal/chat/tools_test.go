@@ -663,7 +663,7 @@ func TestRefuseTool(t *testing.T) {
 	// topic があれば、理由・文・提案はコードが決める
 	for topic, want := range map[string]string{
 		"panel_sheets": "out_of_scope/太陽光パネルの枚数は数えていません。数えているのは、パネルを見つけた建物の数です。",
-		"panel_growth": "out_of_scope/太陽光パネルを調べたのは 2024 年の写真だけなので、2014 年からの増え方は答えられません。",
+		"panel_growth": "out_of_scope/太陽光パネルを調べたのは 2024 年の写真だけなので、ほかの年の数や、増え方は答えられません。",
 	} {
 		r := callTool(t, f, "refuse", Args{Topic: topic, Reason: "no_data", Message: "x", Suggestions: []string{"a"}}).(RefusalResult)
 		if r.Reason+"/"+r.Message != want || strings.Join(r.Suggestions, "|") != "太陽光パネルのある建物は何棟？|候補は何件ありますか？" {
@@ -672,6 +672,46 @@ func TestRefuseTool(t *testing.T) {
 	}
 	if len(refusalTopicKeys) != len(refusalTopics) {
 		t.Errorf("ツールの定義に出す topic = %v", refusalTopicKeys)
+	}
+}
+
+// 間の年を調べた解析結果: 写真は 4 時点。最初に見つけた年は、根拠にあるときだけ言う
+func TestShowCandidateWithTheYearsBetween(t *testing.T) {
+	f := newFakeData()
+	f.run.MidYears = midRun().MidYears
+	const id = "c-226249-105759-2"
+	const outline = "輪郭は機械が抽出した範囲で、確定ではありません。"
+	for evidence, first := range map[string]string{
+		`{"first_year":2021}`: "モデルが最初に見つけたのは 2021 年の写真です（建った年ではありません）。",
+		`{"first_year":null}`: "", // 決められない
+		`{}`:                  "",
+	} {
+		for i := range f.cands {
+			f.cands[i].Evidence = json.RawMessage(evidence)
+		}
+		r := callTool(t, f, "show_candidate", Args{CandidateID: id}).(DetectionImageResult)
+		if want := "合成町・面積 約 302 m²。" + first + outline; r.Caption != want {
+			t.Errorf("%s: caption = %s", evidence, r.Caption)
+		}
+		var years []int
+		for _, img := range r.Images {
+			years = append(years, img.Year)
+		}
+		if want := []int{2014, 2018, 2021, 2024}; !slices.Equal(years, want) || !slices.Equal(r.Provenance.PhotoYears, want) || r.Title != "候補 "+id+" の写真（2014・2018・2021・2024 年）" {
+			t.Errorf("写真 = %s", jsonOf(t, r))
+		}
+		for _, text := range []string{r.Caption, Render(r)} {
+			if bad := findUnsupportedNumbers(text, genericOf(r)); len(bad) != 0 {
+				t.Errorf("数字の検査に落ちる %q: %s", bad, text)
+			}
+		}
+	}
+	if r := callTool(t, f, "refuse", Args{Topic: "other_year"}).(RefusalResult); r.Message != yearMessage([]int{2014, 2018, 2021, 2024}) {
+		t.Errorf("写真の無い年 = %s", r.Message)
+	}
+	// 件数は、いつも 2 時点の比較
+	if r := callTool(t, f, "count_candidates", Args{}).(CountResult); !slices.Equal(r.Provenance.PhotoYears, []int{2014, 2024}) {
+		t.Errorf("件数の出どころ = %s", jsonOf(t, r.Provenance))
 	}
 }
 

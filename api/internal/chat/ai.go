@@ -54,7 +54,7 @@ func (s *Service) askAI(ctx context.Context, tc *ToolContext, messages []Message
 		return Call{}, nil, newLLMError(kindNoMessages, 0, "")
 	}
 	d, used, err := s.ai.Choose(ctx, Question{
-		Instructions: Instructions(tc.Areas), Text: text, Previous: previous, Tools: s.registry.Definitions(),
+		Instructions: Instructions(tc.Areas, tc.Run), Text: text, Previous: previous, Tools: s.registry.Definitions(),
 	})
 	if err != nil {
 		return Call{}, nil, err

@@ -116,7 +116,7 @@ func (s *Service) Answer(ctx context.Context, messages []Message) (Reply, error)
 			calls, results = []Call{call}, []Result{result}
 			content = composeBrief(results)
 		} else {
-			calls = NewMockModel(areas).Plan(messages)
+			calls = NewMockModel(areas, run.MidYears...).Plan(messages)
 			for _, c := range calls {
 				r, err := s.registry.Call(ctx, tc, c.Name, c.Args)
 				if err != nil {

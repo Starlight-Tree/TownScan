@@ -2,13 +2,12 @@ package chat
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
-// 文に出る「年」の読み取り。写真があるのは 2014・2024 年だけなので、それ以外の年（と、いまに近い相対語）は、答えられない質問として断る。
+// 文に出る「年」の読み取り。写真が無い年（と、いまに近い相対語）は、答えられない質問として断る。写真がある年は、解析結果で決まる（store.Run.PhotoYears）。
 // 年の書き方の揺れ: 西暦（2024）・漢数字（二〇二四・二千二十四）・和暦（令和6年・令和六年・R6年）を西暦に直して判定する。
-
-var photoYears = map[int]bool{2014: true, 2024: true}
 
 const kanjiNum = "〇零一二三四五六七八九十百千"
 
@@ -168,12 +167,24 @@ func stripYears(text string) string {
 	return b.String()
 }
 
-// hasUnphotographedYear は、写真が無い年（2014・2024 以外）が出ているか。
-func hasUnphotographedYear(text string) bool {
+// mentionsYear は、文に出る年のうち、ok が真になるものがあるか。
+func mentionsYear(text string, ok func(year int) bool) bool {
 	for y := range mentionedYears(text) {
-		if !photoYears[y] {
+		if ok(y) {
 			return true
 		}
 	}
 	return false
+}
+
+// yearsText は、年の並びを文にする（2 つなら「2014 年と 2024 年」、3 つ以上なら「2014・2018・2021・2024 年」）。
+func yearsText(years []int) string {
+	names := make([]string, len(years))
+	for i, y := range years {
+		names[i] = strconv.Itoa(y)
+	}
+	if len(names) == 2 {
+		return names[0] + " 年と " + names[1] + " 年"
+	}
+	return strings.Join(names, "・") + " 年"
 }

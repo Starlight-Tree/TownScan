@@ -27,7 +27,7 @@ const testKey = "claude-dummy-key-for-tests"
 
 func question(previous string) chat.Question {
 	areas := []store.Area{{ID: "z18-1-1", Name: "Rue de Metz", Ward: "ナンテール"}}
-	return chat.Question{Instructions: chat.Instructions(areas), Text: "候補は何件？", Previous: previous, Tools: chat.DefaultRegistry(0).Definitions()}
+	return chat.Question{Instructions: chat.Instructions(areas, store.Run{MidYears: []int{2018, 2021}}), Text: "候補は何件？", Previous: previous, Tools: chat.DefaultRegistry(0).Definitions()}
 }
 
 func message(stop, content string) string {

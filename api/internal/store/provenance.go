@@ -8,6 +8,7 @@ import (
 
 // 結果の出どころ（Provenance）。仕様 §4.5: { source, photo_years, model, metric?, run_id, run_kind, note? }。backend/app/provenance.py と同じ。
 
+// photoYears は、候補を決めるのに比べた 2 時点の写真の年。間の年は入らない（Run.PhotoYears）。
 var photoYears = []int{2014, 2024}
 
 // PanelYear は、太陽光パネルを調べた写真の年。
@@ -42,6 +43,19 @@ type Provenance struct {
 // CandidateProvenance は、候補・詳細の出どころ（写真 2014・2024 年）。
 func CandidateProvenance(run Run) Provenance {
 	return newProvenance(run, sourceCandidates, photoYears, "", "")
+}
+
+// CandidatePhotoProvenance は、候補 1 棟の写真（詳細・チャット）の出どころ。間の年の写真も見せるときは、候補を決めた 2 時点と分けて書く。
+func CandidatePhotoProvenance(run Run, note string) Provenance {
+	if len(run.MidYears) == 0 {
+		return CandidateProvenanceWithNote(run, note)
+	}
+	mid := make([]string, len(run.MidYears))
+	for i, y := range run.MidYears {
+		mid[i] = strconv.Itoa(y)
+	}
+	source := sourceCandidates + "。最初に見つけた年は、" + strings.Join(mid, "・") + " 年の写真も使った結果"
+	return newProvenance(run, source, run.PhotoYears(), "", note)
 }
 
 // EvalYear は、精度を測った写真の年（評価ファイルの year_compare.selected_on_year → protocol.year の整数）。

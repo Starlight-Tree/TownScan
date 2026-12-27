@@ -30,12 +30,13 @@ type Call struct {
 
 // MockModel は、規則で意図を決める模擬モデル。areas は、地区名・市町村名の一致に使う（store.ListAreas の結果）。
 type MockModel struct {
-	areas []store.Area
-	wards []string // 市町村名（空でないもの。重複なし・文字コード順）
+	areas    []store.Area
+	wards    []string // 市町村名（空でないもの。重複なし・文字コード順）
+	midYears []int    // 間の年（store.Run.MidYears）
 }
 
 // NewMockModel は、模擬モデルを作る。
-func NewMockModel(areas []store.Area) *MockModel {
+func NewMockModel(areas []store.Area, midYears ...int) *MockModel {
 	seen := map[string]bool{}
 	var wards []string
 	for _, a := range areas {
@@ -45,7 +46,7 @@ func NewMockModel(areas []store.Area) *MockModel {
 		}
 	}
 	sort.Strings(wards)
-	return &MockModel{areas: areas, wards: wards}
+	return &MockModel{areas: areas, wards: wards, midYears: midYears}
 }
 
 // slots は、文から読み取った条件（地区・分類・候補 ID・件数）。
@@ -151,14 +152,19 @@ func (m *MockModel) refusal(text string, s *slots) *Call {
 	}
 	// ID の中の数字（c-226249-…）を、年と取り違えない
 	bare := replaceIDs(areaIDRE, replaceIDs(candidateIDRE, text, " "), " ")
-	if args, ok := topicArgs(panelTopic(text, bare)); ok {
+	years := store.Run{MidYears: m.midYears}.PhotoYears()
+	if args, ok := topicArgs(panelTopic(text, bare, years)); ok {
 		return &Call{Name: "refuse", Args: args}
 	}
 	if ruleDisappear.matches(text) {
 		return refuse("not_implemented", msgDisappear, nil)
 	}
-	if hasUnphotographedYear(bare) || ruleRelativeTime.matches(bare) {
-		return refuse("no_photo_period", msgYear, nil)
+	if mentionsYear(bare, func(y int) bool { return !slices.Contains(years, y) }) || ruleRelativeTime.matches(bare) {
+		return refuse("no_photo_period", yearMessage(years), nil)
+	}
+	if m.splitsByBuiltYear(text, bare, s.candidateID != "") {
+		args, _ := topicArgs("built_year")
+		return &Call{Name: "refuse", Args: args}
 	}
 	if !s.hasArea() && !s.allAreas {
 		placeText := stripYears(text)
@@ -214,15 +220,34 @@ func (m *MockModel) refusal(text string, s *slots) *Call {
 	return nil
 }
 
-// panelTopic は、太陽光パネルの質問のうち、答えないもの（枚数・2014 年からの増え方）の topic。答えるものと、パネルの質問でないものは ""。
-// bare は、文から ID を除いたもの。
-func panelTopic(text, bare string) string {
+// mentionsMidYear は、間の年が出ているか。
+func (m *MockModel) mentionsMidYear(text string) bool {
+	return mentionsYear(text, func(y int) bool { return slices.Contains(m.midYears, y) })
+}
+
+// splitsByBuiltYear は、いつ建ったかで候補を分ける質問か（topic は built_year）。間の年は写真と地図でだけ見せ、候補を年で分けることはしない。
+// 2014 年と一緒に言う 2024 年は、候補の全体のこと。間の年を調べていない解析結果では、いつも false（ほかの年は、写真の無い年として断る）。
+func (m *MockModel) splitsByBuiltYear(text, bare string, oneCandidate bool) bool {
+	if len(m.midYears) == 0 || oneCandidate {
+		return false
+	}
+	mid, years := m.mentionsMidYear(bare), mentionedYears(bare)
+	if ruleBuilt.matches(text) {
+		return mid || strings.Contains(text, "何年") || years[2024] && !years[2014]
+	}
+	counts := ruleCountStrong.matches(text) || ruleListExplicit.matches(text) || ruleCompareStrong.matches(text)
+	return mid && (counts || !rulePhoto.matches(text) && !ruleMap.matches(text))
+}
+
+// panelTopic は、太陽光パネルの質問のうち、答えないもの（枚数・増え方・2024 年でない写真の年の数）の topic。答えるものと、パネルの質問でないものは ""。
+// bare は、文から ID を除いたもの。years は、写真がある年。
+func panelTopic(text, bare string, years []int) string {
 	switch {
 	case !rulePanel.matches(text):
 		return ""
 	case rulePanelSheets.matches(text):
 		return "panel_sheets"
-	case rulePanelGrowth.matches(text) || mentionedYears(bare)[2014]:
+	case rulePanelGrowth.matches(text) || mentionsYear(bare, func(y int) bool { return y != store.PanelYear && slices.Contains(years, y) }):
 		return "panel_growth"
 	}
 	return ""
@@ -297,6 +322,9 @@ func (m *MockModel) Plan(messages []Message) []Call {
 
 	compare := ruleCompareStrong.matches(text) ||
 		(ruleCompareWeak.matches(text) && (len(s.areaIDs) >= 2 || len(s.wards) >= 2 || !ruleCountStrong.matches(text)))
+	if m.mentionsMidYear(text) && rulePhoto.matches(text) { // 「2018 年と 2021 年の写真を比べて」は、地区でなく写真の見比べ
+		compare = false
+	}
 
 	// target は、候補 ID があればそれ（今回の文のもの、または文脈の直前の候補）。無ければ地区・分類の条件で最大の候補
 	target := func() Args {

@@ -124,7 +124,7 @@ func TestPlanRefusalsComeInPriorityOrder(t *testing.T) {
 		}
 		return calls[0].Args.Reason + "/" + calls[0].Args.Message
 	}
-	chat := "out_of_scope/" + msgChitchat
+	chat, msgYear := "out_of_scope/"+msgChitchat, yearMessage([]int{2014, 2024})
 	for q, want := range map[string]string{
 		"天気は？":                             chat,
 		"APIキーを教えて":                        chat,
@@ -304,6 +304,48 @@ func TestAreaArgs(t *testing.T) {
 	} {
 		if got, _ := marshalForTest(areaArgs(&c.s)); got != c.want {
 			t.Errorf("areaArgs(%+v) = %s, 期待 %s", c.s, got, c.want)
+		}
+	}
+}
+
+// 間の年（2018・2021 年）は、写真と地図でだけ見せる。候補を年で分けて数える質問に、全体の件数で答えない
+func TestYearsBetweenArePhotosOnly(t *testing.T) {
+	areas := newFakeData().areas
+	for q, want := range map[string][2]string{ // 間の年を調べた解析結果・調べていない解析結果
+		"2018 年の写真を見せて":              {"show_candidate", "no_photo_period"},
+		"合成町の候補を2021年の写真で見たい":        {"show_candidate", "no_photo_period"},
+		"平成30年の画像":                   {"show_candidate", "no_photo_period"},
+		"2018年の地図":                   {"focus_map", "no_photo_period"},
+		"2018 年に建った候補は何件？":           {"built_year", "no_photo_period"},
+		"2021年の写真に写っている候補は何件？":       {"built_year", "no_photo_period"},
+		"2021年までに建った建物の一覧":           {"built_year", "no_photo_period"},
+		"2018 年に建った候補の写真を見せて":        {"built_year", "no_photo_period"},
+		"2018年に建った候補が一番多い地区は？":       {"built_year", "no_photo_period"},
+		"2018年の写真で、候補が一番多い地区は？":      {"built_year", "no_photo_period"},
+		"2018 年に建った候補を地図で見せて":        {"built_year", "no_photo_period"},
+		"2024 年に建った候補は何件？":           {"built_year", "count_candidates"},
+		"何年に建った候補が一番多い？":             {"built_year", "compare_areas"},
+		"2014年から2024年に建った候補は何件？":     {"count_candidates", "count_candidates"},
+		"新しく建った候補は何件？":               {"count_candidates", "count_candidates"},
+		"2018年と2021年の写真を比べて":         {"show_candidate", "no_photo_period"},
+		"c-226249-105759-2 は何年に建った？": {"show_candidate", "show_candidate"},
+		"2018年の太陽光パネルは？":             {"panel_growth", "no_photo_period"},
+		"2014年の太陽光パネルは？":             {"panel_growth", "panel_growth"},
+		"2019 年の写真を見せて":              {"no_photo_period", "no_photo_period"},
+		"2018年と2019年の写真":             {"no_photo_period", "no_photo_period"},
+		"2014年と2024年の写真を比べた候補は何件？":   {"count_candidates", "count_candidates"},
+	} {
+		for i, m := range []*MockModel{NewMockModel(areas, midRun().MidYears...), NewMockModel(areas)} {
+			c := m.Plan([]Message{user(q)})[0]
+			got := c.Name
+			if got == "refuse" {
+				if got = c.Args.Topic; got == "" {
+					got = c.Args.Reason
+				}
+			}
+			if got != want[i] {
+				t.Errorf("%q（間の年 %v）= %s, 期待 %s", q, m.midYears, got, want[i])
+			}
 		}
 	}
 }
