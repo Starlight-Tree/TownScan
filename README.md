@@ -4,22 +4,28 @@
 
 English | [日本語](README.ja.md)
 
-A chat app that finds candidates for new buildings in the south-western suburbs of Paris from 2014 and 2024 aerial photos, and answers each question with a short text and one view: photos, a chart or a map. The app's screens and answers are in Japanese. A local prototype (not deployed): Next.js, an API in Go ([ADR 0005](docs/decisions/0005-api-in-go.md)), Postgres 17, and a building-extraction model run on Google Colab.
+A chat app that looks at aerial photos of the south-western suburbs of Paris and finds buildings that may be new or rebuilt ("candidates"), and buildings with rooftop solar panels. It answers each question with a short text and one view: photos, a chart or a map. The app's screens and answers are in Japanese. A local prototype (not deployed): Next.js, an API in Go ([ADR 0005](docs/decisions/0005-api-in-go.md)), Postgres 17, and image models run on a GPU (a Mac, or a service such as Google Colab).
 
-**Detection accuracy in this app's 12 areas has not been measured.** By eye, there is a case of a road reported as a building, and neighbouring buildings can merge into one large shape. Do not read the candidate counts as construction statistics. A comparison of the extraction models on a separate validation set is in [ADR 0016](docs/decisions/0016-flair-hub-model.md) (values on data that was also used for tuning).
+**Detection accuracy in this app's 12 areas has not been measured.** Do not read the candidate counts as construction statistics.
 
-| Candidates on the map | A chat answer with 2014 and 2024 photos |
+The closest measurement is a single test on 280 other places in the same département, using the same IGN photos (data not used for tuning; [plan, stage F4](docs/plan.md)). There were 41 new buildings and 67 "not detected in 2014" candidates, and 13 of them matched. Many new buildings are missed, and many candidates are wrong. By eye, the 12 areas also contain a road reported as a building, and neighbouring buildings merged into one large shape.
+
+| Candidates on the map | A chat answer with photos from four years |
 |---|---|
-| <a href="docs/images/map.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png"><img alt="Map tab: where the candidates are in the 12 analysed areas, with counts per class and the IGN attribution" src="docs/images/map.png"></picture></a> | <a href="docs/images/compare.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.png"><img alt="Chat answer: a question about the number of candidates, a short reply in Japanese, outlined 2014 and 2024 photos of four candidates, and suggested next questions" src="docs/images/compare.png"></picture></a> |
+| <a href="docs/images/map.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png"><img alt="Map tab: where the candidates are in the 12 analysed areas, with counts per class and the IGN attribution" src="docs/images/map.png"></picture></a> | <a href="docs/images/compare.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.png"><img alt="Chat answer: a request for photos of a candidate in one area, a short reply in Japanese, and outlined photos of one building from 2014, 2018, 2021 and 2024" src="docs/images/compare.png"></picture></a> |
 
-The photos on the right are the four largest "not detected in 2014" candidates; they are not necessarily typical of the detection quality. Map and photos in these images: [Plan IGN](https://www.data.gouv.fr/datasets/plan-ign) (last updated 2026-10-08) and [BD ORTHO](https://www.data.gouv.fr/datasets/bd-ortho-r) (last updated 2026-11-18) by IGN, Licence Ouverte 2.0.
+The photos on the right were picked as a clear example, a building going up on a car park; they are not typical of the detection quality. Map and photos in these images: [Plan IGN](https://www.data.gouv.fr/datasets/plan-ign) (last updated 2026-10-08) and [BD ORTHO](https://www.data.gouv.fr/datasets/bd-ortho-r) (last updated 2026-12-21) by IGN, Licence Ouverte 2.0.
 
 ## Features
 
 - **A chat grounded in tool results.** Cards, charts and maps are drawn from the tool results as they are. The model only picks a tool; the reply text is always written by code ([ADR 0022](docs/decisions/0022-claude-chat-model.md)). Out-of-scope questions are declined. The model is Claude Haiku 5.5; a local run can use the Gemini free tier instead.
-- **Two classes of candidates.** Each building outline extracted from the 2024 photo is checked against the 2014 photo. Buildings also detected in 2014 are dropped; the rest are "not detected in 2014" (`confirmed_new`) or "undecided" (`uncertain`).
-- **Map and photo comparison.** Candidates on IGN map and photo tiles, and the 2014 and 2024 crops of one building side by side.
-- **An accuracy page that shows its limits.** For this app's photos it says "not measured" and makes up no numbers. Values measured on a separate validation set are shown apart, labeled as coming from the data used for tuning. The extraction scale and threshold are fixed values that have not been checked on this app's photos (how they were chosen: [ADR 0016](docs/decisions/0016-flair-hub-model.md)).
+- **Three classes of candidates.** Each building extracted from the 2024 photo is checked against the 2014 photo.
+  - "Not detected in 2014" (`confirmed_new`): no building was found in the 2014 photo.
+  - "Possibly rebuilt" (`existing_omission`): there was a building in 2014, and a model that compares the two photos sees a change ([ADR 0021](docs/decisions/0021-rebuilt-candidates.md)).
+  - "Undecided" (`uncertain`): neither can be said.
+- **Photos from four years.** The 2014, 2018, 2021 and 2024 photos of one candidate side by side, with the first year the model detected it (not the year it was built; [ADR 0020](docs/decisions/0020-first-detected-year.md)). The map that shows the candidates can use any of the four years as its background.
+- **Buildings with solar panels.** Counts the buildings where a model found panels in the 2024 photo, and outlines them on the photos and the map. You can also ask which candidates have panels. It does not count single panels or growth over time (ADR [0018](docs/decisions/0018-panel-answers.md), [0019](docs/decisions/0019-panel-candidates.md)).
+- **An accuracy page that shows its limits.** For this app's photos it says "not measured" and makes up no numbers. Values measured on other data are shown apart, split into data used for tuning and data that was not. The extraction scale and threshold are fixed (how they were chosen: [ADR 0016](docs/decisions/0016-flair-hub-model.md)).
 - **Optional Google sign-in.** The app works without it; only saved conversation history needs it.
 
 ## Architecture
@@ -44,9 +50,9 @@ The data comes from an offline pipeline, run on demand:
 
 ```mermaid
 flowchart LR
-    P["IGN photos (BD ORTHO)<br/>2014 / 2024"] --> C["Google Colab (T4)<br/>building extraction"]
-    C --> PP["pipeline/<br/>vectorize, compare the two years,<br/>2 classes"]
-    PP --> O["out/<br/>run.json, candidates.geojson, eval.json"]
+    P["IGN photos (BD ORTHO)<br/>2014 / 2018 / 2021 / 2024"] --> C["Inference on a GPU<br/>buildings, change, solar panels"]
+    C --> PP["pipeline/<br/>compare 2014 and 2024, 3 classes,<br/>first detected year, panels per building"]
+    PP --> O["out/<br/>run.json, candidates.geojson,<br/>panels.geojson, eval.json"]
     O -->|"python -m pipeline.load"| DB[("Postgres 17")]
 ```
 
@@ -55,7 +61,7 @@ flowchart LR
 | Environment | Setup | Notes |
 |---|---|---|
 | Local | `scripts/dev-up.sh`: Docker Compose (db, api, web) | The only app environment. Photo tiles and analysis results are read from `data/`, which is not in Git. |
-| Analysis | Google Colab (T4) and `pipeline/` | Building extraction runs on demand; the results are loaded into Postgres with `python -m pipeline.load`. |
+| Analysis | A GPU (NVIDIA or a Mac) and `pipeline/` | Three models run on demand; the results are loaded into Postgres with `python -m pipeline.load`. |
 | Deployed | none | Not deployed. Where to publish (plan stage P7) is not decided. |
 
 ## Quick start
@@ -79,7 +85,7 @@ The documents are written in Japanese.
 |---|---|
 | [docs/plan.md](docs/plan.md) | Plan, stages, exit criteria, pending decisions |
 | [docs/spec-prototype.md](docs/spec-prototype.md) | The contract: data files, DB, API, classes, evaluation, UI ([revision log](docs/spec-history.md)) |
-| [docs/decisions/](docs/decisions/) | Decisions and reasons: data and terms (0001), direction (0002), chat LLM (0003), secrets (0004), Go API (0005), conversation history, screens and wording (0006–0013), new-building recall (0014), the move to France (0015), the extraction model (0016) |
+| [docs/decisions/](docs/decisions/) | Decisions and reasons: data and terms (0001), direction (0002), chat LLM (0003, 0022), secrets (0004), Go API (0005), conversation history, screens and wording (0006–0013), new-building recall (0014), the move to France (0015), the extraction model (0016), solar panels (0017–0019), the first detected year (0020), rebuilt candidates (0021) |
 | [frontend/README.md](frontend/README.md) · [api/README.md](api/README.md) · [contract/README.md](contract/README.md) · [evals/README.md](evals/README.md) | Running, checks and details of each part |
 | [CLAUDE.md](CLAUDE.md) | Development conventions (for AI agents) |
 
@@ -89,12 +95,14 @@ A personal portfolio project, built to explore image recognition whose evaluatio
 
 Data and attribution:
 
-- Photos and maps: [IGN](https://cartes.gouv.fr/cgu/) (BD ORTHO 2014 and 2024, Plan IGN), Licence Ouverte 2.0. The source is shown in the app.
+- Photos and maps: [IGN](https://cartes.gouv.fr/cgu/) (BD ORTHO 2014, 2018, 2021 and 2024, Plan IGN), Licence Ouverte 2.0. The source is shown in the app.
 - Area selection: the 12 areas were chosen where the validation split of [FOTBCD](https://huggingface.co/datasets/abdevd/FOTBCD) (by Abdelrrahman Moubane, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), built from IGN BD ORTHO and BD TOPO) has the most new buildings. This is a deliberately high-construction sample. FOTBCD images and labels are not part of the app.
-- Model: [`IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet`](https://huggingface.co/IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet) by IGN (Licence Ouverte 2.0 / Etalab 2.0, last updated 2026-04-28).
+- Building extraction model: [`IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet`](https://huggingface.co/IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet) by IGN (Licence Ouverte 2.0 / Etalab 2.0, last updated 2026-04-28).
+- Change model: [HybridSiam-CD](https://github.com/abdelpy/FOTBCD-datasets) by the author of FOTBCD (code under MIT; built on Meta's DINOv3). The source does not state terms for the trained weights.
+- Solar panel model: [`gabrielkasmi/bdappv-models`](https://huggingface.co/gabrielkasmi/bdappv-models) by Gabriel Kasmi (CC BY 4.0, last updated 2026-12-16), trained on [BDAPPV](https://zenodo.org/records/7358126) (CC BY 4.0, IGN photos) from the [3D-PV-Locator](https://github.com/kdmayer/3D-PV-Locator) weights (Mayer et al. 2022).
 
-None of these is redistributed here; see [ADR 0015](docs/decisions/0015-move-to-france.md) and [ADR 0016](docs/decisions/0016-flair-hub-model.md).
+None of these is redistributed here; see ADR [0015](docs/decisions/0015-move-to-france.md), [0016](docs/decisions/0016-flair-hub-model.md), [0017](docs/decisions/0017-panel-model-and-data.md) and [0021](docs/decisions/0021-rebuilt-candidates.md).
 
 ## License
 
-[MIT](LICENSE) (the code only; the data and the model keep their own terms)
+[MIT](LICENSE) (the code only; the data and the models keep their own terms)

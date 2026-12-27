@@ -4,22 +4,28 @@
 
 [English](README.md) | 日本語
 
-フランスのパリ南西の近郊で、2014 年と 2024 年の空中写真から新築の候補を見つけ、質問に、短い文と 1 つの表示（写真・グラフ・地図）で答えるアプリです。ローカルで動くたたき台です（アプリは公開していません）。画面は Next.js、API は Go（[ADR 0005](docs/decisions/0005-api-in-go.md)）、DB は Postgres 17 で、建物の抽出モデルは Google Colab で実行します。
+フランスのパリ南西の近郊の空中写真から、新しく建ったか建て替わった可能性がある建物（候補）と、屋根に太陽光パネルがある建物を見つけるアプリです。質問に、短い文と 1 つの表示（写真・グラフ・地図）で答えます。ローカルで動くたたき台です（アプリは公開していません）。画面は Next.js、API は Go（[ADR 0005](docs/decisions/0005-api-in-go.md)）、DB は Postgres 17 で、画像認識のモデルは手元の Mac か Google Colab などの GPU で流します。
 
-**このアプリの 12 地区での検出の精度は、測っていません。** 目で見ると、道路の上を建物と判定した例があり、隣り合う建物が 1 つの大きな形にまとまることもあります。候補の件数は、建築の統計として読めません。別の検証用データで抽出モデルを比べた値は [ADR 0016](docs/decisions/0016-flair-hub-model.md) にあります（調整に使ったデータの値です）。
+**このアプリの 12 地区での検出の精度は、測っていません。** 候補の件数は、建築の統計として読めません。
 
-| 地図の上の候補 | 2014 年と 2024 年の写真つきの回答 |
+目安になるのは、同じ県の別の場所 280 か所を、同じ IGN の写真で 1 回だけ測った値です（調整に使っていないデータ。[計画の F4](docs/plan.md)）。正解の新築は 41 件、「2014 年は未検出」の候補は 67 件で、一致したのは 13 件でした。見落としも、間違った候補も多くあります。12 地区を目で見ても、道路の上を建物と判定した例や、隣り合う建物が 1 つの大きな形にまとまった例があります。
+
+| 地図の上の候補 | 4 時点の写真つきの回答 |
 |---|---|
-| <a href="docs/images/map.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png"><img alt="地図のタブ。解析した 12 地区の候補の位置と、分類ごとの件数が出る。IGN の出典が見える" src="docs/images/map.png"></picture></a> | <a href="docs/images/compare.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.png"><img alt="チャットの回答。候補の件数を聞く質問、短い回答文、4 件の候補の 2014 年・2024 年の写真（輪郭つき）、次の質問の例が出る" src="docs/images/compare.png"></picture></a> |
+| <a href="docs/images/map.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png"><img alt="地図のタブ。解析した 12 地区の候補の位置と、分類ごとの件数が出る。IGN の出典が見える" src="docs/images/map.png"></picture></a> | <a href="docs/images/compare.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/compare-dark.png"><img alt="チャットの回答。地区を指定して候補の写真を頼む質問、短い回答文、1 棟の 2014・2018・2021・2024 年の写真（輪郭つき）が出る" src="docs/images/compare.png"></picture></a> |
 
-右の写真は「2014 年は未検出」の中で面積が大きい上位 4 件で、検出の出来を代表する例とは限りません。画像の地図と写真の出典: IGN（フランス国土地理院）の [Plan IGN](https://www.data.gouv.fr/datasets/plan-ign)（最終更新 2026-10-08）と [BD ORTHO](https://www.data.gouv.fr/datasets/bd-ortho-r)（最終更新 2026-11-18）、Licence Ouverte 2.0。
+右の写真は、駐車場に建物が建つ様子が分かりやすい例を選びました。検出の出来を代表する例ではありません。画像の地図と写真の出典: IGN（フランス国土地理院）の [Plan IGN](https://www.data.gouv.fr/datasets/plan-ign)（最終更新 2026-10-08）と [BD ORTHO](https://www.data.gouv.fr/datasets/bd-ortho-r)（最終更新 2026-12-21）、Licence Ouverte 2.0。
 
 ## 機能
 
 - **ツールの結果を根拠にするチャット。** カード・グラフ・地図は、ツールの結果のまま描きます。モデルはツールを選ぶだけで、返答の文はいつもコードが作ります（[ADR 0022](docs/decisions/0022-claude-chat-model.md)）。範囲外の質問は断ります。モデルは Claude Haiku 5.5 です。手元では、Gemini の無料枠でも動きます。
-- **新築候補の 2 分類。** 2024 年の写真から取り出した建物の外形を、2014 年の写真と比べます。2014 年でも検出した建物は外し、残りを「2014 年は未検出」（`confirmed_new`）と「未判定」（`uncertain`）に分けます。
-- **地図と写真の見比べ。** 候補を IGN の地図と写真の上に描き、1 棟の 2014 年と 2024 年の写真を並べます。
-- **限界を隠さない精度ページ。** このアプリの写真では「未測定」と出し、数字を作りません。別の検証用データで測った値は、「調整に使ったデータの値」と断って、分けて出します。抽出の倍率と閾値は固定の値で、このアプリの写真では確かめていません（選び方は [ADR 0016](docs/decisions/0016-flair-hub-model.md)）。
+- **候補の 3 分類。** 2024 年の写真から取り出した建物を、2014 年の写真と比べます。
+  - 「2014 年は未検出」（`confirmed_new`）: 2014 年の写真では、建物を見つけていない。
+  - 「建て替えの候補」（`existing_omission`）: 2014 年にも建物があり、前後の写真を見比べるモデルが「変わった」と見た（[ADR 0021](docs/decisions/0021-rebuilt-candidates.md)）。
+  - 「未判定」（`uncertain`）: どちらとも言い切れない。
+- **4 時点の写真。** 候補 1 棟の 2014・2018・2021・2024 年の写真を並べ、モデルが最初に見つけた年を出します（建った年ではありません。[ADR 0020](docs/decisions/0020-first-detected-year.md)）。候補を描く地図の背景も、この 4 時点から選べます。
+- **太陽光パネルのある建物の数。** 2024 年の写真でモデルがパネルを見つけた建物を数え、枠を写真と地図に描きます。「候補のうちパネルがある物」も聞けます。枚数と、増え方は答えません（[ADR 0018](docs/decisions/0018-panel-answers.md)・[0019](docs/decisions/0019-panel-candidates.md)）。
+- **限界を隠さない精度ページ。** このアプリの写真では「未測定」と出し、数字を作りません。別のデータで測った値は、調整に使ったデータの値と、使っていないデータの値に分けて出します。抽出の倍率と閾値は固定の値です（選び方は [ADR 0016](docs/decisions/0016-flair-hub-model.md)）。
 - **任意の Google ログイン。** ログインしなくても使えます。ログインが要るのは、会話の履歴の保存だけです。
 
 ## 構成
@@ -44,9 +50,9 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    P["IGN の写真（BD ORTHO）<br/>2014 / 2024"] --> C["Google Colab（T4）<br/>建物の抽出"]
-    C --> PP["pipeline/<br/>ベクトル化・2 時点の比較・2 分類"]
-    PP --> O["out/<br/>run.json・candidates.geojson・eval.json"]
+    P["IGN の写真（BD ORTHO）<br/>2014 / 2018 / 2021 / 2024"] --> C["GPU で推論<br/>建物・前後の変化・太陽光パネル"]
+    C --> PP["pipeline/<br/>2014 年と 2024 年の比較・3 分類・<br/>最初に見つけた年・パネルと建物の結びつけ"]
+    PP --> O["out/<br/>run.json・candidates.geojson・<br/>panels.geojson・eval.json"]
     O -->|"python -m pipeline.load"| DB[("Postgres 17")]
 ```
 
@@ -55,7 +61,7 @@ flowchart LR
 | 環境 | 構成 | 備考 |
 |---|---|---|
 | ローカル | `scripts/dev-up.sh`: Docker Compose（db・api・web） | アプリを動かす唯一の環境。写真タイルと解析結果は、Git に入れていない `data/` から読みます。 |
-| 解析 | Google Colab（T4）と `pipeline/` | 建物の抽出を必要なときに流し、結果は `python -m pipeline.load` で Postgres へ入れます。 |
+| 解析 | GPU（NVIDIA か Mac）と `pipeline/` | 3 つのモデルを必要なときに流し、結果は `python -m pipeline.load` で Postgres へ入れます。 |
 | 公開 | なし | 公開していません。公開先（計画の P7）は未決です。 |
 
 ## クイックスタート
@@ -79,7 +85,7 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 |---|---|
 | [docs/plan.md](docs/plan.md) | 計画・段階・出口条件・決定待ち |
 | [docs/spec-prototype.md](docs/spec-prototype.md) | 契約: データのファイル・DB・API・分類・評価・画面（[改訂の記録](docs/spec-history.md)） |
-| [docs/decisions/](docs/decisions/) | 決定とその理由: データと規約（0001）、方向（0002）、チャットの LLM（0003）、秘密の置き場（0004）、API を Go に（0005）、会話の履歴・画面・呼び名（0006〜0013）、新築の再現率（0014）、フランスへの移行（0015）、建物の抽出モデル（0016） |
+| [docs/decisions/](docs/decisions/) | 決定とその理由: データと規約（0001）、方向（0002）、チャットの LLM（0003・0022）、秘密の置き場（0004）、API を Go に（0005）、会話の履歴・画面・呼び名（0006〜0013）、新築の再現率（0014）、フランスへの移行（0015）、建物の抽出モデル（0016）、太陽光パネル（0017〜0019）、最初に見つけた年（0020）、建て替えの候補（0021） |
 | [frontend/README.md](frontend/README.md) ・ [api/README.md](api/README.md) ・ [contract/README.md](contract/README.md) ・ [evals/README.md](evals/README.md) | 各部分の動かし方・検査・詳細 |
 | [CLAUDE.md](CLAUDE.md) | 開発の規約（AI エージェント向け） |
 
@@ -89,11 +95,13 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 
 データと出典:
 
-- 写真と地図: [IGN](https://cartes.gouv.fr/cgu/)（フランス国土地理院。BD ORTHO 2014・2024 年と Plan IGN）。Licence Ouverte 2.0。出典は画面に表示します。
+- 写真と地図: [IGN](https://cartes.gouv.fr/cgu/)（フランス国土地理院。BD ORTHO 2014・2018・2021・2024 年と Plan IGN）。Licence Ouverte 2.0。出典は画面に表示します。
 - 地区の選び方: [FOTBCD](https://huggingface.co/datasets/abdevd/FOTBCD)（作者: Abdelrrahman Moubane。[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。IGN の BD ORTHO・BD TOPO が元）の検証用データで、新築が多い場所を 12 地区選びました。新築の多い場所に偏った標本です。FOTBCD の画像と建物の枠は、アプリに入れていません。
-- モデル: IGN の [`IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet`](https://huggingface.co/IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet)（Licence Ouverte 2.0〔Etalab 2.0〕。最終更新 2026-04-28）。
+- 建物の抽出モデル: IGN の [`IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet`](https://huggingface.co/IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet)（Licence Ouverte 2.0〔Etalab 2.0〕。最終更新 2026-04-28）。
+- 前後の変化のモデル: FOTBCD の作者の [HybridSiam-CD](https://github.com/abdelpy/FOTBCD-datasets)（コードは MIT。土台に Meta の DINOv3 を含む）。学習済みモデルの条件は、配布元に書かれていません。
+- 太陽光パネルのモデル: [`gabrielkasmi/bdappv-models`](https://huggingface.co/gabrielkasmi/bdappv-models)（作者: Gabriel Kasmi。CC BY 4.0。最終更新 2026-12-16）。学習データは [BDAPPV](https://zenodo.org/records/7358126)（CC BY 4.0。写真は IGN）、基にした重みは [3D-PV-Locator](https://github.com/kdmayer/3D-PV-Locator)（Mayer ら 2022）です。
 
-どれも、このリポジトリでは再配布しません。詳細は [ADR 0015](docs/decisions/0015-move-to-france.md) と [ADR 0016](docs/decisions/0016-flair-hub-model.md) です。
+どれも、このリポジトリでは再配布しません。詳細は ADR [0015](docs/decisions/0015-move-to-france.md)・[0016](docs/decisions/0016-flair-hub-model.md)・[0017](docs/decisions/0017-panel-model-and-data.md)・[0021](docs/decisions/0021-rebuilt-candidates.md) です。
 
 ## ライセンス
 
