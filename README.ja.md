@@ -16,7 +16,7 @@
 
 右の写真は、駐車場に建物が建つ様子が分かりやすい例を選びました。検出の出来を代表する例ではありません。画像の地図と写真の出典: IGN（フランス国土地理院）の [Plan IGN](https://www.data.gouv.fr/datasets/plan-ign)（最終更新 2026-10-08）と [BD ORTHO](https://www.data.gouv.fr/datasets/bd-ortho-r)（最終更新 2026-12-21）、Licence Ouverte 2.0。
 
-## 機能
+## 特徴
 
 - **ツールの結果を根拠にするチャット。** カード・グラフ・地図は、ツールの結果のまま描きます。モデルはツールを選ぶだけで、返答の文はいつもコードが作ります（[ADR 0022](docs/decisions/0022-claude-chat-model.md)）。範囲外の質問は断ります。モデルは Claude Haiku 5.5 です。手元では、Gemini の無料枠でも動きます。
 - **候補の 3 分類。** 2024 年の写真から取り出した建物を、2014 年の写真と比べます。
@@ -28,7 +28,41 @@
 - **限界を隠さない精度ページ。** このアプリの写真では「未測定」と出し、数字を作りません。別のデータで測った値は、調整に使ったデータの値と、使っていないデータの値に分けて出します。抽出の倍率と閾値は固定の値です（選び方は [ADR 0016](docs/decisions/0016-flair-hub-model.md)）。
 - **任意の Google ログイン。** ログインしなくても使えます。ログインが要るのは、会話の履歴の保存だけです。
 
-## 構成
+## 開発方針
+
+**AI 駆動開発です。段階ごとに出口条件を先に書き、決定は ADR に残します。**
+
+- **仕様が先:** 段階の初めに、出口条件を [docs/plan.md](docs/plan.md) に書いてから実装します。部品の間の約束は [docs/spec-prototype.md](docs/spec-prototype.md) です。
+- **決定とデータの利用条件:** 決定は 1 つずつ ADR に残します。写真・正解データ・モデルの利用条件は、使う前に確かめて記録します（[docs/decisions/](docs/decisions/)）。
+- **検証:** `scripts/verify.sh`（pipeline・loader・contract・frontend）、`scripts/test-go.sh`、モデルがどのツールを選ぶかの評価（[evals/](evals/README.md)）。
+
+## クイックスタート
+
+Docker と Node 24 が要ります。
+
+```bash
+scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動する
+```
+
+- 画面: <http://127.0.0.1:3500>
+- `data/` は Git に入れていない（写真は再配布しない）ので、クローンしただけでは候補は空です。実行に必要なファイルは [docs/spec-prototype.md](docs/spec-prototype.md) §4.1 にあります。
+- LLM のキーが 1 つ要ります。`GEMINI_API_KEY`（無料枠）か `ANTHROPIC_API_KEY`（有料）です（既定の設定では、どちらも無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。ログインは <http://localhost:3500> で試します（`127.0.0.1` では戻れません）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
+
+## 仕組み
+
+質問は API のチャットを通ります。モデルが 9 つのツール（件数・比較・一覧・写真・地図・太陽光パネルの数・精度・使い方・お断り）から 1 つ選び、本文とカードはツールの結果から作ります。
+
+データは、必要なときに流すオフラインの処理で作ります。
+
+```mermaid
+flowchart LR
+    P["IGN の写真（BD ORTHO）<br/>2014 / 2018 / 2021 / 2024"] --> C["GPU で推論<br/>建物・前後の変化・太陽光パネル"]
+    C --> PP["pipeline/<br/>2014 年と 2024 年の比較・3 分類・<br/>最初に見つけた年・パネルと建物の結びつけ"]
+    PP --> O["out/<br/>run.json・candidates.geojson・<br/>panels.geojson・eval.json"]
+    O -->|"python -m pipeline.load"| DB[("Postgres 17")]
+```
+
+## アーキテクチャ
 
 API は Go（[`api/`](api/README.md)）で作り、解析（画像認識・差分・評価・データの読み込み）は Python のままです。理由は [ADR 0005](docs/decisions/0005-api-in-go.md)。
 
@@ -42,19 +76,7 @@ flowchart LR
     B -->|"地図タイル"| G["IGN の公開タイル配信"]
 ```
 
-質問は API のチャットを通ります。モデルが 9 つのツール（件数・比較・一覧・写真・地図・太陽光パネルの数・精度・使い方・お断り）から 1 つ選び、本文とカードはツールの結果から作ります。
-
 `compose.yaml` は、Go の API を動かします。既定（`LLM_PROVIDER=auto`）では、`ANTHROPIC_API_KEY` があれば Claude、無ければ `GEMINI_API_KEY` の Gemini を使います。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
-
-データは、必要なときに流すオフラインの処理で作ります。
-
-```mermaid
-flowchart LR
-    P["IGN の写真（BD ORTHO）<br/>2014 / 2018 / 2021 / 2024"] --> C["GPU で推論<br/>建物・前後の変化・太陽光パネル"]
-    C --> PP["pipeline/<br/>2014 年と 2024 年の比較・3 分類・<br/>最初に見つけた年・パネルと建物の結びつけ"]
-    PP --> O["out/<br/>run.json・candidates.geojson・<br/>panels.geojson・eval.json"]
-    O -->|"python -m pipeline.load"| DB[("Postgres 17")]
-```
 
 ### 環境
 
@@ -64,30 +86,29 @@ flowchart LR
 | 解析 | GPU（NVIDIA か Mac）と `pipeline/` | 3 つのモデルを必要なときに流し、結果は `python -m pipeline.load` で Postgres へ入れます。 |
 | 公開 | なし | 公開していません。公開先（計画の P7）は未決です。 |
 
-## クイックスタート
-
-Docker と Node 24 が要ります。
-
-```bash
-scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動する
-```
-
-- 画面: <http://127.0.0.1:3500>
-- `data/` は Git に入れていない（写真は再配布しない）ので、クローンしただけでは候補は空です。実行に必要なファイルは [docs/spec-prototype.md](docs/spec-prototype.md) §4.1 にあります。
-- 止める: `docker compose down`（DB ごと消すときは `-v`）。検査: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]`（Go のテストは別で、`scripts/test-go.sh`）。Claude のツール選択の評価は [evals/](evals/README.md) です。
-- LLM のキーが 1 つ要ります。`GEMINI_API_KEY`（無料枠）か `ANTHROPIC_API_KEY`（有料）です（既定の設定では、どちらも無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。ログインは <http://localhost:3500> で試します（`127.0.0.1` では戻れません）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
-
-## 文書
+## ドキュメント
 
 文書は日本語です。
+
+### まず読む
 
 | 文書 | 内容 |
 |---|---|
 | [docs/plan.md](docs/plan.md) | 計画・段階・出口条件・決定待ち |
+
+### 設計
+
+| 文書 | 内容 |
+|---|---|
 | [docs/spec-prototype.md](docs/spec-prototype.md) | 契約: データのファイル・DB・API・分類・評価・画面（[改訂の記録](docs/spec-history.md)） |
 | [docs/decisions/](docs/decisions/) | 決定とその理由: データと規約（0001）、方向（0002）、チャットの LLM（0003・0022）、秘密の置き場（0004）、API を Go に（0005）、会話の履歴・画面・呼び名（0006〜0013）、新築の再現率（0014）、フランスへの移行（0015）、建物の抽出モデル（0016）、太陽光パネル（0017〜0019）、最初に見つけた年（0020）、建て替えの候補（0021） |
+| [CLAUDE.md](CLAUDE.md) | AI コーディングエージェント向けの規則 |
+
+### 検証・記録
+
+| 文書 | 内容 |
+|---|---|
 | [frontend/README.md](frontend/README.md) ・ [api/README.md](api/README.md) ・ [contract/README.md](contract/README.md) ・ [evals/README.md](evals/README.md) | 各部分の動かし方・検査・詳細 |
-| [CLAUDE.md](CLAUDE.md) | 開発の規約（AI エージェント向け） |
 
 ## このリポジトリについて
 

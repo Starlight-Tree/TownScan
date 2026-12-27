@@ -28,6 +28,40 @@ The photos on the right were picked as a clear example, a building going up on a
 - **An accuracy page that shows its limits.** For this app's photos it says "not measured" and makes up no numbers. Values measured on other data are shown apart, split into data used for tuning and data that was not. The extraction scale and threshold are fixed (how they were chosen: [ADR 0016](docs/decisions/0016-flair-hub-model.md)).
 - **Optional Google sign-in.** The app works without it; only saved conversation history needs it.
 
+## Development approach
+
+**AI-assisted, spec-first development: exit criteria before code, and every decision in an ADR.**
+
+- **Spec first:** each stage starts by writing its exit criteria in [docs/plan.md](docs/plan.md); the contract between the parts is [docs/spec-prototype.md](docs/spec-prototype.md).
+- **Decisions and data terms:** each decision has an ADR, and the terms of the photos, labels and models are checked and recorded before use ([docs/decisions/](docs/decisions/)).
+- **Verification:** `scripts/verify.sh` (pipeline, loader, contract, frontend), `scripts/test-go.sh`, and an eval of which tool the model picks ([evals/](evals/README.md)).
+
+## Quick start
+
+Needs Docker and Node 24.
+
+```bash
+scripts/dev-up.sh    # builds the frontend and starts db, api and web
+```
+
+- App: <http://127.0.0.1:3500>
+- `data/` is not in Git (the photos are not redistributed), so a fresh clone starts with no candidates. The files a run needs are in [docs/spec-prototype.md](docs/spec-prototype.md) §4.1.
+- An LLM key is required: `GEMINI_API_KEY` (free tier) or `ANTHROPIC_API_KEY` (paid). With the default settings the API does not start without one. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign in at <http://localhost:3500>, not `127.0.0.1`, and never change `BETTER_AUTH_SECRET` once it is set.
+
+## How it works
+
+A question goes through the API's chat: the model picks one of nine tools (counts, comparison, list, photos, map, solar panel counts, accuracy, help, refusal), and the cards are built from the tool's result.
+
+The data comes from an offline pipeline, run on demand:
+
+```mermaid
+flowchart LR
+    P["IGN photos (BD ORTHO)<br/>2014 / 2018 / 2021 / 2024"] --> C["Inference on a GPU<br/>buildings, change, solar panels"]
+    C --> PP["pipeline/<br/>compare 2014 and 2024, 3 classes,<br/>first detected year, panels per building"]
+    PP --> O["out/<br/>run.json, candidates.geojson,<br/>panels.geojson, eval.json"]
+    O -->|"python -m pipeline.load"| DB[("Postgres 17")]
+```
+
 ## Architecture
 
 The API is written in Go ([`api/`](api/README.md)); analysis (the image model, diffing, evaluation, data loading) stays in Python. Why: [ADR 0005](docs/decisions/0005-api-in-go.md).
@@ -42,19 +76,7 @@ flowchart LR
     B -->|"map tiles"| G["IGN tile service"]
 ```
 
-A question goes through the API's chat: the model picks one of nine tools (counts, comparison, list, photos, map, solar panel counts, accuracy, help, refusal), and the cards are built from the tool's result.
-
 `compose.yaml` runs the Go API. By default (`LLM_PROVIDER=auto`) it uses Claude if `ANTHROPIC_API_KEY` is set, otherwise Gemini with `GEMINI_API_KEY`. The API is checked by the contract tests (`contract/`). Loading data is done in Python (`docker compose run --rm loader python -m pipeline.load …`).
-
-The data comes from an offline pipeline, run on demand:
-
-```mermaid
-flowchart LR
-    P["IGN photos (BD ORTHO)<br/>2014 / 2018 / 2021 / 2024"] --> C["Inference on a GPU<br/>buildings, change, solar panels"]
-    C --> PP["pipeline/<br/>compare 2014 and 2024, 3 classes,<br/>first detected year, panels per building"]
-    PP --> O["out/<br/>run.json, candidates.geojson,<br/>panels.geojson, eval.json"]
-    O -->|"python -m pipeline.load"| DB[("Postgres 17")]
-```
 
 ### Environments
 
@@ -64,32 +86,31 @@ flowchart LR
 | Analysis | A GPU (NVIDIA or a Mac) and `pipeline/` | Three models run on demand; the results are loaded into Postgres with `python -m pipeline.load`. |
 | Deployed | none | Not deployed. Where to publish (plan stage P7) is not decided. |
 
-## Quick start
-
-Needs Docker and Node 24.
-
-```bash
-scripts/dev-up.sh    # builds the frontend and starts db, api and web
-```
-
-- App: <http://127.0.0.1:3500>
-- `data/` is not in Git (the photos are not redistributed), so a fresh clone starts with no candidates. The files a run needs are in [docs/spec-prototype.md](docs/spec-prototype.md) §4.1.
-- Stop: `docker compose down` (add `-v` to delete the DB). Checks: `scripts/verify.sh [repo|pipeline|loader|contract|frontend|all]` (the Go tests are separate: `scripts/test-go.sh`). The eval of which tool Claude picks is in [evals/](evals/README.md).
-- An LLM key is required: `GEMINI_API_KEY` (free tier) or `ANTHROPIC_API_KEY` (paid). With the default settings the API does not start without one. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign in at <http://localhost:3500>, not `127.0.0.1`, and never change `BETTER_AUTH_SECRET` once it is set.
-
 ## Documentation
 
-The documents are written in Japanese.
+The documents are in Japanese.
+
+### Start here
 
 | Document | Contents |
 |---|---|
 | [docs/plan.md](docs/plan.md) | Plan, stages, exit criteria, pending decisions |
+
+### Design
+
+| Document | Contents |
+|---|---|
 | [docs/spec-prototype.md](docs/spec-prototype.md) | The contract: data files, DB, API, classes, evaluation, UI ([revision log](docs/spec-history.md)) |
 | [docs/decisions/](docs/decisions/) | Decisions and reasons: data and terms (0001), direction (0002), chat LLM (0003, 0022), secrets (0004), Go API (0005), conversation history, screens and wording (0006–0013), new-building recall (0014), the move to France (0015), the extraction model (0016), solar panels (0017–0019), the first detected year (0020), rebuilt candidates (0021) |
-| [frontend/README.md](frontend/README.md) · [api/README.md](api/README.md) · [contract/README.md](contract/README.md) · [evals/README.md](evals/README.md) | Running, checks and details of each part |
-| [CLAUDE.md](CLAUDE.md) | Development conventions (for AI agents) |
+| [CLAUDE.md](CLAUDE.md) | Rules for AI coding agents |
 
-## About
+### Verification and records
+
+| Document | Contents |
+|---|---|
+| [frontend/README.md](frontend/README.md) · [api/README.md](api/README.md) · [contract/README.md](contract/README.md) · [evals/README.md](evals/README.md) | Running, checks and details of each part |
+
+## About this repository
 
 A personal portfolio project, built to explore image recognition whose evaluation is honest about its limits, a chat whose numbers are checked against tool results, and a map UI for checking detections against photos. It contains no secrets (`.env` is outside Git).
 
