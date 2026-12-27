@@ -12,7 +12,7 @@
   （A1・A2 は同じ緯度で同じ値。A3 は緯度が 1 タイル南だが、0.1 に丸めると同じ 75.6）。A3 の 750 → 188.9、480（A2）→ 120.9、400 → 100.8。
 - 同じ面積（75.6 が 3 つ）の順は、API の並びの規則（面積の降順、同じなら id の昇順）で決まる。
 - 緯度経度は、Web メルカトルのタイル座標（z18）から導く（下の tile_lonlat）。丸めの差を見込んで 1e-6 度（約 0.1 m）の許容で比べる。
-- 件数: 2014 年は未検出（confirmed_new）4・2014 年も検出（existing_omission）3・未判定（uncertain。どちらも理由は edge）2、合計 9。建物は 1 地区 8（2014 年 3＋2024 年 5）× 3 = 24。
+- 件数: 2014 年は未検出（confirmed_new）4・建て替えの候補（existing_omission。合成データでは、2014 年にもある建物を全部入れる）3・未判定（uncertain。どちらも理由は edge）2、合計 9。建物は 1 地区 8（2014 年 3＋2024 年 5）× 3 = 24。
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ COUNTS = {"areas": 3, "candidates": 9, "buildings": 24}
 CLASSES = ("confirmed_new", "existing_omission", "uncertain")
 CLASS_LABELS = {
     "confirmed_new": "2014 年は未検出",
-    "existing_omission": "2014 年も検出",
+    "existing_omission": "建て替えの候補",
     "uncertain": "未判定",
 }
 # 未判定の候補は、理由で呼び分ける（並びは、返り値の held の順）

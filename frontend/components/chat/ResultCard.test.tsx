@@ -104,7 +104,7 @@ describe('結果カード: 型ごとの描画', () => {
       expect(screen.queryByText(/候補は全部で/)).not.toBeInTheDocument();
     });
 
-    it('分類を絞らないときは、2014 年は未検出 → 要確認 → 端のため未判定 → 2014 年も検出の順（同じ中は面積の大きい順）。分類の見出しも、カードの分類の札も出さない', async () => {
+    it('分類を絞らないときは、2014 年は未検出 → 要確認 → 端のため未判定 → 建て替えの候補の順（同じ中は面積の大きい順）。分類の見出しも、カードの分類の札も出さない', async () => {
       const mixed = [
         feature(1, 'existing_omission', 900, 'z18-1-2', 'present_2014'),
         feature(2, 'uncertain', 800, 'z18-1-2', 'edge'),
@@ -526,7 +526,7 @@ const realTable: TableResult = {
   rows: [
     { id: 'c-226274-105752-9', area: '薄場一丁目', class: '2014 年は未検出', area_m2: 232.4 },
     { id: 'c-226266-105755-3', area: '本荘五丁目', class: '未判定', area_m2: 180 },
-    { id: 'c-226258-105756-1', area: '本荘五丁目', class: '2014 年も検出', area_m2: 96.5 },
+    { id: 'c-226258-105756-1', area: '本荘五丁目', class: '建て替えの候補', area_m2: 96.5 },
   ],
 };
 

@@ -242,10 +242,10 @@ func newRefusal(reason, message string, suggestions []string) RefusalResult {
 	return RefusalResult{Type: "refusal", Reason: reason, Message: message, Suggestions: append([]string{}, suggestions...)}
 }
 
-// 分類の表示名（candidates.class → 画面・返答文に出す名前）。backend/app/queries.py の CLASS_LABELS と同じ
+// 分類の表示名（candidates.class → 画面・返答文に出す名前）。existing_omission は、2014 年の写真でも検出した建物のうち、変わったと見た物だけが入る（ADR 0021）
 var classLabels = map[string]string{
 	store.ClassConfirmedNew:     "2014 年は未検出",
-	store.ClassExistingOmission: "2014 年も検出",
+	store.ClassExistingOmission: "建て替えの候補",
 	store.ClassUncertain:        "未判定",
 }
 

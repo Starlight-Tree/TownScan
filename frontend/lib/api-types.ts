@@ -3,7 +3,7 @@
 export const CANDIDATE_CLASSES = ['confirmed_new', 'existing_omission', 'uncertain'] as const;
 export type CandidateClass = (typeof CANDIDATE_CLASSES)[number];
 
-export const CANDIDATE_REASONS = ['new_absent_2014', 'present_2014', 'ambiguous', 'edge', 'small'] as const;
+export const CANDIDATE_REASONS = ['new_absent_2014', 'present_2014', 'rebuilt', 'ambiguous', 'edge', 'small'] as const;
 export type CandidateReason = (typeof CANDIDATE_REASONS)[number];
 
 export type BBox = [west: number, south: number, east: number, north: number];
@@ -77,6 +77,8 @@ export interface CandidateEvidence {
   prob_2014_p90: number;
   ov_kiban: number;
   edge_touch: boolean;
+  /** 建て替えの候補だけ: 面積のうち、前後の写真を見比べるモデルが「変わった」と見た割合（仕様 §5.3） */
+  change_share?: number;
 }
 
 export interface Provenance {

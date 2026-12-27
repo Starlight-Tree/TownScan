@@ -356,6 +356,46 @@ def test_broken_years_between_are_refused(fixture_run, years):
         read_run_dir(fixture_run)
 
 
+def add_rebuilt(run_dir) -> None:
+    """合成データの写しの 1 件目を、建て替えの候補（仕様 §5.3）にする。"""
+    edit_json(run_dir / "run.json", lambda d: d["params"].update({"rebuilt": {"model": "HybridSiam-CD", "share_min": 0.3}}))
+
+    def fill(d):
+        props = d["features"][0]["properties"]
+        props.update({"class": "existing_omission", "reason": "rebuilt"})
+        props["evidence"]["change_share"] = 0.6
+
+    edit_json(run_dir / "candidates.geojson", fill)
+
+
+def test_a_rebuilt_candidate_is_loaded_with_its_share(fixture_run):
+    add_rebuilt(fixture_run)
+    row = read_run_dir(fixture_run).candidates[0]
+    assert (row[3], row[-1], row[-2].obj["change_share"]) == ("existing_omission", "rebuilt", 0.6)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda p: p.update({"class": "uncertain"}), "existing_omission である必要"),
+        (lambda p: p["evidence"].pop("change_share"), "change_share"),
+        (lambda p: p.update(reason="present_2014"), "rebuilt の候補だけ"),
+    ],
+)
+def test_broken_rebuilt_candidates_are_refused(fixture_run, change, message):
+    add_rebuilt(fixture_run)
+    edit_json(fixture_run / "candidates.geojson", lambda d: change(d["features"][0]["properties"]))
+    with pytest.raises(LoadError, match=message):
+        read_run_dir(fixture_run)
+
+
+def test_a_rebuilt_candidate_needs_the_params(fixture_run):
+    add_rebuilt(fixture_run)
+    edit_json(fixture_run / "run.json", lambda d: d["params"].pop("rebuilt"))
+    with pytest.raises(LoadError, match="params.rebuilt"):
+        read_run_dir(fixture_run)
+
+
 def test_cli_reports_error_and_returns_1(tmp_path, capsys):
     assert main(["--run", str(tmp_path / "none")]) == 1
     assert "エラー: ディレクトリがありません" in capsys.readouterr().err

@@ -5,6 +5,7 @@
 地区名が取れない地区（geocode.json が無い・応答が想定外）は、name=「地区 {x}-{y}」・ward=「区不明」・name_source="fallback"（geocode.area_fields）。
 パネルを調べるときは、パネルの推論の出力（--panels。meta.json・panel_2024_*.npy）も読む（仕様 §5.1）。
 間の年を調べるときは、その推論の出力（--mid。colab と同じ形）も読む（仕様 §5.2）。
+建て替えを調べるときは、変化の推論の出力（--rebuilt。meta.json・{番号}_change_512.npy）も読む（仕様 §5.3。--fixed のときだけ）。
 出力: <data-root>/<run>/out（run.json・areas.json・buildings_2014.geojson・buildings_2024.geojson・candidates.geojson・eval.json。--panels を渡せば panels.geojson も）。
 流れ: 評価（2014 年。調整用で倍率・閾値を選ぶ。--fixed なら飛ばす）→ 2 時点の建物ポリゴン → 差分と 3 分類 → パネル。
 """
@@ -23,7 +24,7 @@ from shapely import STRtree
 from shapely.geometry import box, mapping
 from shapely.geometry.polygon import orient
 
-from . import colabio, diff, evaluate, geo, geocode, panels, reference, tilemath, vectorize
+from . import colabio, diff, evaluate, geo, geocode, panels, rebuilt, reference, tilemath, vectorize
 from .colab import infer_panels_app
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +142,7 @@ def run_postprocess(
     fixed: tuple[float, float] | None = None,
     panels_dir=None,
     mid_dir=None,
+    rebuilt_dir=None,
     log: Callable[[str], None] = print,
 ) -> dict:
     """fixed=(倍率, 閾値) を渡すと、正解の建物データを使わない（精度は未測定。差分は写真だけで行う。ADR 0015）。
@@ -149,6 +151,7 @@ def run_postprocess(
     panels_dir（パネルの推論の出力）を渡さなければ、パネルは調べない（panels.geojson も run.json の params.panels も書かない）。
     そのとき、出力先に前の panels.geojson があれば、何も書かずに止まる（消さない）。
     mid_dir（間の年の推論の出力）を渡すと、候補の根拠に、モデルが最初に見つけた年を足す。渡さなければ、間の年は調べない。
+    rebuilt_dir（前後の写真を見比べるモデルの出力）を渡すと、もとからある建物として外した物から、建て替えの候補を拾う。
     """
     if fixed is None and reference_path is None:
         raise ValueError("正解の建物データ（--reference）か、固定の値（--fixed 倍率,閾値）のどちらかが要る")
@@ -160,6 +163,8 @@ def run_postprocess(
     if not panels_dir and old_panels.exists():  # 残すと、新しい建物に前のパネルが付いた解析結果になる
         raise ValueError(f"前の panels.geojson が残っている。パネルの推論の出力（--panels）を渡すか、別の出力先（--out）にする: {old_panels}")
     diff_params = diff_params or diff.DiffParams(drop_present_before=fixed is not None)
+    if rebuilt_dir and not diff_params.drop_present_before:
+        raise ValueError("--rebuilt は、2014 年にもある建物を候補から外すとき（--fixed）だけ使える")
     geocode_path = Path(geocode_path) if geocode_path else run_dir / "geocode.json"
 
     meta = colabio.read_meta(colab_dir)
@@ -183,6 +188,7 @@ def run_postprocess(
     if len(tiles) < 2:
         raise RuntimeError(f"処理できるタイルが 2 枚未満: {len(tiles)}（入力 {colab_dir}）")
     log(f"タイル {len(tiles)} 枚（入力 {len(all_tiles)}）。kind={kind} run_id={run_id}")
+    rebuilt_meta = rebuilt.load_meta(rebuilt_dir, kind, meta.get("layers"), [tilemath.area_id(*t) for t in tiles]) if rebuilt_dir else None
 
     if fixed is not None:
         # 2・3. 正解の建物データは使わない。倍率と閾値は固定で、精度は未測定
@@ -249,7 +255,8 @@ def run_postprocess(
             year: vectorize.vectorize_tile(colabio.load_prob(mid_dir, year, x, y, scale), z, x, y, threshold=threshold)
             for year in (mid_years["years"] if mid_years else ())
         }
-        cands, stats = diff.build_candidates(z, x, y, b23, b18, p2014, reference_in[(z, x, y)], diff_params, mid_buildings)
+        change_shares = rebuilt.shares(rebuilt_dir, rebuilt_meta, z, x, y, b23) if rebuilt_meta else None
+        cands, stats = diff.build_candidates(z, x, y, b23, b18, p2014, reference_in[(z, x, y)], diff_params, mid_buildings, change_shares)
         cands = diff.number_candidates(x, y, cands)
         stats.update(buildings_2014=len(b18), reference=len(reference_in[(z, x, y)]))
         per_area_stats[aid] = stats
@@ -317,6 +324,7 @@ def run_postprocess(
             "colab": colabio.colab_summary(meta),
             **({"panels": panels.run_params(panels_meta, feats_panel, panels.find_split(with_panels))} if panels_meta else {}),
             **({"mid_years": mid_years} if mid_years else {}),
+            **({"rebuilt": rebuilt.run_params(rebuilt_meta)} if rebuilt_meta else {}),
         },
         "tiles": [tilemath.area_id(*t) for t in tiles],
         "stats": per_area_stats,
@@ -374,6 +382,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fixed", type=_floats, default=None, metavar="倍率,閾値", help="正解の建物データを使わず、この値で候補を作る（精度は未測定）")
     ap.add_argument("--panels", default=None, metavar="フォルダ", help="パネルの推論の出力（例: data/townscan/pv1/colab）。省くとパネルは調べない")
     ap.add_argument("--mid", default=None, metavar="フォルダ", help="間の年（2018・2021 年）の推論の出力（例: data/townscan/mid1/colab）。省くと調べない")
+    ap.add_argument("--rebuilt", default=None, metavar="フォルダ", help="前後の写真を見比べるモデルの出力（例: data/townscan/hcd1/colab/ign_tiles）。省くと建て替えは調べない")
     ap.add_argument("--kiban-ov-max", type=float, default=d.kiban_ov_max)
     ap.add_argument("--min-area-m2", type=float, default=d.min_area_m2)
     ap.add_argument("--omission-ov-2014-min", type=float, default=d.omission_ov_2014_min)
@@ -394,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         fixed=a.fixed,
         panels_dir=a.panels,
         mid_dir=a.mid,
+        rebuilt_dir=a.rebuilt,
         diff_params=diff.DiffParams(a.kiban_ov_max, a.min_area_m2, a.omission_ov_2014_min, a.new_ov_2014_max, a.new_p90_max, a.fixed is not None),
     )
     print(json.dumps(summary, ensure_ascii=False))

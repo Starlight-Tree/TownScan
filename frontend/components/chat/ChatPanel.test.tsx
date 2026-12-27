@@ -994,10 +994,10 @@ describe('最初の画面: 地区の大きさ・分類の意味・「候補」�
     expect(screen.getByRole('heading', { name: 'パリ近郊の街の変化を、写真と会話で調べる' })).toBeInTheDocument();
   });
 
-  it('2 つの分類（印・名前・1 行の説明）を、最初の画面に出す。説明は詳細の画面と同じ文（CLASS_INFO.summary）', () => {
+  it('3 つの分類（印・名前・1 行の説明）を、最初の画面に出す。説明は詳細の画面と同じ文（CLASS_INFO.summary）', () => {
     setup();
-    const group = screen.getByText(/次の 2 つの分類に分けています/).closest('.welcome__classes') as HTMLElement;
-    expect(group.querySelectorAll('.class-guide__item')).toHaveLength(2);
+    const group = screen.getByText(/次の 3 つの分類に分けています/).closest('.welcome__classes') as HTMLElement;
+    expect(group.querySelectorAll('.class-guide__item')).toHaveLength(3);
     for (const cls of CLASS_ORDER) {
       const item = group.querySelector(`[data-class="${cls}"]`) as HTMLElement;
       expect(item).toHaveTextContent(CLASS_INFO[cls].label);
@@ -1006,20 +1006,20 @@ describe('最初の画面: 地区の大きさ・分類の意味・「候補」�
     }
   });
 
-  it('「候補」は 2 分類の合計の意味で、新築と断定しない。最初の画面は短く、くわしいことは「くわしく」の中（閉じた状態）', () => {
+  it('「候補」は 3 分類の合計の意味で、新築と断定しない。最初の画面は短く、くわしいことは「くわしく」の中（閉じた状態）', () => {
     setup();
     const lead = document.querySelector('.welcome__lead') as HTMLElement;
     expect(lead).toHaveTextContent('2024 年に現れた建物の候補');
     expect(lead).toHaveTextContent('新築と断定するものではありません');
     expect(lead).not.toHaveTextContent('2014 年は未検出');
     expect(document.querySelector('.welcome__caution')).toBeNull(); // 大きな注意書きの枠は出さない
-    expect(screen.getByText(/2 つの合計が、候補の数です/)).toBeInTheDocument();
+    expect(screen.getByText(/3 つの合計が、候補の数です/)).toBeInTheDocument();
     const more = document.querySelector('details.welcome__more') as HTMLDetailsElement;
     expect(more).not.toBeNull();
     expect(more.open).toBe(false);
     // 最初に見えるのは、見出し・説明・地図のボタン・質問の例。対象・分類・出典・範囲外の質問は、くわしくの中
     expect(more).toContainElement(screen.getByText('対象'));
-    expect(more).toContainElement(screen.getByText(/次の 2 つの分類に分けています/));
+    expect(more).toContainElement(screen.getByText(/次の 3 つの分類に分けています/));
     expect(more).toContainElement(screen.getByText('範囲外の質問は、断って理由を返します'));
     expect(more).not.toContainElement(screen.getByRole('button', { name: '解析した地区を地図で見る' }));
     expect(more).not.toContainElement(screen.getByText('まず、こんな質問から'));

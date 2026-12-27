@@ -155,13 +155,13 @@ const maxNamedAreas = 3
 // countSubjects は、分類を指定した件数の呼び名。分類の名前は本文に出さず、何の条件かは分かるように、モデルが確認した事実で言う。
 var countSubjects = map[string]string{
 	store.ClassConfirmedNew:     "モデルが 2024 年の写真だけで見つけた候補",
-	store.ClassExistingOmission: "モデルが 2014 年の写真でも見つけた候補",
+	store.ClassExistingOmission: "建て替わった可能性がある建物の候補",
 	store.ClassUncertain:        "判定できていない候補",
 }
 
 // candidateSubject は、件数と一覧の本文の主語（分類の指定と、範囲）。
 func candidateSubject(f FilterInfo) string {
-	subject := "2014 年の写真で確認できていない建物の候補"
+	subject := "新しく建ったか、建て替わった可能性がある建物の候補"
 	if named, ok := countSubjects[f.Cls]; ok {
 		subject = named
 	}

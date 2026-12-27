@@ -43,6 +43,7 @@ import type { ChatActions, ChatEntry, ResultActions } from './types';
 /** 答えられる質問の例 */
 const IN_SCOPE_SUGGESTIONS = [
   '候補は何件ありますか？',
+  '建て替えの候補は何件ありますか？',
   '地区ごとの候補数を比べて',
   '面積の大きい候補を一覧にして',
   'いちばん大きい候補の写真を見せて',
@@ -686,7 +687,7 @@ function Welcome({ onPick, onShowMap }: { onPick: (text: string) => void; onShow
           </div>
         </dl>
         <div className="welcome__classes">
-          <span className="suggest-block__label">見つけた候補は、次の 2 つの分類に分けています（2 つの合計が、候補の数です）</span>
+          <span className="suggest-block__label">見つけた候補は、次の 3 つの分類に分けています（3 つの合計が、候補の数です）</span>
           <ClassDefinitions />
         </div>
         <div className="suggest-block suggest-block--refuse">

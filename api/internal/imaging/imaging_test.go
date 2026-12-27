@@ -18,7 +18,7 @@ var (
 	casing        = color.RGBA{255, 255, 255, 255}
 	outlineByType = map[string]color.RGBA{
 		"confirmed_new":     {230, 70, 30, 255},
-		"existing_omission": {30, 110, 230, 255},
+		"existing_omission": {5, 150, 105, 255},
 		"uncertain":         {245, 190, 0, 255},
 	}
 )

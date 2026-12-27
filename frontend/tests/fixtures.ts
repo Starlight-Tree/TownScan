@@ -33,7 +33,7 @@ export const count: CountResult = {
   total: 33,
   breakdown: [
     { key: 'confirmed_new', label: '2014 年は未検出', value: 33 },
-    { key: 'existing_omission', label: '2014 年も検出', value: 51 },
+    { key: 'existing_omission', label: '建て替えの候補', value: 51 },
     { key: 'uncertain', label: '未判定', value: 18 },
   ],
   overall: { total: 102, uncertain: 18 },
@@ -205,7 +205,7 @@ export const countWithPanels: CountResult = {
   total: 3,
   breakdown: [
     { key: 'confirmed_new', label: '2014 年は未検出', value: 2 },
-    { key: 'existing_omission', label: '2014 年も検出', value: 0 },
+    { key: 'existing_omission', label: '建て替えの候補', value: 0 },
     { key: 'uncertain', label: '未判定', value: 1 },
   ],
   before_panels: 5,

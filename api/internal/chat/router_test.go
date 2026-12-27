@@ -39,6 +39,8 @@ func TestPlanPicksTheTool(t *testing.T) {
 		{"新規出現の候補は何件ありますか？", `[{"name":"count_candidates","args":{"cls":"confirmed_new"}}]`},
 		{"候補は全部で何件ですか", `[{"name":"count_candidates","args":{}}]`},
 		{"描き漏れは何件？", `[{"name":"count_candidates","args":{"cls":"existing_omission"}}]`},
+		{"建て替えの候補は何件ありますか？", `[{"name":"count_candidates","args":{"cls":"existing_omission"}}]`},
+		{"建て替わった建物は何棟？", `[{"name":"count_candidates","args":{"cls":"existing_omission"}}]`},
 		{"判定保留は？", `[{"name":"count_candidates","args":{"cls":"uncertain"}}]`},
 		{"合成町の新規出現は何件？", `[{"name":"count_candidates","args":{"area_ids":["` + a1 + `"],"cls":"confirmed_new"}}]`},
 		{"東区の候補は？", `[{"name":"count_candidates","args":{"ward":"東区"}}]`},

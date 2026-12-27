@@ -5,7 +5,7 @@ import { compare } from '../tests/fixtures';
 
 const item = (name: string, counts: Record<string, number>) => ({ area_id: `id-${name}`, name, counts });
 
-// 画面の例（熊本の 12 地区のうち、候補のある 6 地区）: 合計 18 件・2014 年は未検出 7・2014 年も検出 1・未判定 10
+// 画面の例（熊本の 12 地区のうち、候補のある 6 地区）: 合計 18 件・2014 年は未検出 7・建て替えの候補 1・未判定 10
 const SAMPLE: CompareResult = {
   ...compare,
   filter: undefined,

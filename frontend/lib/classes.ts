@@ -30,16 +30,16 @@ export const CLASS_INFO: Record<CandidateClass, ClassInfo> = {
       '2024 年の写真から建物らしい塊が見つかり、2014 年の写真のモデルの結果では、同じ場所に建物が見つかっていません。新しく建った可能性もありますが、2014 年の写真の見落としで、前からある建物も混ざります。写真で確かめてください。',
   },
   existing_omission: {
-    label: '2014 年も検出',
-    short: '2014 年も検出',
+    label: '建て替えの候補',
+    short: '建て替えの候補',
     cssVar: '--class-omit',
     color: 'var(--class-omit)',
     dash: '7 5',
     shape: 'square',
     fillOpacity: 0.2,
-    summary: '2014 年の写真でも、建物を検出しています。',
+    summary: '2014 年の写真にも建物があり、その後に変わったとモデルが見たものです。',
     description:
-      '2014 年の写真でも同じ場所に建物を検出しています。この解析では、もとからある建物として候補にしていません。',
+      '2014 年の写真でも同じ場所に建物を検出していますが、前後の写真を見比べるモデルが、建物の一部か全体を「変わった」と見ています。建て替えの可能性があります。写真で確かめてください。',
   },
   uncertain: {
     label: '未判定',
@@ -55,8 +55,8 @@ export const CLASS_INFO: Record<CandidateClass, ClassInfo> = {
   },
 };
 
-// 画面に出す分類。「2014 年も検出」（existing_omission）は、この解析では候補にしていないので出さない（ADR 0015）
-export const CLASS_ORDER: CandidateClass[] = ['confirmed_new', 'uncertain'];
+// 画面に出す分類。「建て替えの候補」のキー existing_omission は、2014 年の写真でも検出した建物の意味（ADR 0021）
+export const CLASS_ORDER: CandidateClass[] = ['confirmed_new', 'existing_omission', 'uncertain'];
 
 /** 未判定の候補は、理由で呼び分ける（API の chat/results.go の heldLabels と同じ） */
 export const HELD_LABELS: Partial<Record<CandidateReason, string>> = {
@@ -82,6 +82,7 @@ export function isCandidateClass(value: unknown): value is CandidateClass {
 export const REASON_TEXT: Record<CandidateReason, string> = {
   new_absent_2014: '2014 年の写真のモデルが、この範囲に建物をほとんど見ていません。',
   present_2014: '2014 年の写真のモデルが、この範囲の半分以上を建物として見ています。',
+  rebuilt: '2014 年の写真にも建物がありますが、前後を見比べるモデルが「変わった」と見ています。',
   ambiguous: '2014 年の写真の結果が中間で、検出したともしていないとも言えません。',
   edge: '写真（タイル）の端に接していて建物が切れている可能性があるため、分けていません。面積は実際より小さい場合があります。',
   small: '面積が小さい（20 m² 未満）ため、判定の対象から外す基準に近い候補です。',
@@ -95,7 +96,8 @@ export function reasonText(reason: string | undefined): string | null {
 // 根拠の数字（evidence）の表示名と読み方。ratio は 0〜1 を % で、prob は確率として出す
 export const EVIDENCE_FIELDS = [
   { key: 'prob_2024_mean', label: '2024 年の建物らしさ（平均）', kind: 'prob', hint: '高いほど、2024 年の写真で建物らしい' },
-  { key: 'ov_2014', label: '2014 年の抽出が覆う割合', kind: 'ratio', hint: '0.5 以上なら、2014 年の写真にもある建物（候補にしない）' },
+  { key: 'ov_2014', label: '2014 年の抽出が覆う割合', kind: 'ratio', hint: '0.5 以上なら、2014 年の写真にも建物がある' },
+  { key: 'change_share', label: '前後で変わったと見た割合', kind: 'ratio', hint: '建物の面積のうち、前後を見比べるモデルが「変わった」と見た部分' },
   { key: 'prob_2014_p90', label: '2014 年の建物らしさ（上位 10% の値）', kind: 'prob', hint: '低いほど、2014 年の写真で何も見えていない' },
   { key: 'edge_touch', label: 'タイルの縁に接する', kind: 'bool', hint: '接していると、建物が切れて、面積が実際より小さい場合がある' },
 ] as const;

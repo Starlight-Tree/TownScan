@@ -19,7 +19,7 @@ function area(id: string, name: string, counts: [number, number, number]): AreaS
   };
 }
 
-// 中央（「2014 年も検出」）は、実際のデータと同じく 0
+// 中央（「建て替えの候補」）は、実際のデータと同じく 0
 const areas = [area('a', 'アサヒ地区', [4, 0, 6]), area('b', 'ノース地区', [5, 0, 4]), area('c', 'ミナミ地区', [1200, 0, 0])];
 
 const strip = () => screen.getByRole('group', { name: '件数の集計' });
@@ -33,12 +33,12 @@ function setup(filter: MapFilter = ALL_FILTER, list: AreaSummary[] = areas) {
 }
 
 describe('集計の帯', () => {
-  it('絞り込みが無いとき: 対象は「全 N 地区」（地区数は一覧から数える）。2 分類の件数は全地区の合計。「2014 年も検出」は出さない。解除のボタンは出さない', () => {
+  it('絞り込みが無いとき: 対象は「全 N 地区」（地区数は一覧から数える）。3 分類の件数は全地区の合計。0 件の分類も出す。解除のボタンは出さない', () => {
     setup();
     expect(strip()).toHaveTextContent('対象全 3 地区');
     expect(countOf('2014 年は未検出')).toBe('1,209');
     expect(countOf('未判定')).toBe('10');
-    expect(within(strip()).queryByText('2014 年も検出')).not.toBeInTheDocument();
+    expect(countOf('建て替えの候補')).toBe('0');
     expect(within(strip()).queryByText(/表示中/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '条件を解除' })).not.toBeInTheDocument();
   });
@@ -58,7 +58,7 @@ describe('集計の帯', () => {
     expect(onFilterChange).toHaveBeenCalledWith(ALL_FILTER);
   });
 
-  it('分類の一部だけを表示しているとき: 2 分類の数字は全体のまま、「全 m 件のうち、表示中 n 件」を足す。外した分類は（非表示）', async () => {
+  it('分類の一部だけを表示しているとき: 3 分類の数字は全体のまま、「全 m 件のうち、表示中 n 件」を足す。外した分類は（非表示）', async () => {
     const classes = new Set<CandidateClass>(['confirmed_new']);
     const { onFilterChange } = setup({ areaId: '', classes });
     // 全体: 1209+10=1219 件のうち、表示中は 1209 件
@@ -93,7 +93,7 @@ describe('集計の帯', () => {
 
   it('分類の印（色・線・形）を、数字のそばに付ける', () => {
     setup();
-    expect(strip().querySelectorAll('svg.class-swatch')).toHaveLength(2);
+    expect(strip().querySelectorAll('svg.class-swatch')).toHaveLength(3);
   });
 });
 
@@ -105,6 +105,7 @@ describe('分類の件数は、そのまま表示の切り替え（チェック�
     const boxes = within(group()).getAllByRole('checkbox');
     expect(boxes.map((b) => b.getAttribute('aria-label'))).toEqual([
       '2014 年は未検出、1,209 件',
+      '建て替えの候補、0 件',
       '未判定、10 件',
     ]);
     expect(boxes.every((b) => (b as HTMLInputElement).checked)).toBe(true);
@@ -160,8 +161,8 @@ describe('分類の件数は、そのまま表示の切り替え（チェック�
   it('外した分類は（非表示）。表示中の分類にはつけない。チェックと data-shown が状態を持つ', () => {
     setup({ areaId: '', classes: new Set<CandidateClass>(['confirmed_new']) });
     const items = Array.from(group().querySelectorAll('li'));
-    expect(items.map((li) => li.getAttribute('data-shown'))).toEqual(['true', 'false']);
-    expect(items.map((li) => li.textContent?.includes('（非表示）'))).toEqual([false, true]);
+    expect(items.map((li) => li.getAttribute('data-shown'))).toEqual(['true', 'false', 'false']);
+    expect(items.map((li) => li.textContent?.includes('（非表示）'))).toEqual([false, true, true]);
     expect(within(group()).getByRole('checkbox', { name: /未判定/ })).not.toBeChecked();
   });
 });
@@ -169,7 +170,7 @@ describe('分類の件数は、そのまま表示の切り替え（チェック�
 describe('複数の地区（区など。areaIds）の条件', () => {
   const ward = (over: Partial<MapFilter> = {}): MapFilter => ({ ...ALL_FILTER, areaIds: ['a', 'b'], scope: '中央区', ...over });
 
-  it('対象は API の表示用の名前（scope）。「全 N 地区」とは言わない。2 分類の数字は、対象の地区の和', () => {
+  it('対象は API の表示用の名前（scope）。「全 N 地区」とは言わない。3 分類の数字は、対象の地区の和', () => {
     setup(ward());
     expect(strip()).toHaveTextContent('対象中央区');
     expect(strip()).not.toHaveTextContent('全 3 地区');
@@ -259,7 +260,7 @@ describe('帯の高さが動かない（「全 m 件のうち…」と「条件�
   });
 
   it('分類を外す・地区を選ぶ・解除で、同じ要素の hidden と文が替わる。要素は増えも減りもしない（帯の行の数が変わらない）', () => {
-    const all = new Set<CandidateClass>(['confirmed_new', 'uncertain']);
+    const all = new Set<CandidateClass>(['confirmed_new', 'existing_omission', 'uncertain']);
     const onFilterChange = vi.fn();
     const view = (filter: MapFilter) => <SummaryStrip areas={areas} filter={filter} onFilterChange={onFilterChange} />;
     const { rerender } = render(view({ areaId: '', classes: all }));

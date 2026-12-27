@@ -37,7 +37,7 @@ func TestRenderCount(t *testing.T) {
 		args Args
 		want string
 	}{
-		{"全分類", Args{}, "2014 年の写真で確認できていない建物の候補は 9 件です。解析した 3 区画（各約 100 m 四方）のすべてにあり、どの区画も 3 件です。"},
+		{"全分類", Args{}, "新しく建ったか、建て替わった可能性がある建物の候補は 9 件です。解析した 3 区画（各約 100 m 四方）のすべてにあり、どの区画も 3 件です。"},
 		{"1 地区・1 分類", Args{AreaIDs: []string{a1}, Cls: "confirmed_new"}, "合成町で、モデルが 2024 年の写真だけで見つけた候補は 1 件です（候補は全部で 3 件）。対象は、約 100 m 四方の区画です。"},
 		{"未判定だけ", Args{Cls: "uncertain"}, "判定できていない候補は 2 件です（候補は全部で 9 件）。解析した 3 区画（各約 100 m 四方）のうち 2 区画にあり、どの区画も 1 件です。"},
 		{"0 件", Args{AreaIDs: []string{a3}, Cls: "uncertain"}, "仮想町で、判定できていない候補はありません。対象は、約 100 m 四方の区画です。"},
@@ -58,7 +58,7 @@ func TestRenderCount(t *testing.T) {
 		t.Errorf("3 桁区切り = %s", got)
 	}
 	// scope が空・0 件。複数の地区の 0 件は、丁目や区の全体の話に読めないよう、数えた範囲を言う
-	if got := Render(CountResult{Total: 0}); got != "2014 年の写真で確認できていない建物の候補はありません。解析したのは、各約 100 m 四方の区画だけです。" {
+	if got := Render(CountResult{Total: 0}); got != "新しく建ったか、建て替わった可能性がある建物の候補はありません。解析したのは、各約 100 m 四方の区画だけです。" {
 		t.Errorf("scope が空 = %s", got)
 	}
 }
@@ -104,7 +104,7 @@ func TestRenderPanelCount(t *testing.T) {
 // パネルがある候補の件数の本文。もとの件数と並べ、検出の正しさを測っていないことを必ず言う
 func TestRenderCountWithPanels(t *testing.T) {
 	const (
-		all    = "2014 年の写真で確認できていない建物の候補"
+		all    = "新しく建ったか、建て替わった可能性がある建物の候補"
 		found  = "モデルが 2024 年の写真から太陽光パネルを見つけたのは"
 		doubt  = "見まちがいや見落としがありえます（検出の正しさは測っていません）。"
 		missed = "見落としがありえるので、パネルが無いとは言い切れません（検出の正しさは測っていません）。"
@@ -225,7 +225,7 @@ func TestRenderCompare(t *testing.T) {
 	if got, want := Render(panels), "全地区の地区ごとの件数を比べました。パネルがある候補の合計が最も多いのは 合成町 で、1 件です。"; got != want {
 		t.Errorf("パネル = %s", got)
 	}
-	const found = "2014 年の写真で確認できていない建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけた物"
+	const found = "新しく建ったか、建て替わった可能性がある建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけた物"
 	if got, want := renderCompareBrief(panels), found+"が最も多いのは、合成町の 1 件です。見まちがいや見落としがありえます（検出の正しさは測っていません）。"; got != want {
 		t.Errorf("パネル（短い本文）= %s", got)
 	}
@@ -246,16 +246,16 @@ func TestRenderListBrief(t *testing.T) {
 		r    TableResult
 		want string
 	}{
-		{TableResult{Total: 7, Shown: 7, Filter: &FilterInfo{Scope: "試験町"}}, "試験町で、2014 年の写真で確認できていない建物の候補は 7 件です。"},
-		{TableResult{Total: 1234, Shown: 10, Filter: &FilterInfo{Scope: "全地区"}}, "2014 年の写真で確認できていない建物の候補は 1,234 件です。一覧は、面積の大きい順の 10 件です。"},
+		{TableResult{Total: 7, Shown: 7, Filter: &FilterInfo{Scope: "試験町"}}, "試験町で、新しく建ったか、建て替わった可能性がある建物の候補は 7 件です。"},
+		{TableResult{Total: 1234, Shown: 10, Filter: &FilterInfo{Scope: "全地区"}}, "新しく建ったか、建て替わった可能性がある建物の候補は 1,234 件です。一覧は、面積の大きい順の 10 件です。"},
 		{TableResult{Filter: &FilterInfo{Scope: "仮想町", Cls: "uncertain"}}, "仮想町で、判定できていない候補はありません。"},
 		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Cls: "confirmed_new"}}, "モデルが 2024 年の写真だけで見つけた候補は 2 件です。"},
 		// パネルがある候補だけ
-		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Scope: "試験町", WithPanels: true}}, "試験町で、2014 年の写真で確認できていない建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 2 件です。" +
+		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Scope: "試験町", WithPanels: true}}, "試験町で、新しく建ったか、建て替わった可能性がある建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 2 件です。" +
 			"見まちがいや見落としがありえます（検出の正しさは測っていません）。"},
 		{TableResult{Total: 12, Shown: 10, Filter: &FilterInfo{Scope: "全地区", Cls: "uncertain", WithPanels: true}}, "判定できていない候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 12 件です。" +
 			"一覧は、面積の大きい順の 10 件です。見まちがいや見落としがありえます（検出の正しさは測っていません）。"},
-		{TableResult{Filter: &FilterInfo{Scope: "全地区", WithPanels: true}}, "2014 年の写真で確認できていない建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 0 件です。" +
+		{TableResult{Filter: &FilterInfo{Scope: "全地区", WithPanels: true}}, "新しく建ったか、建て替わった可能性がある建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 0 件です。" +
 			"見落としがありえるので、パネルが無いとは言い切れません（検出の正しさは測っていません）。"},
 	} {
 		if got := renderListBrief(c.r); got != c.want {

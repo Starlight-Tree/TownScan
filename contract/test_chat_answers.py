@@ -202,7 +202,7 @@ ANSWERS = [
         "候補は全部で何件ですか",
         [call("count_candidates")],
         [count("候補の件数（全地区）", 9, BREAKDOWN_ALL, {"scope": "全地区"})],
-        f"2014 年の写真で確認できていない建物の候補は 9 件です。解析した 3 区画（各{SIDE}）のすべてにあり、どの区画も 3 件です。",
+        f"新しく建ったか、建て替わった可能性がある建物の候補は 9 件です。解析した 3 区画（各{SIDE}）のすべてにあり、どの区画も 3 件です。",
         id="count-all",
     ),
     pytest.param(
@@ -227,7 +227,7 @@ ANSWERS = [
             [{"key": "confirmed_new", "label": CONFIRMED, "value": 3}, {"key": "existing_omission", "label": OMISSION, "value": 1}, {"key": "uncertain", "label": UNCERTAIN, "value": 2}],
             {"area_ids": [A1, A2], "scope": "中央区"},
         )],
-        f"中央区で、2014 年の写真で確認できていない建物の候補は 6 件です。解析した 2 区画（各{SIDE}）のすべてにあり、どの区画も 3 件です。",
+        f"中央区で、新しく建ったか、建て替わった可能性がある建物の候補は 6 件です。解析した 2 区画（各{SIDE}）のすべてにあり、どの区画も 3 件です。",
         id="count-ward",
     ),
     pytest.param(
@@ -379,7 +379,7 @@ ANSWERS = [
         [call("count_candidates", with_panels=True)],
         [count_with_panels("パネルがある候補の件数（全地区）", 1, [1, 0, 0], 9, {"scope": "全地区"},
                            area_ranking={"areas_searched": 3, "areas_with_candidates": 1, "top": [{"name": "合成町", "count": 1}]})],
-        f"2014 年の写真で確認できていない建物の候補 9 件のうち、{FOUND_AMONG} 1 件です。解析した 3 区画（各{SIDE}）のうち、1 区画にあります。{PANEL_DOUBT}",
+        f"新しく建ったか、建て替わった可能性がある建物の候補 9 件のうち、{FOUND_AMONG} 1 件です。解析した 3 区画（各{SIDE}）のうち、1 区画にあります。{PANEL_DOUBT}",
         id="panel-candidates",
     ),
     pytest.param(
@@ -393,7 +393,7 @@ ANSWERS = [
         "仮想町の候補で太陽光パネルがある物は？",
         [call("count_candidates", area_ids=[A3], with_panels=True)],
         [count_with_panels("パネルがある候補の件数（仮想町）", 0, [0, 0, 0], 3, {"area_id": A3, "scope": "仮想町"})],
-        f"仮想町で、2014 年の写真で確認できていない建物の候補 3 件のうち、{FOUND_AMONG} 0 件です。対象は、{SIDE}の区画です。{PANEL_MISSED}",
+        f"仮想町で、新しく建ったか、建て替わった可能性がある建物の候補 3 件のうち、{FOUND_AMONG} 0 件です。対象は、{SIDE}の区画です。{PANEL_MISSED}",
         id="panel-candidates-zero",
     ),
     pytest.param(

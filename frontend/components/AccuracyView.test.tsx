@@ -30,6 +30,7 @@ describe('/accuracy', () => {
     expect(sources).toHaveTextContent('FOTBCD（作者: Abdelrrahman Moubane。CC BY 4.0');
     expect(sources).toHaveTextContent('IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet');
     expect(sources).toHaveTextContent('Licence Ouverte 2.0〔Etalab 2.0〕。最終更新 2026-04-28');
+    expect(sources).toHaveTextContent('FOTBCD の作者の HybridSiam-CD（作者: Abdelrrahman Moubane。コードは MIT');
     expect(sources).toHaveTextContent('gabrielkasmi/bdappv-models（CC BY 4.0）。学習データは BDAPPV（作者: Gabriel Kasmi ら。CC BY 4.0');
     expect(sources).toHaveTextContent('Mayer ら 2022「3D-PV-Locator」（MIT）で、その学習に使われた写真の提供元は Geobasis NRW（openNRW）です');
     expect(limits).toHaveTextContent('地区の縁で切れた建物は、見えている部分だけで分類します');

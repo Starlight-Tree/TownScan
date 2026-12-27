@@ -10,6 +10,7 @@
   reason=edge は前の決まりの解析結果にだけある（ローダーが読めるように REASONS に残す）。
 閾値は未検証の初期値（正解データで確かめていない）。run.json の params に残す。
 根拠の数字は丸めた値で分類する（出力した evidence から分類を再現できるように）。
+建て替えを調べたとき（仕様 §5.3）は、外した建物のうち、前後の写真を見比べるモデルが「変わった」と見た物を existing_omission（画面の「建て替えの候補」）にする。
 間の年（2018・2021 年）を渡すと、モデルが最初に見つけた年を根拠に足す（仕様 §5.2。候補の決め方と分類には使わない）。
 """
 
@@ -28,7 +29,7 @@ CLASS_NEW = "confirmed_new"
 CLASS_OMISSION = "existing_omission"
 CLASS_UNCERTAIN = "uncertain"
 CLASSES = (CLASS_NEW, CLASS_OMISSION, CLASS_UNCERTAIN)
-REASONS = ("new_absent_2014", "present_2014", "ambiguous", "edge", "small")
+REASONS = ("new_absent_2014", "present_2014", "rebuilt", "ambiguous", "edge", "small")
 
 # 候補にならない（捨てる）理由。candidates.geojson には出ない
 DROP_IN_KIBAN = "in_kiban"
@@ -36,6 +37,7 @@ DROP_SMALL = "small"
 DROP_PRESENT_BEFORE = "present_before"
 
 LAST_YEAR = 2024  # 候補を取り出す写真の年
+REBUILT_SHARE_MIN = 0.3  # 外した建物の面積のこれ以上が「変わった」なら、建て替えの候補（ADR 0021。12 地区の値を見てから決めた）
 MID_PRESENT_OV_MIN = 0.5  # 間の年の抽出が候補をこれ以上覆えば、その年に見つけたとする（omission_ov_2014_min の既定と同じ値。ADR 0020）
 
 
@@ -64,15 +66,21 @@ def classify(
     ov_kiban: float,
     ov_2014: float,
     prob_2014_p90: float,
+    change_share: float | None = None,
     params: DiffParams = DiffParams(),
 ) -> Decision:
-    """根拠の数字から分類を決める（純粋な関数）。cls が None のときは候補にしない（reason が捨てる理由）。"""
+    """根拠の数字から分類を決める（純粋な関数）。cls が None のときは候補にしない（reason が捨てる理由）。
+
+    change_share は、前後の写真を見比べるモデルが「変わった」と見た面積の割合。None なら、建て替えを調べていない。
+    """
     if ov_kiban >= params.kiban_ov_max:
         return Decision(None, DROP_IN_KIBAN)
     if area_m2 < params.min_area_m2:
         return Decision(None, DROP_SMALL)
     if ov_2014 >= params.omission_ov_2014_min:
         if params.drop_present_before:
+            if change_share is not None and change_share >= REBUILT_SHARE_MIN:
+                return Decision(CLASS_OMISSION, "rebuilt")
             return Decision(None, DROP_PRESENT_BEFORE)
         return Decision(CLASS_OMISSION, "present_2014")
     if ov_2014 <= params.new_ov_2014_max and prob_2014_p90 < params.new_p90_max:
@@ -132,12 +140,17 @@ def build_candidates(
     kiban_lonlat: Sequence,
     params: DiffParams = DiffParams(),
     mid_buildings: Mapping[int, Sequence[vectorize.Building]] | None = None,
+    change_shares: Sequence[float] | None = None,
 ) -> tuple[list[dict], dict]:
     """地区 1 つの候補。戻り値は (候補のリスト, 数え上げ)。候補は {"building": buildings_2024 の中の番号, "geometry": lon/lat のポリゴン, "properties": {...}}。
 
     id は number_candidates で振る。prob_2014 は 2014 年の確率の配列（建物を取り出した倍率と同じもの）。
     mid_buildings（{間の年: 建物}）を渡すと、根拠に ov_{年} と first_year を足す。None なら調べていない（項目を持たない）。
+    change_shares（buildings_2024 と同じ順の、「変わった」と見た割合）を渡すと、建て替えの候補も拾い、その根拠に change_share を足す。
+    建て替えの候補は、間の年に見つけた建物が前の建物かもしれないので、first_year を None（決められない）にする。
     """
+    if change_shares is not None and len(change_shares) != len(buildings_2024):
+        raise ValueError(f"変化の割合の数が、建物の数と違う: {len(change_shares)} と {len(buildings_2024)}")
     cover_kiban = cover_of([geo.lonlat_to_metric_geom(g) for g in kiban_lonlat])
     cover_2014 = cover_of([b.geom_m for b in buildings_2014])
     p2014 = vectorize.as_prob_array(prob_2014)
@@ -149,11 +162,13 @@ def build_candidates(
         ov_kiban = round(overlap_fraction(b.geom_m, cover_kiban), 4)
         ov_2014, p90 = evidence_vs_2014(b.geom_m, b.geom_merc, cover_2014, p2014, z, x, y)
         area = round(b.area_m2, 2)
-        d = classify(area_m2=area, ov_kiban=ov_kiban, ov_2014=ov_2014, prob_2014_p90=p90, params=params)
+        share = None if change_shares is None else change_shares[n]
+        d = classify(area_m2=area, ov_kiban=ov_kiban, ov_2014=ov_2014, prob_2014_p90=p90, change_share=share, params=params)
         if d.cls is None:
             key = {DROP_IN_KIBAN: "in_kiban", DROP_SMALL: "dropped_small", DROP_PRESENT_BEFORE: "present_before"}[d.reason]
             stats[key] = stats.get(key, 0) + 1
             continue
+        is_rebuilt = d.reason == "rebuilt"
         ov_mid = {year: round(overlap_fraction(b.geom_m, cover), 4) for year, cover in mid_covers.items()}
         minx, miny, maxx, maxy = b.geom_lonlat.bounds
         c = b.geom_lonlat.centroid
@@ -173,7 +188,8 @@ def build_candidates(
                         "prob_2014_p90": p90,
                         "ov_kiban": ov_kiban,
                         "edge_touch": bool(b.edge_touch),
-                        **({**{f"ov_{year}": ov for year, ov in ov_mid.items()}, "first_year": first_year(ov_mid)} if ov_mid else {}),
+                        **({**{f"ov_{year}": ov for year, ov in ov_mid.items()}, "first_year": None if is_rebuilt else first_year(ov_mid)} if ov_mid else {}),
+                        **({"change_share": share} if is_rebuilt else {}),
                     },
                     "reason": d.reason,
                 },

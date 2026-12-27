@@ -330,13 +330,13 @@ describe('結果カードのボタンで、その回答の拡大ビューが開�
     expect(map).toHaveAttribute('data-classes', 'confirmed_new');
   });
 
-  it('比較の回答は、グラフの図だけ（地図の図は無い）。「グラフを拡大ビューで開く」で、グラフの画面で開く。比較は 2 分類すべて、地区は全地区', async () => {
+  it('比較の回答は、グラフの図だけ（地図の図は無い）。「グラフを拡大ビューで開く」で、グラフの画面で開く。比較は 3 分類すべて、地区は全地区', async () => {
     await ask([compare]);
     expect(screen.queryByRole('region', { name: '地図' })).toBeNull();
     expect(screen.queryByTestId('leaflet')).toBeNull();
     await userEvent.click(figureExpand('chart'));
     expectOpenDialog('グラフ');
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
     expect(chart()).toHaveAttribute('data-area-id', '');
   });
 
@@ -600,7 +600,7 @@ describe('回答ごとの状態（拡大の単位は回答 1 件）', () => {
 
     // 比較の回答の図（グラフ）の「拡大」で開いて、閉じる
     await userEvent.click(figureExpand('chart', second));
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
     await closeDialog();
 
     // 古い件数の図の「拡大」を押すと、その回答の条件（未判定だけ）で開く
@@ -641,7 +641,7 @@ describe('回答ごとの状態（拡大の単位は回答 1 件）', () => {
     await expand(answerOf(uncertainOnly, byWard), view('chart'));
     expect(chart()).toHaveAttribute('data-area-ids', 'z18-1-2,z18-2-2');
     expect(chart()).toHaveAttribute('data-scope', '中央区');
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
   });
 });
 
@@ -725,7 +725,7 @@ describe('画面 `/`（地図・詳細の連携）', () => {
     expect(screen.getByRole('combobox', { name: '地区' })).toHaveTextContent('テスト地区 01');
     // 凡例に分類ごとの件数（地区の件数の合計）
     const legend = screen.getByRole('group', { name: /表示する分類/ });
-    expect(within(legend).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(legend).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(legend).getByText('5')).toBeInTheDocument();
   });
 
@@ -1017,7 +1017,7 @@ describe('回答の中の図（地図・グラフ）', () => {
       const firstChart = await inlineChart(first);
       const secondChart = await inlineChart(second);
       expect(firstChart).toHaveAttribute('data-classes', 'uncertain');
-      expect(secondChart).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+      expect(secondChart).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
 
       // 回答 1 の拡大ビューを開いたまま、チャットのタブで回答 2 の図を操作する（操作は鍵で、回答 2 の状態にだけ当たる）
       await userEvent.click(figureExpand('chart', first));
@@ -1341,12 +1341,12 @@ describe('拡大ビューのタブ（地図・グラフ・写真の比較）', (
     await closeDialog();
 
     await expand(answerOf(table), view('chart')); // 件数ではない回答（表）。別の回答なので、前の回答の条件は持ち越さない
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
     await closeDialog();
 
     await expand(answerOf({ ...count, filter: { area_id: 'z18-1-2', cls: null } }), view('chart'));
     expect(chart()).toHaveAttribute('data-area-id', 'z18-1-2');
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
     await waitFor(() => expect(screen.getByTestId('leaflet')).toHaveAttribute('data-count', '2'));
   });
 
@@ -1355,7 +1355,7 @@ describe('拡大ビューのタブ（地図・グラフ・写真の比較）', (
     await userEvent.click(screen.getByRole('checkbox', { name: /未判定/ }));
     expect(map).toHaveAttribute('data-classes', 'confirmed_new');
     await userEvent.click(tab('グラフ'));
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission');
 
     await userEvent.click(screen.getByRole('button', { name: /グラフの行/ }));
     expect(map).toHaveAttribute('data-classes', 'uncertain');
@@ -1472,7 +1472,7 @@ describe('回答の条件の受け渡し（複数地区・比較・壊れた結�
       areaId: '',
       areaIds: ['z18-1-2', 'z18-2-2'],
       scope: '中央区',
-      classes: new Set(['confirmed_new', 'uncertain']),
+      classes: new Set(['confirmed_new', 'existing_omission', 'uncertain']),
     });
   });
 
@@ -1484,7 +1484,7 @@ describe('回答の条件の受け渡し（複数地区・比較・壊れた結�
     await closeDialog();
 
     await expand(answerOf(compare), view('chart'));
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
     expect(chart()).toHaveAttribute('data-area-id', '');
   });
 
@@ -1495,7 +1495,7 @@ describe('回答の条件の受け渡し（複数地区・比較・壊れた結�
     await expand(answerOf(byWard, noFilter), view('chart'));
     expect(chart()).toHaveAttribute('data-area-ids', 'z18-1-2,z18-2-2');
     expect(chart()).toHaveAttribute('data-scope', '中央区');
-    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,uncertain');
+    expect(chart()).toHaveAttribute('data-classes', 'confirmed_new,existing_omission,uncertain');
   });
 });
 

@@ -44,7 +44,7 @@ describe('filterFromResults', () => {
 });
 
 describe('filterFromResults: 地区（1 つ・複数・全地区）と分類', () => {
-  const ALL_CLASSES = ['confirmed_new', 'uncertain'];
+  const ALL_CLASSES = ['confirmed_new', 'existing_omission', 'uncertain'];
   const classesOf = (f: MapFilter | null) => [...(f?.classes ?? [])].sort();
 
   it('複数の地区（area_ids）は、areaIds と scope を持つ。areaId は空（「すべて」に見せない）', () => {

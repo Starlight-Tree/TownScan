@@ -138,7 +138,8 @@ func TestHeldBreakdownAndCandidateLabel(t *testing.T) {
 		{"uncertain", "ambiguous", "要確認"},
 		{"uncertain", "something_new", "未判定"},
 		{"confirmed_new", "edge", "2014 年は未検出"},
-		{"existing_omission", "present_2014", "2014 年も検出"},
+		{"existing_omission", "present_2014", "建て替えの候補"},
+		{"existing_omission", "rebuilt", "建て替えの候補"},
 	} {
 		if got := candidateLabel(c.class, c.reason); got != c.want {
 			t.Errorf("candidateLabel(%q, %q) = %q, 期待 %q", c.class, c.reason, got, c.want)
@@ -153,7 +154,7 @@ func TestCountCandidates(t *testing.T) {
 	got := jsonOf(t, callTool(t, f, "count_candidates", Args{}))
 	want := `{"type":"count","title":"候補の件数（全地区）","total":9,"breakdown":[` +
 		`{"key":"confirmed_new","label":"2014 年は未検出","value":4},` +
-		`{"key":"existing_omission","label":"2014 年も検出","value":3},` +
+		`{"key":"existing_omission","label":"建て替えの候補","value":3},` +
 		`{"key":"uncertain","label":"未判定","value":2}],"held":[{"key":"edge","label":"端のため未判定","value":2}],"filter":{"scope":"全地区"},` +
 		`"provenance":{"source":"IGN（フランス国土地理院）の空中写真（BD ORTHO 2014・2024 年）から建物を抽出し、2 時点を比較した結果","photo_years":[2014,2024],` +
 		`"model":"synthetic-fixture（モデルなし。合成データ）","run_id":"synthetic-test","run_kind":"synthetic","note":"合成データ（テスト用）です。実データではありません。"},` +

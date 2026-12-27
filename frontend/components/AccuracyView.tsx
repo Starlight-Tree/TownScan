@@ -302,7 +302,7 @@ function MetricsSummary({ m }: { m: MetricsResponse }) {
       <section className="panel" aria-labelledby="h-thresholds">
         <h2 id="h-thresholds" className="panel__title">分類の閾値は、未検証の初期値です</h2>
         <p className="page__p">
-          「2014 年は未検出」と「未判定」を分ける閾値（旧写真の抽出が覆う割合 0.5・0.10 など）は、正解データで確かめていません。分類の当たり率は、まだ出せません。
+          「2014 年は未検出」と「未判定」を分ける閾値（旧写真の抽出が覆う割合 0.5・0.10 など）は、正解データで確かめていません。「建て替えの候補」に入れる値（建物の面積の 3 割以上が変わったと見たとき）も、12 地区の結果を見て決めた値です。分類の当たり率は、まだ出せません。
         </p>
       </section>
     </>
@@ -625,6 +625,9 @@ function Sources() {
         <li><b>地図・写真</b>: IGN（フランス国土地理院）の公開タイル配信（地図 Plan IGN、航空写真 BD ORTHO の 2014 年・2024 年）。ライセンスは Licence Ouverte 2.0。出典を地図に表示しています。</li>
         <li>
           <b>建物抽出モデル</b>: IGN の <a href="https://huggingface.co/IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet" target="_blank" rel="noopener noreferrer"><code>IGNF/FLAIR-HUB_LC-A_RGB_swinbase-upernet</code></a>（Licence Ouverte 2.0〔Etalab 2.0〕。最終更新 2026-04-28）。土地の種類を分けるモデルの、建物の出力を使っています。
+        </li>
+        <li>
+          <b>建て替えの候補のモデル</b>: <a href="https://github.com/abdelpy/FOTBCD-datasets" target="_blank" rel="noopener noreferrer">FOTBCD の作者の HybridSiam-CD</a>（作者: Abdelrrahman Moubane。コードは MIT。学習データの FOTBCD は CC BY 4.0）。土台に Meta の DINOv3 を含みます。前後の写真を見比べて、変わった所を出します。
         </li>
         <li>
           <b>太陽光パネルのモデル</b>: <a href="https://huggingface.co/gabrielkasmi/bdappv-models" target="_blank" rel="noopener noreferrer"><code>gabrielkasmi/bdappv-models</code></a>（CC BY 4.0）。学習データは <a href="https://zenodo.org/records/7358126" target="_blank" rel="noopener noreferrer">BDAPPV</a>（作者: Gabriel Kasmi ら。CC BY 4.0。写真は IGN）。基にした重みは Mayer ら 2022「<a href="https://github.com/kdmayer/3D-PV-Locator" target="_blank" rel="noopener noreferrer">3D-PV-Locator</a>」（MIT）で、その学習に使われた写真の提供元は Geobasis NRW（openNRW）です。

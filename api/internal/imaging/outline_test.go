@@ -289,7 +289,7 @@ func TestStyleFor(t *testing.T) {
 		dash  *[2]float64
 	}{
 		{"confirmed_new", color.RGBA{230, 70, 30, 255}, nil},
-		{"existing_omission", color.RGBA{30, 110, 230, 255}, &[2]float64{14, 7}},
+		{"existing_omission", color.RGBA{5, 150, 105, 255}, &[2]float64{14, 7}},
 		{"uncertain", color.RGBA{245, 190, 0, 255}, &[2]float64{3, 7}},
 		{"unknown", color.RGBA{245, 190, 0, 255}, &[2]float64{3, 7}}, // 知らない分類は uncertain
 		{"", color.RGBA{245, 190, 0, 255}, &[2]float64{3, 7}},

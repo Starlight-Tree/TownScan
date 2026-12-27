@@ -38,7 +38,7 @@ PANELS_FILE = "panels.geojson"  # 仕様 §5.1。パネルを調べていない�
 BUILDING_YEARS = (2014, 2024)
 PANEL_YEAR = 2024  # パネルを結びつける建物の年
 CLASSES = ("confirmed_new", "existing_omission", "uncertain")
-REASONS = ("new_absent_2014", "present_2014", "ambiguous", "edge", "small")
+REASONS = ("new_absent_2014", "present_2014", "rebuilt", "ambiguous", "edge", "small")
 RUN_KINDS = ("real", "synthetic")
 EVIDENCE_NUMBERS = ("prob_2024_mean", "ov_2014", "prob_2014_p90", "ov_kiban")  # 仕様 §4.2。edge_touch は真偽値
 CANDIDATE_YEAR = BUILDING_YEARS[-1]  # 候補を取り出した写真の年
@@ -332,7 +332,23 @@ def _check_first_year(evidence: dict, years: list[int] | None, where: str, pr: _
         pr.add(f"{where}.first_year", f"{' / '.join(map(str, allowed))} か null である必要があります（実際: {first!r}）")
 
 
-def _parse_candidates(raw: Any, run_id: str, area_ids: set[str], mid_years: list[int] | None = None) -> list[tuple]:
+def _check_rebuilt(cls: Any, reason: Any, evidence: dict, examined: bool, where: str, pr: _Problems) -> None:
+    """建て替えの候補（仕様 §5.3）の分類・理由・根拠がそろい、run.json の params.rebuilt があるか。"""
+    if reason != "rebuilt":
+        if "change_share" in evidence:
+            pr.add(f"{where}.evidence.change_share", "reason が rebuilt の候補だけの項目です")
+        return
+    if not examined:
+        pr.add(f"{where}.reason", "run.json の params.rebuilt がありません（建て替えを調べていない解析結果には書けません）")
+    if cls != "existing_omission":
+        pr.add(f"{where}.class", f"reason が rebuilt なら existing_omission である必要があります（実際: {cls!r}）")
+    if not _is_num(evidence.get("change_share")):
+        pr.add(f"{where}.evidence.change_share", "数値である必要があります")
+
+
+def _parse_candidates(
+    raw: Any, run_id: str, area_ids: set[str], mid_years: list[int] | None = None, rebuilt_examined: bool = False
+) -> list[tuple]:
     pr = _Problems("candidates.geojson")
     rows: list[tuple] = []
     seen: set[str] = set()
@@ -373,6 +389,7 @@ def _parse_candidates(raw: Any, run_id: str, area_ids: set[str], mid_years: list
             if not isinstance(evidence.get("edge_touch"), bool):
                 pr.add(f"{pw}.evidence.edge_touch", "真偽値（true / false）である必要があります")
             _check_first_year(evidence, mid_years, f"{pw}.evidence", pr)
+            _check_rebuilt(cls, reason, evidence, rebuilt_examined, pw, pr)
         if not pr.total:
             rows.append((cid, run_id, area_id, cls, area_m2, *bbox, *centroid, Jsonb(f["geometry"]), Jsonb(evidence), reason))
     pr.raise_if_any()
@@ -473,7 +490,7 @@ def read_run_dir(out_dir: str | os.PathLike) -> ParsedRun:
     buildings: list[tuple] = []
     for year in BUILDING_YEARS:
         buildings += _parse_buildings(raw[f"buildings_{year}.geojson"], year, run["run_id"], area_ids)
-    candidates = _parse_candidates(raw["candidates.geojson"], run["run_id"], area_ids, _parse_mid_years(run["params"]))
+    candidates = _parse_candidates(raw["candidates.geojson"], run["run_id"], area_ids, _parse_mid_years(run["params"]), "rebuilt" in run["params"])
     if not isinstance(raw["eval.json"], dict):
         raise LoadError("eval.json が仕様と合いません: オブジェクトである必要があります")
 

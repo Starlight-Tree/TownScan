@@ -71,7 +71,7 @@ function area(id: string, name: string, counts: [number, number, number]): AreaS
     counts: { confirmed_new, existing_omission, uncertain, total: confirmed_new + existing_omission + uncertain },
   };
 }
-// 中央（「2014 年も検出」）は、実際のデータと同じく 0
+// 中央（「建て替えの候補」）は、実際のデータと同じく 0
 const areas = [area('a', 'アサヒ地区', [4, 0, 6]), area('b', 'ノース地区', [5, 0, 4])];
 
 function feature(id: string, cls: CandidateFeature['properties']['class'], area_id: string): CandidateFeature {
@@ -249,7 +249,7 @@ describe('集計の帯（分類の件数が、そのまま表示の切り替え�
     expect(strip).toHaveTextContent('2014 年は未検出9');
     // 表示の切り替え（チェックボックス）が、数字のそばにある
     const classes = within(strip).getByRole('group', { name: /表示する分類/ });
-    expect(within(classes).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(classes).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(classes).getByText('9')).toBeInTheDocument();
   });
 
@@ -260,7 +260,7 @@ describe('集計の帯（分類の件数が、そのまま表示の切り替え�
     expect(document.querySelector('.legend')).toBeNull();
     expect(screen.getAllByRole('checkbox', { name: /2014 年は未検出/ })).toHaveLength(1);
     const stage = document.querySelector<HTMLElement>('.map-stage')!;
-    expect(within(stage).queryByRole('checkbox', { name: /2014 年は未検出|2014 年も検出|未判定/ })).not.toBeInTheDocument();
+    expect(within(stage).queryByRole('checkbox', { name: /2014 年は未検出|建て替えの候補|未判定/ })).not.toBeInTheDocument();
     // 「表示する分類」は 1 つのグループで、集計の帯の中にある
     const group = screen.getByRole('group', { name: '表示する分類（色・線・形で区別）' });
     expect(screen.getByRole('group', { name: '件数の集計' })).toContainElement(group);
@@ -270,14 +270,14 @@ describe('集計の帯（分類の件数が、そのまま表示の切り替え�
     setup();
     const group = screen.getByRole('group', { name: /表示する分類/ });
     const items = Array.from(group.querySelectorAll('li'));
-    expect(items.map((li) => li.getAttribute('data-class'))).toEqual(['confirmed_new', 'uncertain']);
+    expect(items.map((li) => li.getAttribute('data-class'))).toEqual(['confirmed_new', 'existing_omission', 'uncertain']);
     for (const li of items) {
       const label = li.querySelector('label')!;
       expect(label.querySelector('input[type="checkbox"]')).not.toBeNull();
       expect(label.querySelector('svg.class-swatch')).not.toBeNull();
     }
     expect(screen.getByRole('checkbox', { name: /2014 年は未検出/ })).toBeChecked();
-    expect(screen.queryByRole('checkbox', { name: /2014 年も検出/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /建て替えの候補/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /未判定/ })).toBeChecked();
     // 分類の全文（旧写真に無い、など）は、ラベルの title に残す
     expect(items[0]!.querySelector('label')).toHaveAttribute('title', '2014 年は未検出');
@@ -341,18 +341,18 @@ describe('地図の寄せ方（詳細は地図に重ならない）', () => {
   });
 });
 
-// 分類ごとの件数（集計の帯の中の数字）を、表示順（2014 年は未検出・未判定）で読む
+// 分類ごとの件数（集計の帯の中の数字）を、表示順（2014 年は未検出・建て替えの候補・未判定）で読む
 const classCounts = () =>
   Array.from(screen.getByRole('group', { name: /表示する分類/ }).querySelectorAll('li strong')).map((e) => e.textContent);
 
 describe('地区を選んだときの件数と絞り込み', () => {
   it('分類ごとの件数は、選んだ地区だけの数になる（全地区の数のままにしない）', async () => {
     setup();
-    expect(classCounts()).toEqual(['9', '10']); // アサヒ [4,0,6] + ノース [5,0,4]
+    expect(classCounts()).toEqual(['9', '0', '10']); // アサヒ [4,0,6] + ノース [5,0,4]
     await userEvent.selectOptions(screen.getByRole('combobox', { name: '地区' }), 'b');
-    expect(classCounts()).toEqual(['5', '4']);
+    expect(classCounts()).toEqual(['5', '0', '4']);
     await userEvent.selectOptions(screen.getByRole('combobox', { name: '地区' }), '');
-    expect(classCounts()).toEqual(['9', '10']);
+    expect(classCounts()).toEqual(['9', '0', '10']);
   });
 
   it('地区を選んだまま分類を切り替えても、地区の絞り込み（areaId）は保たれる', async () => {
@@ -363,7 +363,7 @@ describe('地区を選んだときの件数と絞り込み', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: /未判定/ }));
     const next = onFilterChange.mock.calls.at(-1)![0] as MapFilter;
     expect(next.areaId).toBe('b');
-    expect([...next.classes]).toEqual(['confirmed_new']);
+    expect([...next.classes]).toEqual(['confirmed_new', 'existing_omission']);
     // 地図・集計の帯にも、その地区のまま反映される
     expect(screen.getByRole('group', { name: '件数の集計' })).toHaveTextContent('対象ノース地区');
   });
@@ -385,7 +385,7 @@ describe('複数の地区（区など。areaIds）の絞り込み', () => {
 
   it('分類ごとの件数と集計の帯は、対象の地区の和（c の 10 件は入らない）。対象は API の名前（scope）', () => {
     setupWard();
-    expect(classCounts()).toEqual(['9', '10']);
+    expect(classCounts()).toEqual(['9', '0', '10']);
     const strip = screen.getByRole('group', { name: '件数の集計' });
     expect(strip).toHaveTextContent('対象中央区');
     expect(strip).not.toHaveTextContent('全 3 地区');
@@ -700,13 +700,14 @@ describe('一覧へ渡す分類（API は分類を 1 つしか受けない）', 
     expect(api.getCandidates).toHaveBeenLastCalledWith({ area_id: 'a', cls: null, limit: 30 }, expect.anything());
   });
 
-  it('集計の帯のチェックで分類を 1 つに絞ると、開いている一覧は、その分類で取り直す。2 つに戻すと、また取り直す', async () => {
+  it('集計の帯のチェックで分類を 1 つに絞ると、開いている一覧は、その分類で取り直す。増やすと、また取り直す', async () => {
     setup(); // 絞り込みは自分で持つ
     await openList();
     await waitFor(() => expect(api.getCandidates).toHaveBeenCalledTimes(1));
     expect(api.getCandidates).toHaveBeenLastCalledWith({ area_id: null, cls: null, limit: 30 }, expect.anything());
 
-    await userEvent.click(screen.getByRole('checkbox', { name: /未判定/ })); // 1 つだけ残る
+    await userEvent.click(screen.getByRole('checkbox', { name: /未判定/ })); // 2 つ残る（一覧は絞れない）
+    await userEvent.click(screen.getByRole('checkbox', { name: /建て替えの候補/ })); // 1 つだけ残る
     await waitFor(() => expect(api.getCandidates).toHaveBeenCalledTimes(2));
     expect(api.getCandidates).toHaveBeenLastCalledWith({ area_id: null, cls: 'confirmed_new', limit: 30 }, expect.anything());
 

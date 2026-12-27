@@ -9,7 +9,7 @@ import (
 	"townscan/api/internal/store"
 )
 
-// 輪郭の色と線種（色だけに頼らない）。backend/app/imaging.py の CLASS_STYLE と同じ。
+// 輪郭の色と線種（色だけに頼らない）。existing_omission（建て替えの候補）は、画面の --class-omit と同じ系統の緑。
 // dash は {描く長さ, 空ける長さ}（出力の画素）。nil は実線
 type style struct {
 	color color.RGBA
@@ -17,10 +17,10 @@ type style struct {
 }
 
 var (
-	styleConfirmedNew     = style{color: color.RGBA{R: 230, G: 70, B: 30, A: 255}}                            // 実線
-	styleExistingOmission = style{color: color.RGBA{R: 30, G: 110, B: 230, A: 255}, dash: &[2]float64{14, 7}} // 破線
-	styleUncertain        = style{color: color.RGBA{R: 245, G: 190, B: 0, A: 255}, dash: &[2]float64{3, 7}}   // 点線
-	colorCasing           = color.RGBA{R: 255, G: 255, B: 255, A: 255}                                        // 白い縁取り
+	styleConfirmedNew     = style{color: color.RGBA{R: 230, G: 70, B: 30, A: 255}}                           // 実線
+	styleExistingOmission = style{color: color.RGBA{R: 5, G: 150, B: 105, A: 255}, dash: &[2]float64{14, 7}} // 破線
+	styleUncertain        = style{color: color.RGBA{R: 245, G: 190, B: 0, A: 255}, dash: &[2]float64{3, 7}}  // 点線
+	colorCasing           = color.RGBA{R: 255, G: 255, B: 255, A: 255}                                       // 白い縁取り
 )
 
 // 出力の画素での座標の上限。外周の頂点がこれを超えるのは、データの誤り（正しい外周は、切り出しの中か、そのすぐ近く）

@@ -179,7 +179,7 @@ export function MapPanel(props: Props) {
     clearSelection();
   };
 
-  // 一覧の API が受ける分類は 1 つだけ。2 分類を表示しているときは、一覧は分類で絞れない（一覧の見出しで言う）
+  // 一覧の API が受ける分類は 1 つだけ。2 つ以上を表示しているときは、一覧は分類で絞れない（一覧の見出しで言う）
   const onlyClass: CandidateClass | null = visible.size === 1 ? ([...visible][0] ?? null) : null;
   const tileNotice = base === 'std' ? null : TILE_NOTICE[tileStatus];
   // パネルの形の読み込みの失敗は、地図を止めず、下の帯に 1 文だけ出す

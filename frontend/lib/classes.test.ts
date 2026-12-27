@@ -4,8 +4,8 @@ import { CLASS_INFO, CLASS_ORDER, REASON_TEXT, isCandidateClass, reasonText, ref
 import { formatArea, formatNumber, formatProb, formatRatio } from './format';
 
 describe('3 分類の見た目', () => {
-  it('画面に出すのは 2 分類（「2014 年も検出」は、この解析では候補にしないので出さない）', () => {
-    expect(CLASS_ORDER).toEqual(['confirmed_new', 'uncertain']);
+  it('画面に出すのは 3 分類（未検出 → 建て替え → 未判定の順）', () => {
+    expect(CLASS_ORDER).toEqual(['confirmed_new', 'existing_omission', 'uncertain']);
   });
 
   it('全分類に定義があり、色・線種・形が互いに異なる（色だけに頼らない）', () => {

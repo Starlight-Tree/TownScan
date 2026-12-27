@@ -960,7 +960,7 @@ func TestATextCutInTheMiddleIsReplacedByOneMadeFromTheResults(t *testing.T) {
 		want         string
 	}{
 		{"比較（同じ件数の地区は並べる）", "MAX_TOKENS", []map[string]any{fcall("compare_areas", nil)},
-			"2014 年の写真で確認できていない建物の候補が最も多いのは、仮想町・合成町・試験町の各 3 件です。"},
+			"新しく建ったか、建て替わった可能性がある建物の候補が最も多いのは、仮想町・合成町・試験町の各 3 件です。"},
 		{"比較（分類の指定）", "MAX_TOKENS", []map[string]any{fcall("compare_areas", map[string]any{"cls": "confirmed_new", "ward": "中央区"})},
 			"中央区で、モデルが 2024 年の写真だけで見つけた候補が最も多いのは、試験町の 2 件です。"},
 		{"比較（1 件も無い）", "MAX_TOKENS", []map[string]any{fcall("compare_areas", map[string]any{"cls": "uncertain", "ward": "東区"})},
@@ -970,7 +970,7 @@ func TestATextCutInTheMiddleIsReplacedByOneMadeFromTheResults(t *testing.T) {
 		{"使い方", "MAX_TOKENS", []map[string]any{fcall("show_help", nil)},
 			"このアプリは、パリ南西の近郊の空中写真から、新築の候補を棟ごとに見つけて答えます。次のように聞けます。"},
 		{"複数の結果", "MAX_TOKENS", []map[string]any{fcall("count_candidates", map[string]any{"ward": "東区"}), fcall("show_candidate", map[string]any{"candidate_id": "c-226249-105759-2"})},
-			"東区で、2014 年の写真で確認できていない建物の候補は 3 件です。対象は、約 100 m 四方の区画です。合成町・面積 約 302 m²。輪郭は機械が抽出した範囲で、確定ではありません。"},
+			"東区で、新しく建ったか、建て替わった可能性がある建物の候補は 3 件です。対象は、約 100 m 四方の区画です。合成町・面積 約 302 m²。輪郭は機械が抽出した範囲で、確定ではありません。"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

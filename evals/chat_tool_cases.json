@@ -4,6 +4,8 @@
   {"id": "count-ward", "question": "ル・プレシ・ロバンソンの候補は何件ですか？", "tool": "count_candidates", "filter": {"scope": "ル・プレシ・ロバンソン", "cls": ""}},
   {"id": "count-new", "question": "2014 年は未検出の候補は何件ですか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "confirmed_new"}},
   {"id": "count-uncertain", "question": "未判定の候補は何件ありますか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "uncertain"}},
+  {"id": "count-rebuilt", "question": "建て替えの候補は何件ありますか？", "tool": "count_candidates", "filter": {"scope": "全地区", "cls": "existing_omission"}},
+  {"id": "list-rebuilt", "question": "建て替わった可能性がある建物を一覧にしてください", "tool": "list_candidates", "filter": {"scope": "全地区", "cls": "existing_omission"}},
   {"id": "list-all", "question": "面積の大きい候補を一覧にしてください", "tool": "list_candidates", "filter": {"scope": "全地区", "cls": ""}},
   {"id": "list-ward", "question": "シャトネ・マラブリーの候補を一覧で見せてください", "tool": "list_candidates", "filter": {"scope": "シャトネ・マラブリー", "cls": ""}},
   {"id": "compare-all", "question": "地区ごとの候補数を比べてください", "tool": "compare_areas", "filter": {"scope": "全地区", "cls": ""}},

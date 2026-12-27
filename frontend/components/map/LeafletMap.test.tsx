@@ -710,7 +710,7 @@ describe('候補の形（拡大したとき）のキーボード操作も、印�
     expect(shapes()).toHaveLength(3);
     expect(shapes().map((e) => e.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
     expect(shapes()[0]).toHaveAttribute('aria-label', expect.stringContaining('2014 年は未検出'));
-    expect(shapes()[1]).toHaveAttribute('aria-label', expect.stringContaining('2014 年も検出'));
+    expect(shapes()[1]).toHaveAttribute('aria-label', expect.stringContaining('建て替えの候補'));
   });
 
   it('Enter・Space で選ぶ', () => {
