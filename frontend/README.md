@@ -49,10 +49,10 @@ JobNavi・DocuNavi と同じ作り: Better Auth 1.7.18（版は固定）が、�
 - `BETTER_AUTH_URL`: ブラウザーから見たこの画面の URL（開発では `http://localhost:3500`）。JWT の `iss` と、Google のリダイレクト URI の元
 - `BETTER_AUTH_SECRET`: 32 文字以上の乱数。`.env` の経路では `scripts/dev-up.sh` が 1 回だけ作り、Infisical の経路では `scripts/login-secrets.sh` で登録する。**決めたら変えない**（DB の署名鍵と Google のトークンの暗号化に使う。変えると全員がログアウトに見える）
 - `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET`: Google の OAuth クライアント（ウェブ アプリケーション）。自分で作って、`scripts/login-secrets.sh` で Infisical に登録する（`.env` に書く経路もある。[ADR 0004](../docs/decisions/0004-secrets-infisical.md)）。**Google 側の承認済みのリダイレクト URI は `http://localhost:3500/api/auth/callback/google`**
-- `DATABASE_URL`: Postgres への接続（`compose.yaml` が組む）
+- `DATABASE_URL`: Postgres への接続（`compose.yaml` と `.devcontainer/docker-compose.yml` が組む）
 - `JWT_AUDIENCE`（任意。既定 `townscan`）: JWT の `aud`。API の `AUTH_AUDIENCE` と同じ値
 
-**未設定のときの動き**: 上の必須の 5 つ（`JWT_AUDIENCE` を除く）のどれかが空、または `BETTER_AUTH_SECRET` が 32 文字未満・`BETTER_AUTH_URL` が http(s) の URL でないときは、`/login` が「Google でのログインは、まだ設定されていません」と出し（ボタンは出さない）、`/api/auth/*` は 503 を返す。サイドパネルのメニューは、テーマと「このアプリの精度」だけになる（ログインの入口は出さない）。ほかの画面・API は、今までどおり動く。環境変数を直したら、画面のコンテナを再起動する（設定は起動後に読み直さない）。
+**未設定のときの動き**: 上の必須の 5 つ（`JWT_AUDIENCE` を除く）のどれかが空、または `BETTER_AUTH_SECRET` が 32 文字未満・`BETTER_AUTH_URL` が http(s) の URL でないときは、`/login` が「Google でのログインは、まだ設定されていません」と出し（ボタンは出さない）、`/api/auth/*` は 503 を返す。サイドパネルのメニューは、テーマと「このアプリの精度」だけになる（ログインの入口は出さない）。ほかの画面・API は、今までどおり動く。環境変数を直したら、画面を起動し直す（設定は起動後に読み直さない）。
 
 ブラウザーで開く URL は、`BETTER_AUTH_URL` と同じホスト（`http://localhost:3500`）にする。Cookie はホストごとなので、`127.0.0.1` で開くと、Google から戻ったあとのログインの印が見えない（一般論からの注意）。
 
@@ -79,13 +79,12 @@ API へ JWT を渡すのは、会話の履歴（下）だけ。API の `GET /api
 - 開き直した会話の回答は、作ったときの run（`provenance.run_id` と `run_created_at`）が、いまの run（`/api/health`）と違えば、注意書きを出し、拡大ビューへ進むボタンを押せなくし、回答の中の図・写真を出さない。
 - テストは、`fetch` を差し替える（`tests/history-helpers.ts`）。実際の Google・Go の API との往復は、実画面で確かめる（2026-11-25 に Chrome で一部を確認。仕様 §8 の E9）。
 
-## 重い処理はホストの Node 24 で
+## 検査
 
-Docker VM の空きメモリーが少ないので、`npm ci`・型検査・テスト・`next build` はホストで行う（`npx -y -p node@24` で Node 24 を得る）。
+開発コンテナの中で流す（Node 24）。`node_modules` と `.next` は名前付きボリュームで、ホストの物とは別。
 
 ```sh
-cd frontend
-npx -y -p node@24 -- sh -c 'npm ci && npm run verify'   # 型検査 → lint → テスト → next build
+scripts/verify.sh frontend   # リポジトリの直下で。npm ci → 型検査 → lint → テスト → next build
 ```
 
 `next build` は、書体 Inter を Google Fonts（fonts.googleapis.com・fonts.gstatic.com）からビルド時に取得する（`next/font/google`。JobNavi・DocuNavi と同じ）。ビルドの環境は外部に出られること。実行時には出ない。
@@ -93,23 +92,25 @@ npx -y -p node@24 -- sh -c 'npm ci && npm run verify'   # 型検査 → lint →
 ## 画面を確かめる（実 API）
 
 ```sh
-scripts/dev-up.sh    # リポジトリの直下で（ホスト）。db・api（Go）・web を起動する
+scripts/dev-start.sh    # リポジトリの直下で（ホスト）。開発コンテナの中の scripts/dev.sh が、API（8500）と画面（3500）を起動する
 ```
 
-開発サーバーを別に立てるとき（api は dev-up の Go）:
+画面は `next build` した物なので、コードを変えたら起動し直す（止め方は `dev-start.sh` が表示する）。全部をコンテナで動かすときは `scripts/dev-up.sh`（3510・8510）。
+
+保存で反映する開発サーバーを、ホストで別に立てるとき（API は上の 8500）:
 
 ```sh
 cd frontend
-npx -y -p node@24 -- sh -c 'API_URL=http://127.0.0.1:8500 PORT=3501 npm run dev'
+npx -y -p node@24 -- sh -c 'npm ci && API_URL=http://127.0.0.1:8500 PORT=3501 npm run dev'
 ```
 
-本番相当（`frontend/` で、`npm run build` のあと）:
+本番相当をホストで動かすとき（`frontend/` で、`npm run build` のあと）:
 
 ```sh
 npx -y -p node@24 -- sh -c 'API_URL=http://127.0.0.1:8500 PORT=3501 HOSTNAME=127.0.0.1 npm start'
 ```
 
-`npm start` は `dev/start.ts` を通す（Node 24 の型除去でそのまま実行する。型は `npm run typecheck` が見る）。standalone 出力（`.next/standalone/server.js`）には `.next/static`（CSS・JS）と `public`（アイコン）が入らないので、起動の前にそれらを `.next/standalone/` の下へ写す（`server.js` だけを実行すると、HTML は返っても CSS・JS が 404 になる）。Docker の `prebuilt`／`runtime` は Dockerfile の COPY で同じことをしている。
+`npm start` は `dev/start.ts` を通す（Node 24 の型除去でそのまま実行する。型は `npm run typecheck` が見る）。standalone 出力（`.next/standalone/server.js`）には `.next/static`（CSS・JS）と `public`（アイコン）が入らないので、起動の前にそれらを `.next/standalone/` の下へ写す（`server.js` だけを実行すると、HTML は返っても CSS・JS が 404 になる）。Docker の `prebuilt`／`runtime` は Dockerfile の COPY で、`scripts/dev.sh` は作業用の場所への写しで、同じことをしている。
 
 API の応答が契約に合っているかは、リポジトリの `contract/`（`scripts/test-contract.sh`）が確かめる。
 

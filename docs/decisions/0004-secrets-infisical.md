@@ -4,6 +4,8 @@
 
 **今と違う点（2026-12-26）**: 登録と起動は、Infisical で行っている。手順 4 の `LLM_PROVIDER=gemini` は要らない（既定が Gemini）。`backend/app/config.py` は `api/internal/config/config.go`、`backend/tests/test_login_secrets.py` は `scripts/tests/test_login_secrets.py` に替わった。
 
+**今と違う点（2026-12-29）**: ふだんの開発の起動は、`docker compose up` ではなく `scripts/dev-start.sh`。開発コンテナに Infisical CLI を入れた（中で `infisical login` はしない。[ADR 0023](0023-dev-in-container.md)）。
+
 ## 決めたこと
 
 - 秘密は、JobNavi・DocuNavi と同じく、**Infisical（プロジェクト `townscan`・環境 `dev`・パス `/`）に置く**。対象は次の 4 つ（名前は、`compose.yaml`・`frontend/lib/auth.ts`・`backend/app/config.py` が実際に読むもの）。

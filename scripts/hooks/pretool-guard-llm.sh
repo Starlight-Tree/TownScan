@@ -2,7 +2,7 @@
 # Claude Code の PreToolUse フック（Bash・Edit・Write）: api の LLM を、手で模擬にする操作を拒否する。
 # 模擬は scripts/with-mock-llm.sh <コマンド> だけで使う（終わると自動で既定へ戻る）。
 # 拒否するもの: コマンドの先頭・行の先頭・; && || | の直後・export／env／-e／--env の直後・ほかの VAR=値 の直後に置いた LLM_PROVIDER=mock の代入。
-#   Edit・Write は、compose.yaml と .env 系に、LLM_PROVIDER の既定を mock にする書き方（:-mock・=mock）を入れる操作。
+#   Edit・Write は、compose.yaml・.devcontainer/docker-compose.yml と .env 系に、LLM_PROVIDER の既定を mock にする書き方（:-mock・=mock）を入れる操作。
 # 通すもの: scripts/with-mock-llm.sh を含むコマンド。文章・heredoc の中の「LLM_PROVIDER=mock」の記述（代入の位置ではないため）。
 # 失敗は通す側に倒す（フックの不具合で作業を止めない）。ガードであり、完全な防御ではない
 #   （別のスクリプト・設定ファイル経由、Claude Code を通さない操作、MCP は防げない）。
@@ -27,8 +27,8 @@ elif tool in ("Edit", "Write"):
     path = ti.get("file_path", "") or ""
     base = path.rsplit("/", 1)[-1]
     text = (ti.get("new_string") if tool == "Edit" else ti.get("content")) or ""
-    if (base == "compose.yaml" or base.startswith(".env")) and re.search(r"LLM_PROVIDER[\"\x27]?\s*(?::-|=|:\s*[\"\x27]?)\s*[\"\x27]?mock\b", text):
-        reason = "compose.yaml・.env に、LLM_PROVIDER の既定を mock にする書き方は入れません（既定は実 LLM。ユーザー決定 2026-11-25）。"
+    if (base in ("compose.yaml", "docker-compose.yml") or base.startswith(".env")) and re.search(r"LLM_PROVIDER[\"\x27]?\s*(?::-|=|:\s*[\"\x27]?)\s*[\"\x27]?mock\b", text):
+        reason = "compose.yaml・docker-compose.yml・.env に、LLM_PROVIDER の既定を mock にする書き方は入れません（既定は実 LLM。ユーザー決定 2026-11-25）。"
 if reason:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}, ensure_ascii=False))
 '

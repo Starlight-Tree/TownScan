@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# TownScan をローカルで起動する（ホストの Docker。開発コンテナの中では実行しない）。仕様: docs/spec-prototype.md §2・§8 E5
+# TownScan を、全部コンテナで起動する（ホストの Docker。画面 3510・API 8510）。README のクイックスタートと、イメージの確認用。仕様: docs/spec-prototype.md §2・§8 E5
+# ふだんの開発の起動は scripts/dev-start.sh（開発コンテナの中で API と画面を動かす。3500・8500。ADR 0023）。DB は同じ物を使う。
 # 使い方: scripts/dev-up.sh [--no-web]
 #   --no-web       db と api だけ起動する（frontend がまだ無いとき・API だけ確かめたいとき）
 #   WEB_BUILD=host    （既定）frontend をホストの Node 24 でビルドしてから、できた .next/standalone を載せて web を作る
@@ -32,7 +33,7 @@ NO_WEB=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-web) NO_WEB=1 ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) die "不明な引数: $1（使い方: scripts/dev-up.sh [--no-web]）" ;;
   esac
   shift
@@ -174,20 +175,20 @@ fi
 # 6. 結果
 echo
 echo "== 状態"
-curl -fsS http://127.0.0.1:8500/api/health || true
+curl -fsS http://127.0.0.1:8510/api/health || true
 echo
-echo "API  : http://127.0.0.1:8500/api/health  （Go。仕様のページは無い。契約は docs/spec-prototype.md §4.4 と contract/）"
+echo "API  : http://127.0.0.1:8510/api/health  （Go。仕様のページは無い。契約は docs/spec-prototype.md §4.4 と contract/）"
 if [ "$NO_WEB" = 0 ]; then
-  echo "画面 : http://127.0.0.1:3500"
+  echo "画面 : http://127.0.0.1:3510"
   # Cookie はホスト単位。ログインの往復（Google → /api/auth/callback/google）の state の Cookie は BETTER_AUTH_URL と同じホスト（localhost）に付くので、
   # 127.0.0.1 で開いたまま始めると、戻ってきたときに Cookie が無く失敗する。画面の行（127.0.0.1）は、ログイン以外の確認ではそのままでよい
   if [ -n "$INFISICAL_PROJECT" ]; then
     echo "ログイン（任意）: Infisical の値（Google のクライアント・BETTER_AUTH_SECRET・Gemini）で動かしています。未登録なら scripts/login-secrets.sh ${INFISICAL_PROJECT} ${INFISICAL_ENV} --from-json <JSON のパス> で登録し、infisical run --projectId ${INFISICAL_PROJECT} --env ${INFISICAL_ENV} -- docker compose up -d で作り直す（素の docker compose up -d だと値が空になる）。"
-    echo "                未登録でも、ログイン以外の機能は使える。ログインを試すときは http://localhost:3500 で開く（127.0.0.1 では戻れません）。"
+    echo "                未登録でも、ログイン以外の機能は使える。Google に登録した戻り先は http://localhost:3500 だけなので、ログインを試すときは scripts/dev-start.sh の画面で（この画面 3510 では戻れません）。"
   else
-    echo "ログイン（任意）: Google ログインを使うには、.env に GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET を書く（リダイレクト URI は http://localhost:3500/api/auth/callback/google）。書いたあとは docker compose up -d web。"
-    echo "                書かなくても、ログイン以外の機能は使える。ログインを試すときは http://localhost:3500 で開く（127.0.0.1 では戻れません）。"
+    echo "ログイン（任意）: Google ログインを使うには、.env に GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET を書く（リダイレクト URI は http://localhost:3510/api/auth/callback/google）。書いたあとは docker compose up -d web。"
+    echo "                書かなくても、ログイン以外の機能は使える。ログインを試すときは http://localhost:3510 で開く（127.0.0.1 では戻れません）。"
   fi
 fi
 echo "メモリー: docker stats --no-stream ${SERVICES[*]/#/townscan-}"
-echo "止める: docker compose down（データは残る。DB ごと消すときは -v）"
+echo "止める: docker compose stop ${SERVICES[*]:1}（DB は開発コンテナも使うので残す。開発コンテナを使わないなら docker compose down。どちらもデータは残る）"

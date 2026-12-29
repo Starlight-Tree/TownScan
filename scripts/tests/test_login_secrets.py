@@ -304,7 +304,7 @@ def test_prompts_register_the_four_values_without_showing_any(box):
     assert box.calls().count("openssl rand -base64 32") == 1
     assert f"GOOGLE_CLIENT_ID（{len(FAKE_ID)} 文字）" in out and f"GOOGLE_CLIENT_SECRET（{len(FAKE_SECRET)} 文字）" in out
     assert "BETTER_AUTH_SECRET（新しく作成）" in out and f"GEMINI_API_KEY（{len(FAKE_GEMINI)} 文字）" in out
-    assert f"起動: infisical run --projectId {PROJECT} --env dev -- docker compose up -d" in out
+    assert f"起動: TOWNSCAN_INFISICAL_PROJECT_ID={PROJECT} scripts/dev-start.sh" in out
     assert_temp_files_are_gone(box)
 
 

@@ -1,44 +1,30 @@
 {
 	"name": "TownScan",
-	// 開発用の単一コンテナ。アプリの db・api・web は、ここではなく compose.yaml で動かす。
-	// Docker のソケットは渡さない。Docker が要る作業（compose の起動・再ビルド）はホストで行う。
-	"build": { "dockerfile": "Dockerfile" },
-	"remoteUser": "vscode",
+	// Compose ベース。開発コンテナ（dev）と、裏方の db を、同じ Compose のプロジェクト townscan に置く（ADR 0023）。
+	// API と画面は、dev の中で scripts/dev.sh が起動する。定義は ../compose.yaml（アプリ。ホストの scripts/dev-up.sh と共通）と ./docker-compose.yml（dev。ここだけ）。
+	// Docker のソケットは渡さない。Docker が要る作業（開発コンテナの作り直し・compose.yaml の api と web の起動）はホストで行う。
+	"dockerComposeFile": ["../compose.yaml", "docker-compose.yml"],
+	"service": "dev",
+	"runServices": ["db"],
 	"workspaceFolder": "/workspaces/TownScan",
-	"workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/TownScan,type=bind,consistency=cached",
-	"runArgs": ["--name", "townscan-devcontainer", "--init", "--label", "local.ui.group=Devcontainers"],
-	// ホストで、コンテナの作成の前に実行される。専用ボリューム（無ければ作る。既にあれば何もしない）。handoff は、下のマウントの元（無いと作成に失敗する）。
+	"remoteUser": "vscode",
+	// ウィンドウを閉じると、まとめて止める（down ではない。コンテナも DB のボリュームも残る）。
+	"shutdownAction": "stopCompose",
+	// ホストで、コンテナの作成の前に実行される。専用ボリューム（無ければ作る。既にあれば何もしない）。handoff は、docker-compose.yml のマウントの元。
 	"initializeCommand": "mkdir -p .claude/handoff && docker volume create townscan-claude-config >/dev/null",
-	// Node は .node-version、Python は .python-version と同じ（版の基準はその 2 ファイル）。
+	// Node は .node-version、Python は .python-version と同じ（版の基準はその 2 ファイル）。Go・Infisical CLI・psql は ./Dockerfile。
 	"features": {
 		"ghcr.io/devcontainers/features/node:2": { "version": "24" },
-		"ghcr.io/devcontainers/features/python:1": { "version": "3.13" }
+		// installTools: false は、flake8 などの道具を入れない指定（使っていない）。入れると、版を固定できない pipx が、共有フォルダーの権限を理由に失敗する（2026-12-29）。
+		"ghcr.io/devcontainers/features/python:1": { "version": "3.13", "installTools": false }
 	},
-	"mounts": [
-		// このプロジェクト専用。Claude Code の認証情報・履歴が、他のプロジェクトと混ざらない。
-		"source=townscan-claude-config,target=/home/vscode/.claude,type=volume",
-		// コンテナの中から、ホストで承認なしに動くファイルを書き換えられないよう、次は読み取り専用で重ねる。変更はホストで行う。
-		//   .devcontainer : initializeCommand（ホストで実行される）
-		//   .git/hooks    : ホストの git が実行する
-		//   .git/config   : ホストの git が読む（core.hooksPath などで、実行するものを変えられる）
-		//   .claude       : ホストの Claude Code が読む（settings.local.json の追加も防ぐ）。handoff（引き継ぎの作業物）だけ書き込み可
-		"source=${localWorkspaceFolder}/.devcontainer,target=/workspaces/TownScan/.devcontainer,type=bind,readonly",
-		// .git はコミットのために書き込み可。マウント先にしておくと、中から名前を変えて下の読み取り専用を外すことができない。
-		"source=${localWorkspaceFolder}/.git,target=/workspaces/TownScan/.git,type=bind",
-		"source=${localWorkspaceFolder}/.git/hooks,target=/workspaces/TownScan/.git/hooks,type=bind,readonly",
-		// ファイル 1 つのマウントなので、ホストで config が書き換わった後は、コンテナを再起動するまで中の内容が古いことがある。
-		"source=${localWorkspaceFolder}/.git/config,target=/workspaces/TownScan/.git/config,type=bind,readonly",
-		"source=${localWorkspaceFolder}/.claude,target=/workspaces/TownScan/.claude,type=bind,readonly",
-		"source=${localWorkspaceFolder}/.claude/handoff,target=/workspaces/TownScan/.claude/handoff,type=bind"
-	],
-	"containerEnv": {
-		"TZ": "Asia/Tokyo",
-		"CLAUDE_CONFIG_DIR": "/home/vscode/.claude"
-	},
-	// 専用ボリュームは、新規作成直後は root 所有になりうるので、vscode が書けるようにする。
+	// 環境変数・マウント・ポートは ./docker-compose.yml の dev に置く。
+	// ボリュームは、新規作成直後は root 所有になりうるので、vscode が書けるようにする。
 	"postCreateCommand": {
 		"claude-volume": "sudo chown -R vscode:vscode /home/vscode/.claude",
-		"tools": "for t in python node npm git curl; do command -v $t >/dev/null || echo missing: $t >&2; done; python --version; node --version"
+		"infisical-volume": "sudo chown -R vscode:vscode /home/vscode/.infisical && chmod 700 /home/vscode/.infisical",
+		"dependency-volumes": "sudo chown vscode:vscode /home/vscode/.cache /home/vscode/.cache/go-build /home/vscode/go /workspaces/TownScan/frontend/node_modules /workspaces/TownScan/frontend/.next",
+		"tools": "for t in python node npm go infisical psql git curl; do command -v $t >/dev/null || echo missing: $t >&2; done; python --version; node --version; go version"
 	},
 	"customizations": {
 		"vscode": {

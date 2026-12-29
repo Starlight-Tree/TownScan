@@ -1,0 +1,80 @@
+# 開発コンテナ（dev）の定義。devcontainer.json の dockerComposeFile が、../compose.yaml（db など）に重ねて読む。
+# 開発のときの API と画面は、dev の中のプロセスとして scripts/dev.sh が起動する（../compose.yaml の api・web は使わない。ADR 0023）。
+# ホストの `docker compose up`（ルートの compose.yaml だけ）には、dev は含まれない。
+# 相対パスは、最初のファイル（../compose.yaml）のあるリポジトリ直下が基準（このファイルの場所ではない）。
+services:
+  dev:
+    build:
+      context: .devcontainer
+      dockerfile: Dockerfile
+    container_name: townscan-devcontainer
+    labels:
+      local.ui.group: "Devcontainers"
+    init: true
+    command: sleep infinity
+    depends_on:
+      db:
+        condition: service_healthy
+    # scripts/dev.sh の画面と API。ホストの 127.0.0.1 だけに出す（../compose.yaml の web・api は 3510・8510）
+    ports:
+      - "127.0.0.1:3500:3500"
+      - "127.0.0.1:8500:8500"
+    volumes:
+      - .:/workspaces/TownScan:cached
+      # 上のワークスペースは書き込み可。コンテナの中から、ホストで承認なしに動くファイルを書き換えられないよう、次は読み取り専用で重ねる。変更はホストで行う。
+      #   .devcontainer : initializeCommand（ホストで実行される）と、この定義
+      #   compose.yaml  : ホストが、この開発コンテナの定義としても読む（dev に権限やマウントを足せる）
+      #   .git/hooks    : ホストの git が実行する
+      #   .git/config   : ホストの git が読む（core.hooksPath などで、実行するものを変えられる）
+      #   .claude       : ホストの Claude Code が読む（settings.local.json の追加も防ぐ）。handoff（引き継ぎの作業物）だけ書き込み可
+      # ファイル 1 つのマウント（compose.yaml・.git/config）は、ホストで書き換わった後、dev を再起動するまで中の内容が古いことがある。
+      - ./.devcontainer:/workspaces/TownScan/.devcontainer:ro
+      - ./compose.yaml:/workspaces/TownScan/compose.yaml:ro
+      # .git はコミットのために書き込み可。マウント先にしておくと、中から名前を変えて下の読み取り専用を外すことができない。
+      - ./.git:/workspaces/TownScan/.git
+      - ./.git/hooks:/workspaces/TownScan/.git/hooks:ro
+      - ./.git/config:/workspaces/TownScan/.git/config:ro
+      - ./.claude:/workspaces/TownScan/.claude:ro
+      - ./.claude/handoff:/workspaces/TownScan/.claude/handoff
+      # このプロジェクト専用。Claude Code の認証情報・履歴が、他のプロジェクトと混ざらない。
+      - claude-config:/home/vscode/.claude
+      # Infisical のマシン ID（identity。このプロジェクトだけを読める Viewer）の置き場。自分のアカウントのログインは置かない（ADR 0023）。
+      - infisical-config:/home/vscode/.infisical
+      # 依存とビルドの出力は、ホスト（macOS）のものと分ける
+      - dev-node-modules:/workspaces/TownScan/frontend/node_modules
+      - dev-next:/workspaces/TownScan/frontend/.next
+      - go-path:/home/vscode/go
+      - go-build-cache:/home/vscode/.cache/go-build
+    environment:
+      TZ: Asia/Tokyo
+      LANG: C.UTF-8
+      CLAUDE_CONFIG_DIR: /home/vscode/.claude
+      INFISICAL_DISABLE_TELEMETRY: "true"
+      INFISICAL_DISABLE_UPDATE_CHECK: "true"
+      # コンテナの中から scripts/dev.sh を起動するときの、Infisical のプロジェクト（ID は秘密ではないが、公開の repo なので書かない）
+      TOWNSCAN_INFISICAL_PROJECT_ID: "${TOWNSCAN_INFISICAL_PROJECT_ID:-}"
+      TOWNSCAN_INFISICAL_ENV: "${TOWNSCAN_INFISICAL_ENV:-dev}"
+      # --- アプリ（scripts/dev.sh）の値。../compose.yaml の api・web と同じ名前・同じ置き換えにする（説明もそちら） ---
+      # 秘密（LLM の鍵・Google のクライアント・BETTER_AUTH_SECRET）は、ここに置かない。scripts/dev.sh が起動のときに受け取り、使うプロセスにだけ渡す。
+      DATABASE_URL: "postgresql://townscan:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD が未設定です。scripts/dev-up.sh を実行して .env を作ってください}@db:5432/townscan"
+      LLM_PROVIDER: "${LLM_PROVIDER:-auto}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-}"
+      # 元の名前で置くと、中の Claude Code が自分のモデルとして読むので、別の名前で受ける
+      TOWNSCAN_ANTHROPIC_MODEL: "${ANTHROPIC_MODEL:-}"
+      BETTER_AUTH_URL: "${BETTER_AUTH_URL:-http://localhost:3500}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-townscan}"
+    # frontend-net は外へ出られる（依存の取得・Claude Code・Google・Gemini）。backend-net は db（internal）。
+    networks:
+      - frontend-net
+      - backend-net
+
+volumes:
+  # devcontainer.json の initializeCommand が、無ければ作る。`compose down -v` で消えないよう external にしてある。
+  claude-config:
+    name: townscan-claude-config
+    external: true
+  infisical-config:
+  dev-node-modules:
+  dev-next:
+  go-path:
+  go-build-cache:

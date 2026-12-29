@@ -16,9 +16,11 @@ else
   echo "requirements.txt が無いので requirements.in から入れる（版を固定するには、入れたあとに pip freeze で requirements.txt を作る）" >&2
   "$VENV/bin/pip" install --quiet -r requirements.in
 fi
+# ローダー（python -m pipeline.load）の依存。scripts/dev.sh が、空の DB にデータを入れるときに使う
+"$VENV/bin/pip" install --quiet -r pipeline/requirements-loader.txt
 echo "venv: $VENV"
 "$VENV/bin/python" - <<'PY'
 import importlib.metadata as m
-for name in ("numpy", "pillow", "shapely", "pyproj", "rasterio", "pytest"):
+for name in ("numpy", "pillow", "shapely", "pyproj", "rasterio", "pytest", "psycopg"):
     print(f"  {name} {m.version(name)}")
 PY

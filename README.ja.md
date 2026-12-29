@@ -44,9 +44,22 @@ Docker と Node 24 が要ります。
 scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動する
 ```
 
-- 画面: <http://127.0.0.1:3500>
+- 画面: <http://127.0.0.1:3510>
 - `data/` は Git に入れていない（写真は再配布しない）ので、クローンしただけでは候補は空です。実行に必要なファイルは [docs/spec-prototype.md](docs/spec-prototype.md) §4.1 にあります。
-- LLM のキーが 1 つ要ります。`GEMINI_API_KEY`（無料枠）か `ANTHROPIC_API_KEY`（有料）です（既定の設定では、どちらも無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。ログインは <http://localhost:3500> で試します（`127.0.0.1` では戻れません）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
+- LLM のキーが 1 つ要ります。`GEMINI_API_KEY`（無料枠）か `ANTHROPIC_API_KEY`（有料）です（既定の設定では、どちらも無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。この構成ではログインできません（Google に登録した戻り先が、開発コンテナの `http://localhost:3500` だけのため。[開発](#開発)）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
+
+### 開発
+
+API と画面は、開発コンテナ（`.devcontainer/`）の中のプロセスとして動かします。別のコンテナは DB だけです（[ADR 0023](docs/decisions/0023-dev-in-container.md)）。
+
+```bash
+devcontainer up --workspace-folder .                                     # ホストで。VS Code の「Reopen in Container」でもよい
+TOWNSCAN_INFISICAL_PROJECT_ID=<プロジェクト ID> scripts/dev-start.sh    # ホストで。コンテナの中の scripts/dev.sh を起動する
+```
+
+- 画面: <http://localhost:3500>、API: <http://localhost:8500/api/health>。ログインは `localhost` で開いて試します（`127.0.0.1` では戻れません）。
+- `dev-start.sh` は、ホストの Infisical のログインで秘密を読み、`dev.sh` にだけ渡します。コンテナの中で `infisical login` はしません。
+- DB のパスワードは `.env` にあり、最初の `scripts/dev-up.sh` が作ります。
 
 ## 仕組み
 
@@ -76,13 +89,14 @@ flowchart LR
     B -->|"地図タイル"| G["IGN の<br/>公開タイル配信"]
 ```
 
-`compose.yaml` は、Go の API を動かします。既定（`LLM_PROVIDER=auto`）では、`ANTHROPIC_API_KEY` があれば Claude、無ければ `GEMINI_API_KEY` の Gemini を使います。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
+番号は開発コンテナのものです（`compose.yaml` では 3510・8510）。既定（`LLM_PROVIDER=auto`）では、`ANTHROPIC_API_KEY` があれば Claude、無ければ `GEMINI_API_KEY` の Gemini を使います。API は契約の検査（`contract/`）で確かめます。データの読み込みは Python です（`docker compose run --rm loader python -m pipeline.load …`）。
 
 ### 環境
 
 | 環境 | 構成 | 備考 |
 |---|---|---|
-| ローカル | `scripts/dev-up.sh`: Docker Compose（db・api・web） | アプリを動かす唯一の環境。写真タイルと解析結果は、Git に入れていない `data/` から読みます。 |
+| 開発 | `scripts/dev-start.sh`: API と画面は開発コンテナ、db は Docker Compose | 3500・8500。写真タイルと解析結果は、Git に入れていない `data/` から読みます。 |
+| 全部コンテナ | `scripts/dev-up.sh`: Docker Compose（db・api・web） | 3510・8510。クイックスタートと、イメージの確認用。DB は同じ物を使います。 |
 | 解析 | GPU（NVIDIA か Mac）と `pipeline/` | 3 つのモデルを必要なときに流し、結果は `python -m pipeline.load` で Postgres へ入れます。 |
 | 公開 | なし | 公開していません。公開先（計画の P7）は未決です。 |
 

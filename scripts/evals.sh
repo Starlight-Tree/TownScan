@@ -3,7 +3,7 @@
 # 使い方: scripts/evals.sh [run_chat_tools.py の引数…]    例: scripts/evals.sh --only count-all help --show-replies
 # Claude API の鍵は、環境変数 ANTHROPIC_API_KEY。無ければ、端末の非表示の入力欄で聞く（どこにも保存しない）。
 # やること: いまの api/ からイメージを作る → townscan-evals-api を 127.0.0.1:18500 に立てる（手元の DB を使う。読み取りだけ）→ 質問を流す → 消す。
-# townscan-api（8500）と画面には触らない。
+# 開発コンテナの API（8500）・compose の api（8510）・画面には触らない。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NAME=townscan-evals-api

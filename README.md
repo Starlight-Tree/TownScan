@@ -44,9 +44,22 @@ Needs Docker and Node 24.
 scripts/dev-up.sh    # builds the frontend and starts db, api and web
 ```
 
-- App: <http://127.0.0.1:3500>
+- App: <http://127.0.0.1:3510>
 - `data/` is not in Git (the photos are not redistributed), so a fresh clone starts with no candidates. The files a run needs are in [docs/spec-prototype.md](docs/spec-prototype.md) §4.1.
-- An LLM key is required: `GEMINI_API_KEY` (free tier) or `ANTHROPIC_API_KEY` (paid). With the default settings the API does not start without one. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign in at <http://localhost:3500>, not `127.0.0.1`, and never change `BETTER_AUTH_SECRET` once it is set.
+- An LLM key is required: `GEMINI_API_KEY` (free tier) or `ANTHROPIC_API_KEY` (paid). With the default settings the API does not start without one. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign-in does not work in this setup: the only redirect URI registered with Google is `http://localhost:3500`, the dev container ([Development](#development)). Never change `BETTER_AUTH_SECRET` once it is set.
+
+### Development
+
+The API and the UI run as processes in the dev container (`.devcontainer/`); only the database is a separate container ([ADR 0023](docs/decisions/0023-dev-in-container.md)).
+
+```bash
+devcontainer up --workspace-folder .                               # on the host; or "Reopen in Container" in VS Code
+TOWNSCAN_INFISICAL_PROJECT_ID=<project id> scripts/dev-start.sh    # on the host; runs scripts/dev.sh in the container
+```
+
+- App: <http://localhost:3500>, API: <http://localhost:8500/api/health>. Open `localhost`, not `127.0.0.1`, to sign in.
+- `dev-start.sh` reads the secrets with the host's Infisical login and passes them only to `dev.sh`. Do not run `infisical login` inside the container.
+- The database password is in `.env`, which the first `scripts/dev-up.sh` creates.
 
 ## How it works
 
@@ -76,13 +89,14 @@ flowchart LR
     B -->|"map tiles"| G["IGN tile service"]
 ```
 
-`compose.yaml` runs the Go API. By default (`LLM_PROVIDER=auto`) it uses Claude if `ANTHROPIC_API_KEY` is set, otherwise Gemini with `GEMINI_API_KEY`. The API is checked by the contract tests (`contract/`). Loading data is done in Python (`docker compose run --rm loader python -m pipeline.load …`).
+The ports are those of the dev container; `compose.yaml` uses 3510 and 8510. By default (`LLM_PROVIDER=auto`) it uses Claude if `ANTHROPIC_API_KEY` is set, otherwise Gemini with `GEMINI_API_KEY`. The API is checked by the contract tests (`contract/`). Loading data is done in Python (`docker compose run --rm loader python -m pipeline.load …`).
 
 ### Environments
 
 | Environment | Setup | Notes |
 |---|---|---|
-| Local | `scripts/dev-up.sh`: Docker Compose (db, api, web) | The only app environment. Photo tiles and analysis results are read from `data/`, which is not in Git. |
+| Development | `scripts/dev-start.sh`: API and UI in the dev container, db in Docker Compose | Ports 3500 and 8500. Photo tiles and analysis results are read from `data/`, which is not in Git. |
+| All in containers | `scripts/dev-up.sh`: Docker Compose (db, api, web) | Ports 3510 and 8510. For the quick start and for checking the images. Uses the same database. |
 | Analysis | A GPU (NVIDIA or a Mac) and `pipeline/` | Three models run on demand; the results are loaded into Postgres with `python -m pipeline.load`. |
 | Deployed | none | Not deployed. Where to publish (plan stage P7) is not decided. |
 

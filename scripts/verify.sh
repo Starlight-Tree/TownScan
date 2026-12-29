@@ -7,13 +7,12 @@
 #   loader    scripts/test-loader.sh（ローダーの DB のテスト pipeline/dbtests とスクリプトのテスト scripts/tests。使い捨ての Postgres で pytest）。Docker が要る。開発コンテナの中では Docker が無いので流せない。
 #   contract  scripts/test-contract.sh（API の契約の検査 contract/。使い捨ての Postgres と API を起動して HTTP で叩く）。Docker が要る。コンテナの中では流せない。
 #   frontend  frontend の npm ci → npm run verify（型検査・lint・テスト・next build）。Node 24 が要る。
-#             Node が 24 でなければ npx で Node 24 を得る。コンテナの中では流さない（Docker VM の空きメモリーが少ない。仕様 §2）。
-# 流せる環境が無い段（docker が無い・依存が入っていない・コンテナの中など）は、合格にせず「未実行（理由）」と出して失敗扱いにする。
+#             Node が 24 でなければ npx で Node 24 を得る。開発コンテナの中で流す（ホストでも流せる）。
+# 流せる環境が無い段（docker が無い・依存が入っていないなど）は、合格にせず「未実行（理由）」と出して失敗扱いにする。
 # 段のディレクトリがまだ無いものだけは、「未実行」と出すが失敗には数えない（コードがまだ無いだけ）。
 # 環境変数（どれも省略できる）:
 #   TOWNSCAN_PYTHON            pipeline の検査に使う python（依存入り）。省略時は ~/.venvs/townscan → python3 → python の順に探す
 #   TOWNSCAN_VENV              開発コンテナの venv（既定 ~/.venvs/townscan）
-#   VERIFY_ALLOW_CONTAINER=1   frontend をコンテナの中でも流す（Docker VM に空きメモリーがあると確かめたときだけ）
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -33,7 +32,7 @@ import json, pathlib, re, subprocess, sys
 root = pathlib.Path(".")
 errors = []
 
-# 1. 版の基準（.python-version・.node-version）と devcontainer.json の features が揃っているか
+# 1. 版の基準（.python-version・.node-version・api/go.mod）と、開発コンテナの定義が揃っているか
 py = (root / ".python-version").read_text().strip()
 node = (root / ".node-version").read_text().strip()
 dc_text = (root / ".devcontainer/devcontainer.json").read_text(encoding="utf-8")
@@ -43,6 +42,9 @@ fp = feat.get("ghcr.io/devcontainers/features/python:1", {}).get("version")
 fn = feat.get("ghcr.io/devcontainers/features/node:2", {}).get("version")
 if fp != py: errors.append(f"Python の版が不一致: .python-version={py} devcontainer.json={fp}")
 if fn != node: errors.append(f"Node の版が不一致: .node-version={node} devcontainer.json={fn}")
+go = re.search(r"^go (\S+)$", (root / "api/go.mod").read_text(), re.M)[1]
+fg = re.search(r"golang:(\S+)", (root / ".devcontainer/Dockerfile").read_text(encoding="utf-8"))
+if not fg or fg[1] != go: errors.append(f"Go の版が不一致: api/go.mod={go} .devcontainer/Dockerfile={fg and fg[1]}")
 
 # 2. 設定ファイルが JSON として読める
 json.loads((root / ".claude/settings.json").read_text(encoding="utf-8"))
@@ -69,8 +71,6 @@ PY
 skip() { # skip <名前> <理由> — 環境が無くて流せない段。合格にせず、失敗扱いにする（偽の合格を作らない）
   report+=("未実行 ${1}（${2}）"); failed=1
 }
-
-in_container() { [ -f /.dockerenv ] || [ -n "${REMOTE_CONTAINERS:-}" ]; }
 
 # pipeline: 依存（requirements.txt）が入っていて、版が .python-version と同じ Python なら終了コード 0
 PIPELINE_PROBE='import sys, numpy, PIL, shapely, pyproj, rasterio, pytest; sys.exit(sys.version_info[:2] != tuple(map(int, open(".python-version").read().split(".")[:2])))'
@@ -131,9 +131,7 @@ check_frontend_cmd() (
 check_frontend() {
   local name="frontend（型検査・lint・テスト・next build）" want
   want="$(cut -d. -f1 .node-version)"
-  if in_container && [ "${VERIFY_ALLOW_CONTAINER:-0}" != 1 ]; then
-    skip "$name" "コンテナの中では流さない。Docker VM の空きメモリーが少なく、next build で他のコンテナが落ちる恐れがある（仕様 §2 参照）。ホストで scripts/verify.sh frontend を流す"
-  elif [ "$(node_major)" = "$want" ] || command -v npx >/dev/null 2>&1; then
+  if [ "$(node_major)" = "$want" ] || command -v npx >/dev/null 2>&1; then
     run "$name" check_frontend_cmd "$want"
   else
     skip "$name" "Node ${want} も npx も無い。CI は setup-node、ホストは npx -y -p node@${want} で得る"

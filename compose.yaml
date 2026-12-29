@@ -1,12 +1,14 @@
-# TownScan のローカル実行（Postgres 17 + Go の API + Next.js）。仕様: docs/spec-prototype.md §2。API は Go（ADR 0005）
+# TownScan を、全部コンテナで動かす定義（Postgres 17 + Go の API + Next.js）。README のクイックスタートと、イメージの確認用。仕様: docs/spec-prototype.md §2。API は Go（ADR 0005）
+# ふだんの開発では、db だけをここから使い、API（8500）と画面（3500）は開発コンテナの中で scripts/dev.sh が起動する（ADR 0023。.devcontainer/docker-compose.yml が、この定義に開発コンテナを足す）。
 #   scripts/dev-up.sh                # 起動（.env の作成・frontend のビルド・up・healthy 待ち・実データの読み込みまで）
-#   http://127.0.0.1:3500            # 画面（web）
-#   http://127.0.0.1:8500/api/health # API（Go。仕様のページは無い。契約は docs/spec-prototype.md §4.4 と contract/）
+#   http://127.0.0.1:3510            # 画面（web）
+#   http://127.0.0.1:8510/api/health # API（Go。仕様のページは無い。契約は docs/spec-prototype.md §4.4 と contract/）
 # データの読み込み（pipeline の出力 → DB）は Python の仕事: docker compose run --rm loader python -m pipeline.load --run /data/townscan/fr2/out
-# ポートは 127.0.0.1 だけに公開する。他のローカルのサービス（JobNavi 3200/8200、ShopOrder 3400/8400、DocuNavi 5433）と重ねない。変えない。
-# db は公開しない。Docker VM の空きが少ない（約 0.5 GB）ため、mem_limit を付けてある（db 256m・api 1g・web 512m）。api の 1g は、Go の JSON の読み込みが本文の大きさの数十倍のメモリーを使うため（本文の上限は 4 MiB。api/README.md）。
+# ポートは 127.0.0.1 だけに公開する。3500・8500 は開発コンテナの scripts/dev.sh が使うので、ここは 3510・8510。他のローカルのサービスとも重ねない。
+# db は公開しない。Docker VM（8 GB）を他のプロジェクトと分け合うため、mem_limit を付けてある（db 256m・api 1g・web 512m）。api の 1g は、Go の JSON の読み込みが本文の大きさの数十倍のメモリーを使うため（本文の上限は 4 MiB。api/README.md）。
 # ログイン（任意。Better Auth・Google だけ）: web が画面のサーバーの中で動かし、api は web の JWKS で JWT を検証するだけ。仕様: docs/spec-prototype.md §2.1
 #   BETTER_AUTH_SECRET は scripts/dev-up.sh が .env に 1 回だけ作る。GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET は、あなたが .env に書く（無くても起動でき、ログイン以外は使える）。
+#   Google に登録した戻り先は http://localhost:3500 だけなので、この構成（3510）ではログインできない。ログインは scripts/dev.sh の画面で試す。
 name: townscan
 
 services:
@@ -50,7 +52,7 @@ services:
       DATABASE_URL: &database_url "postgresql://townscan:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD が未設定です}@db:5432/townscan"
       TILES_DIR: /data/townscan/tiles
       # 使う LLM（ADR 0022）。既定の auto は鍵で決める: ANTHROPIC_API_KEY があれば claude（有料）、無くて GEMINI_API_KEY（無料キー）があれば gemini。どちらも無ければ起動時にエラー（黙って mock に落とさない）。
-      # mock にするのは、Claude Code が内部で検証するときだけ（利用者は使わない）: LLM_PROVIDER=mock scripts/dev-up.sh（終わったら、付けずにもう一度流して戻す）。Go の API 自体の既定（環境変数が無いとき）は mock のまま。契約の検査・テストは mock を明示する
+      # mock にするのは、Claude Code が内部で検証するときだけ（利用者は使わない）: scripts/with-mock-llm.sh <コマンド>（この api だけを一時的に模擬にし、終わると戻す）。Go の API 自体の既定（環境変数が無いとき）は mock のまま。契約の検査・テストは mock を明示する
       # 鍵の値は、ここにも .env.example にも書かない（Infisical か、ホストの .env から渡す）。モデル名は空なら既定
       LLM_PROVIDER: "${LLM_PROVIDER:-auto}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
@@ -60,14 +62,14 @@ services:
       # ログイン（任意）。画面のサーバー（web の Better Auth）が出す JWT を、その JWKS の公開鍵で検証するだけ（ログインの通信・秘密は持たない）。
       # AUTH_ISSUER は web の BETTER_AUTH_URL と同じ値（JWT の iss）、AUTH_AUDIENCE は web の JWT_AUDIENCE と同じ値（JWT の aud）。
       # AUTH_JWKS_URL は api のコンテナから届く web の URL（iss とは別。frontend-net 越し）。JWKS は呼ばれたときに取りに行く（web の起動を待たない）
-      AUTH_ISSUER: "${BETTER_AUTH_URL:-http://localhost:3500}"
+      AUTH_ISSUER: "${BETTER_AUTH_URL:-http://localhost:3510}"
       AUTH_AUDIENCE: "${JWT_AUDIENCE:-townscan}"
       AUTH_JWKS_URL: "http://web:3000/api/auth/jwks"
     volumes:
       # 写真タイルと pipeline の出力（読み取り専用）。無いと Docker が root 所有で作るので、scripts/dev-up.sh が先に作る
       - ./data/townscan:/data/townscan:ro
     ports:
-      - "127.0.0.1:8500:8000"
+      - "127.0.0.1:8510:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -107,7 +109,7 @@ services:
   web:
     build:
       context: ./frontend
-      # prebuilt: ホストで作った .next/standalone を載せるだけ（Docker VM のメモリーが少ないのでこちらが既定）
+      # prebuilt: ホストで作った .next/standalone を載せるだけ（既定）
       # runtime : イメージの中で npm ci と next build まで行う（メモリーに余裕のある環境・CI 用）
       target: "${WEB_TARGET:-prebuilt}"
     container_name: townscan-web
@@ -126,7 +128,7 @@ services:
       # BETTER_AUTH_URL は、ブラウザーから見た web の URL（Google のリダイレクト URI と JWT の iss になる。ポートを変えたら Google 側も直す）。
       # BETTER_AUTH_SECRET は 32 文字以上の乱数（scripts/dev-up.sh が作る）。一度決めたら変えない（DB の auth_jwks の署名鍵と Google のトークンの暗号化に使う。変えると全員がログアウトに見える）。
       # どれかが足りないときは、ログインが「まだ設定されていません」と出る（/api/auth/* は 503。ほかの画面と API は今までどおり動く）。だから、空の既定値で compose は起動できる。
-      BETTER_AUTH_URL: "${BETTER_AUTH_URL:-http://localhost:3500}"
+      BETTER_AUTH_URL: "${BETTER_AUTH_URL:-http://localhost:3510}"
       BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:-}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
@@ -136,7 +138,7 @@ services:
       # 地区・候補などのアプリのデータは、これまでどおり api 経由で読む。web に届く経路は backend-net（internal）だけで、db は公開しない
       DATABASE_URL: *database_url
     ports:
-      - "127.0.0.1:3500:3000"
+      - "127.0.0.1:3510:3000"
     depends_on:
       api:
         condition: service_healthy

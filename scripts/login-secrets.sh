@@ -18,9 +18,9 @@
 # BETTER_AUTH_SECRET を作り直さない理由: Better Auth は、これで JWT の署名鍵（DB の auth_jwks）や Google のトークンを暗号化している。
 # 変えると、保存済みの鍵が読めなくなり、全員がログアウトされる。変えるのは、理由と影響を確かめてから（手で行う）。
 #
-# 登録のあとの起動（compose は ${VAR:-} で環境変数を読むので、この形で起動する。素の `docker compose up -d` で作り直すと値が空になる）:
-#   infisical run --projectId <プロジェクト ID> --env dev -- docker compose up -d
-#   （scripts/dev-up.sh なら、環境変数 TOWNSCAN_INFISICAL_PROJECT_ID にプロジェクト ID を入れて流す）
+# 登録のあとの起動（環境変数 TOWNSCAN_INFISICAL_PROJECT_ID にプロジェクト ID を入れて流す）:
+#   scripts/dev-start.sh   ふだんの開発（開発コンテナの中。3500・8500。Google ログインはこちらだけ）
+#   scripts/dev-up.sh      全部コンテナ（3510・8510）。素の `docker compose up -d` で作り直すと値が空になる
 set -euo pipefail
 
 usage() {
@@ -236,9 +236,7 @@ if [[ -n "$json" ]]; then
   fi
 fi
 
-echo "起動: infisical run --projectId ${project} --env ${env_name} -- docker compose up -d"
-if [[ "$env_name" == dev ]]; then
-  echo "または: TOWNSCAN_INFISICAL_PROJECT_ID=${project} scripts/dev-up.sh"
-else
-  echo "または: TOWNSCAN_INFISICAL_PROJECT_ID=${project} TOWNSCAN_INFISICAL_ENV=${env_name} scripts/dev-up.sh"
-fi
+vars="TOWNSCAN_INFISICAL_PROJECT_ID=${project}"
+[[ "$env_name" == dev ]] || vars+=" TOWNSCAN_INFISICAL_ENV=${env_name}"
+echo "起動: ${vars} scripts/dev-start.sh（開発コンテナが起動していること）"
+echo "全部コンテナで動かすなら: ${vars} scripts/dev-up.sh（この形では Google ログインは使えない）"

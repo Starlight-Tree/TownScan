@@ -7,7 +7,7 @@
 ## 1. 何ができれば「たたき台」か
 
 1. パリ南西の近郊（県 92）の 12 地区（z18 タイル 12 枚。2014・2024 年の写真が両方ある）で、事前学習モデルの建物抽出 → 2 時点の差分 → 建物の「候補」が、**実データで**出る（Colab の T4 で推論。[ADR 0015](decisions/0015-move-to-france.md)）。
-2. `scripts/dev-up.sh` で db・api・web が立ち上がり、ブラウザ（`http://127.0.0.1:3500`）で、チャットで質問でき、地図に候補が出て、1 棟ずつ 2014 / 2024 の写真を見比べられる。
+2. `scripts/dev-start.sh` で API と画面が立ち上がり、ブラウザ（`http://localhost:3500`）で、チャットで質問でき、地図に候補が出て、1 棟ずつ 2014 / 2024 の写真を見比べられる。
 3. 「このアプリの精度」の画面は、精度をまだ測っていない解析結果では「**未測定**」と出し、数字を作らない（§6）。正解データでの指標は [ADR 0015](decisions/0015-move-to-france.md) で定義し、計算は §6.1。その値は、別のデータの参考値として、「未測定」と分けて出す（§7 の `/accuracy`）。
 4. 数字・件数・座標は、ツールの結果だけから出る。範囲外は断る。
    - LLM の役割は、道具を 1 つ選ぶことだけ。返答の文はコードが作る（§4.5。[ADR 0022](decisions/0022-claude-chat-model.md)）。
@@ -23,16 +23,18 @@
 
 ```
 host ブラウザ ──> web (Next.js, 127.0.0.1:3500) ──/api/* を転送──> api (Go, 127.0.0.1:8500) ──> db (Postgres 17, 公開しない)
-                                                                  └─ ./data/townscan を読み取り専用でマウント（写真タイル）
+                                                                  └─ ./data/townscan を読むだけ（写真タイル）
 ```
 
-- 起動はホストの Docker Compose（`compose.yaml`）。ポートは `127.0.0.1` だけに公開（既存の jobnavi 3200/8200・shoporder 3400/8400・docunavi 5433 と重ねない）。db は公開しない。
-- Docker VM は 8 GB で、他のプロジェクトと分け合う。**本番ビルド**（`next build` + standalone 実行）にし、compose の `mem_limit` は db 256m・api 1g（Go の JSON の読み込みが本文の数十倍のメモリーを使うため）・web 512m。
-- **メモリーの制約（2026-11-24 夜に実測）:** Docker VM の空きは約 0.5 GB（`free -m` の available 519 MB。jobnavi-frontend 1.9 GB・shoporder-frontend 3.3 GB が常駐）。ここで `next build`・`tsc`・`vitest` のような重い処理を流すと、OOM キラーが他プロジェクトのコンテナを落とす恐れがある。**他プロジェクトのコンテナは止めない・触らない。** よって **frontend の重い処理（`npm ci`・型検査・テスト・`next build`）はホストの Node 24 で行う**（理由: VM の空きメモリー。ホストの RAM は 17 GB。Node 24 は `npx -y -p node@24 -- <コマンド>` で得られる。実測で node v24.22.3）。Python の処理（pipeline の単体テスト）は軽いので開発コンテナで行う。
-- web のイメージは 2 つの target を持つ: `runtime`（イメージの中で `npm ci` と `next build` まで行う。メモリーに余裕のある環境・CI 用）と `prebuilt`（ホストで作った `.next/standalone` を載せるだけ。この VM ではこちらを使う）。`scripts/dev-up.sh` は `WEB_BUILD=host`（既定）／`docker` で選ぶ。
-- コード・テストの実行は、可能なものは開発コンテナ（`devcontainer exec --workspace-folder . bash -lc '…'`、venv は `~/.venvs/townscan`）で行う。compose・DB を使うものはホストの Docker。
-- 秘密: DB のパスワードは `scripts/dev-up.sh` が初回に乱数で `.env`（gitignore 済み）へ書く。ほかは `BETTER_AUTH_SECRET`・`GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET`（ログイン。§2.1。Google の値は無くても動く）と `GEMINI_API_KEY`（§2.2）。置き場は Infisical が正で、`.env` は代わりの経路（[ADR 0004](decisions/0004-secrets-infisical.md)）。`.env` の経路では、`BETTER_AUTH_SECRET` を `dev-up.sh` が無いときだけ 1 回足す。`.env` は読まない・表示しない。
-- ログイン（任意）を足したあとの経路: web（Next.js）の中で Better Auth が動き、`/api/auth/*` は web 自身が受ける（`/api/*` の転送より先。api へは行かない）。web は db（`backend-net`）に届き、`auth_` の表だけを読み書きする。api は、web の JWKS（`http://web:3000/api/auth/jwks`）を取りに行って JWT を検証するだけ。ポート・公開範囲（127.0.0.1 のみ・db は非公開）は変えない。
+- **ふだんの開発**: API と画面は、開発コンテナ（`townscan-devcontainer`）の中のプロセスで、`scripts/dev.sh` が起動する。DB だけが別のコンテナ（[ADR 0023](decisions/0023-dev-in-container.md)）。ホストからは `scripts/dev-start.sh` で、Infisical の秘密を渡して起動する。
+- **全部コンテナ**（README のクイックスタートと、イメージの確認）: `scripts/dev-up.sh` が `compose.yaml` の db・api・web を起動する。画面は 3510、API は 8510。DB は開発と同じ物。Google に登録した戻り先が 3500 だけなので、こちらの画面ではログインできない。
+- ポートは `127.0.0.1` だけに公開（既存の jobnavi 3200/8200・shoporder 3400/8400・docunavi 5433 と重ねない）。db は公開しない。
+- Docker VM は 8 GB で、他のプロジェクトと分け合う。どちらの形も画面は**本番ビルド**（`next build` + standalone 実行）にし、compose の `mem_limit` は db 256m・api 1g（Go の JSON の読み込みが本文の数十倍のメモリーを使うため）・web 512m。
+- **frontend の `npm ci`・型検査・テスト・`next build` は、開発コンテナの中で流す**（`scripts/verify.sh frontend`）。2026-11-24 に決めた「コンテナで流さない」は、Docker VM の空きが約 0.5 GB だったときのもので、外した（2026-12-29 の空きは約 4.6 GB。ADR 0023）。**他プロジェクトのコンテナは止めない・触らない**ことは変えない。
+- web のイメージは 2 つの target を持つ: `runtime`（イメージの中で `npm ci` と `next build` まで行う。メモリーに余裕のある環境・CI 用）と `prebuilt`（ホストで作った `.next/standalone` を載せるだけ）。`scripts/dev-up.sh` は `WEB_BUILD=host`（既定）／`docker` で選ぶ。
+- コード・テストの実行は、可能なものは開発コンテナ（`devcontainer exec --workspace-folder . bash -lc '…'`、venv は `~/.venvs/townscan`）で行う。Go のテスト・契約の検査・ローダーの検査・評価は、使い捨てのコンテナを起動するので、ホストの Docker で流す。
+- 秘密: DB のパスワードは `scripts/dev-up.sh` が初回に乱数で `.env`（gitignore 済み）へ書く。ほかは `BETTER_AUTH_SECRET`・`GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET`（ログイン。§2.1。Google の値は無くても動く）と `GEMINI_API_KEY`（§2.2）。置き場は Infisical が正で、`.env` は代わりの経路（[ADR 0004](decisions/0004-secrets-infisical.md)）。`.env` の経路では、`BETTER_AUTH_SECRET` を `dev-up.sh` が無いときだけ 1 回足す。`.env` は読まない・表示しない。開発コンテナの中で `infisical login` はしない。`scripts/dev.sh` は、LLM の鍵を API に、Google の値と `BETTER_AUTH_SECRET` を画面にだけ渡す（ADR 0023）。
+- ログイン（任意）を足したあとの経路: web（Next.js）の中で Better Auth が動き、`/api/auth/*` は web 自身が受ける（`/api/*` の転送より先。api へは行かない）。web は db（`backend-net`）に届き、`auth_` の表だけを読み書きする。api は、web の JWKS（開発コンテナでは `http://127.0.0.1:3500/api/auth/jwks`、compose では `http://web:3000/api/auth/jwks`）を取りに行って JWT を検証するだけ。ポート・公開範囲（127.0.0.1 のみ・db は非公開）は変えない。
 
 ### 2.1 認証（任意のログイン）
 
@@ -45,13 +47,13 @@ host ブラウザ ──> web (Next.js, 127.0.0.1:3500) ──/api/* を転送�
 
 | 対象 | 名前 | 値の出どころ・意味 |
 |---|---|---|
-| web | `BETTER_AUTH_URL` | ブラウザーから見た web の URL（`compose.yaml` の既定 `http://localhost:3500`）。JWT の `iss`・Google のリダイレクト URI の元 |
+| web | `BETTER_AUTH_URL` | ブラウザーから見た web の URL（既定は、開発コンテナが `http://localhost:3500`、`compose.yaml` が `http://localhost:3510`）。JWT の `iss`・Google のリダイレクト URI の元 |
 | web | `BETTER_AUTH_SECRET` | 32 文字以上の乱数。`scripts/dev-up.sh` が `.env` に、無いときだけ 1 回作る |
 | web | `GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` | Google の OAuth クライアント（ウェブ アプリケーション）。利用者が Google Cloud Console で作り、`scripts/login-secrets.sh` で Infisical へ登録する（`.env` に書く経路もある）。リダイレクト URI は `http://localhost:3500/api/auth/callback/google` |
 | web | `DATABASE_URL` | db への接続（`compose.yaml` が `POSTGRES_PASSWORD` から組む。api と同じ資格情報で、表ごとの権限分けは無い。auth_ の表だけを使うのは、コードの上の約束） |
 | web・api | `JWT_AUDIENCE`（api では `AUTH_AUDIENCE`） | JWT の `aud`。既定 `townscan`。`compose.yaml` が両方に同じ値を渡す |
 | api | `AUTH_ISSUER` | JWT の `iss`。`compose.yaml` が web の `BETTER_AUTH_URL` と同じ値を渡す |
-| api | `AUTH_JWKS_URL` | api のコンテナから届く web の JWKS（compose の中では `http://web:3000/api/auth/jwks`。`iss` とは別の URL） |
+| api | `AUTH_JWKS_URL` | api から届く web の JWKS（compose の中では `http://web:3000/api/auth/jwks`、開発コンテナでは `http://127.0.0.1:3500/api/auth/jwks`。`iss` とは別の URL） |
 
 - **DB**: Better Auth の表は `auth_` 付きの 5 つ（`auth_user`・`auth_session`・`auth_account`・`auth_verification`・`auth_jwks`）。列名・型・外部キーは、JobNavi の `backend/migrations/0004_better_auth.sql`（Better Auth 1.7.18 が決めた camelCase の列名。引用符つき）の 5 つの表と同じ。`users` への列追加は TownScan には無い（アプリ側にプロフィールの表を持たない）。`auth_user.lastName`・`firstName` は JobNavi のプロフィール用の追加列で、TownScan のコードは読み書きしない（あっても無くてもよい。NULL 可）。置き場は `pipeline/sql/auth.sql`（ローダー用）と、その写し `api/internal/store/sql/auth.sql`（Go の API が起動時に適用する。一致をテストが確かめる。冪等: `CREATE TABLE IF NOT EXISTS`・`CREATE INDEX IF NOT EXISTS`。`DROP`・`TRUNCATE` は書かない）。すでにあるボリュームにも入る形で適用する（`schema.sql` と同じ仕組み。§4.3）。`auth_` の表を読み書きするのは web だけで、api は読まない（JWT を検証して `sub`・`email`・`name`・`picture` を使うだけ）。**ただし、会話の履歴のために、api は `auth_user.id` の存在だけを読む**（外部キーと、LLM を呼ぶ前の存在の確認。`SELECT EXISTS … WHERE id = $1`。ほかの列は読まない。§2.3・§4.3）。
 - **`BETTER_AUTH_SECRET` は、決めたら変えない。** DB の `auth_jwks` の署名鍵（暗号化して入れる）と、Google のトークン（`auth_account`）の暗号化に使う。変えると、保存済みの鍵が読めなくなり、全員がログアウトに見える（web のログに `Failed to decrypt private key`）。直すには `auth_jwks` の行を消す必要があり、承認が要る。`scripts/dev-up.sh` は、`.env` にあれば触らず、空の行があるときは重複を作らずに止まる。`GOOGLE_CLIENT_ID`・`GOOGLE_CLIENT_SECRET` は、作らない・読まない・表示しない。
@@ -66,7 +68,7 @@ host ブラウザ ──> web (Next.js, 127.0.0.1:3500) ──/api/* を転送�
 |---|---|---|
 | 本番（Cloud Run。環境変数 `K_SERVICE` がある） | Claude だけ | 鍵が無い・`gemini`・`mock` の指定は、起動時に止める |
 | 評価（`scripts/evals.sh`） | Claude | 別の API を一時的に立てる。鍵は、流すときに入力する（保存しない） |
-| 手元の画面（`compose.yaml` は `LLM_PROVIDER=auto` を渡す） | `ANTHROPIC_API_KEY` があれば Claude、無くて `GEMINI_API_KEY` があれば Gemini | どちらも無ければ、起動時に止める（模擬には落とさない） |
+| 手元の画面（開発コンテナも `compose.yaml` も `LLM_PROVIDER=auto` を渡す） | `ANTHROPIC_API_KEY` があれば Claude、無くて `GEMINI_API_KEY` があれば Gemini | どちらも無ければ、起動時に止める（模擬には落とさない） |
 | 契約の検査・テスト | 模擬 | Go の API は、環境変数が無いときは `mock` |
 
 | 対象 | 名前 | 意味 |
@@ -251,7 +253,7 @@ TownScan のブラウザーは、同じオリジンの `/api/*` を呼び、`fro
 | `frontend/` | Next.js（App Router・TypeScript）。`frontend/Dockerfile` を含む |
 | `contract/` | API の契約の検査（HTTP だけで叩く） |
 | `evals/` | 実 LLM の道具の選び方の評価 |
-| `compose.yaml`・`.env.example`・`scripts/` | 起動（`dev-up.sh`）と検査（`verify.sh`・`test-go.sh`・`test-contract.sh`） |
+| `compose.yaml`・`.devcontainer/`・`.env.example`・`scripts/` | 起動（`dev-start.sh`・`dev.sh`・`dev-up.sh`）と検査（`verify.sh`・`test-go.sh`・`test-contract.sh`） |
 | `.github/` | CI（`verify.sh repo` だけ） |
 | `data/townscan/` | 実行時データ（gitignore 済み。Git に入れない） |
 

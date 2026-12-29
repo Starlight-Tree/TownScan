@@ -23,7 +23,7 @@ scripts/evals.sh                  # Claude に送る（有料の実 API。先に
 評価の道具そのものの確認には、模擬モデルを使います（Claude Code の内部の検証だけ）。模擬モデルの結果は、実 LLM の成績ではありません。
 
 ```bash
-scripts/with-mock-llm.sh python3 evals/run_chat_tools.py --run
+scripts/with-mock-llm.sh python3 evals/run_chat_tools.py --run --base http://127.0.0.1:8510
 ```
 
-秘密を Infisical に置いているときは、`TOWNSCAN_INFISICAL_PROJECT_ID` を設定して流します。
+模擬になるのは `compose.yaml` の api（8510）だけです。開発コンテナの API（8500）は実 LLM のままです。秘密を Infisical に置いているときは、`TOWNSCAN_INFISICAL_PROJECT_ID` を設定して流します。

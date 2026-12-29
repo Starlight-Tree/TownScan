@@ -25,7 +25,7 @@ SCRIPT = Path(os.environ.get("DEV_UP_SCRIPT", REPO_SCRIPT))
 FAKE_PASSWORD = "0123456789abcdef0123456789abcdef0123456789abcdef"
 # BETTER_AUTH_SECRET 用（openssl rand -hex 32 の見立て。64 文字）。distinct_openssl() の偽の openssl だけが返す
 FAKE_AUTH_SECRET = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-GUIDANCE_URI = "http://localhost:3500/api/auth/callback/google"
+GUIDANCE_URI = "http://localhost:3510/api/auth/callback/google"
 
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$FAKE_LOG"
@@ -332,9 +332,9 @@ def test_the_end_message_explains_google_login_in_two_lines_and_prints_no_google
     for needle in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", ".env", GUIDANCE_URI, "ログイン以外の機能は使える"):
         assert needle in text, needle
     # ログインが動くのは BETTER_AUTH_URL と同じホスト（localhost）だけ。127.0.0.1 では、戻ったときに state の Cookie が無く失敗する
-    assert "ログインを試すときは http://localhost:3500 で開く（127.0.0.1 では戻れません）" in text
+    assert "ログインを試すときは http://localhost:3510 で開く（127.0.0.1 では戻れません）" in text
     # 画面の行は 127.0.0.1 のまま（ログイン以外の確認はそこで足りる。案内は上の 2 行に足した）
-    assert "画面 : http://127.0.0.1:3500" in lines
+    assert "画面 : http://127.0.0.1:3510" in lines
     assert lines[start + 2].startswith("メモリー")  # 案内は 2 行だけ
     assert r.stdout.count("GOOGLE_CLIENT_ID") == 1
     for secret in (GOOGLE_ID_MARKER, GOOGLE_SECRET_MARKER, FAKE_AUTH_SECRET):
@@ -469,7 +469,7 @@ def test_the_end_message_in_infisical_mode_points_to_the_registration_script(ibo
         "Infisical の値", f"scripts/login-secrets.sh {INFISICAL_PROJECT} dev --from-json",
         f"infisical run --projectId {INFISICAL_PROJECT} --env dev -- docker compose up -d で作り直す",
         "素の docker compose up -d だと値が空になる", "ログイン以外の機能は使える",
-        "ログインを試すときは http://localhost:3500 で開く（127.0.0.1 では戻れません）",
+        "Google に登録した戻り先は http://localhost:3500 だけなので、ログインを試すときは scripts/dev-start.sh の画面で（この画面 3510 では戻れません）",
     ):
         assert needle in text, needle
     assert lines[start + 2].startswith("メモリー")  # 案内は 2 行だけ
