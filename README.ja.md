@@ -54,7 +54,7 @@ API と画面は、開発コンテナ（`.devcontainer/`）の中のプロセス
 
 ```bash
 devcontainer up --workspace-folder .                                     # ホストで。VS Code の「Reopen in Container」でもよい
-TOWNSCAN_INFISICAL_PROJECT_ID=<プロジェクト ID> scripts/dev-start.sh    # ホストで。コンテナの中の scripts/dev.sh を起動する
+TOWNSCAN_INFISICAL_PROJECT_ID=<プロジェクト ID> scripts/dev-start.sh watch    # ホストで。コンテナの中の scripts/dev.sh を起動する
 ```
 
 - 画面: <http://localhost:3500>、API: <http://localhost:8500/api/health>。ログインは `localhost` で開いて試します（`127.0.0.1` では戻れません）。

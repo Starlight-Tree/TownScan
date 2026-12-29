@@ -92,10 +92,10 @@ scripts/verify.sh frontend   # リポジトリの直下で。npm ci → 型検�
 ## 画面を確かめる（実 API）
 
 ```sh
-scripts/dev-start.sh    # リポジトリの直下で（ホスト）。開発コンテナの中の scripts/dev.sh が、API（8500）と画面（3500）を起動する
+scripts/dev-start.sh watch    # リポジトリの直下で（ホスト）。開発コンテナの中の scripts/dev.sh が、API（8500）と画面（3500）を起動する
 ```
 
-画面は `next build` した物なので、コードを変えたら起動し直す（止め方は `dev-start.sh` が表示する）。全部をコンテナで動かすときは `scripts/dev-up.sh`（3510・8510）。
+`watch` を付けると、API（Go）と画面のコードが、保存で入れ替わる（Air と `next dev`）。付けないと、画面は `next build` した物なので、コードを変えたら起動し直す（止め方は `dev-start.sh` が表示する）。見た目の最後の確認は、付けない形で行う。全部をコンテナで動かすときは `scripts/dev-up.sh`（3510・8510）。
 
 保存で反映する開発サーバーを、ホストで別に立てるとき（API は上の 8500）:
 

@@ -54,7 +54,7 @@ The API and the UI run as processes in the dev container (`.devcontainer/`); onl
 
 ```bash
 devcontainer up --workspace-folder .                               # on the host; or "Reopen in Container" in VS Code
-TOWNSCAN_INFISICAL_PROJECT_ID=<project id> scripts/dev-start.sh    # on the host; runs scripts/dev.sh in the container
+TOWNSCAN_INFISICAL_PROJECT_ID=<project id> scripts/dev-start.sh watch    # on the host; runs scripts/dev.sh in the container
 ```
 
 - App: <http://localhost:3500>, API: <http://localhost:8500/api/health>. Open `localhost`, not `127.0.0.1`, to sign in.

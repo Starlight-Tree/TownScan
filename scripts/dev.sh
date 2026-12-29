@@ -4,12 +4,22 @@
 #
 # やること: 秘密を受け取る → API をビルドして 8500 で起動（表の作成は API が起動のときに行う）→ DB に解析結果が 1 件も無いときだけ読み込む
 #          → 画面の依存（変わったときだけ npm ci）→ next build → standalone を 3500 で起動。Go か画面を変えたときは、起動し直す。
+# scripts/dev.sh watch は、直した所だけを入れ替える。Go を保存すると、Air がビルドして API を入れ替え、画面を保存すると、next dev が反映する。
+#   DB の表（api/internal/store/sql/）を変えたときは、起動し直す。見た目の最後の確認は、本番と同じビルドになる引数なしで行う。
 # 秘密: 環境変数で受け取る（scripts/dev-start.sh）。1 つも無ければ、このプロジェクト専用のマシン ID（~/.infisical/identity）で Infisical から読む。
 #   LLM の鍵は API のプロセスにだけ、Google のクライアントと BETTER_AUTH_SECRET は画面のプロセスにだけ渡す。値は表示しない。
 #   コンテナの中で infisical login はしない（ほかのプロジェクトの秘密まで読めてしまうため）。
 # 接続先などの値は、開発コンテナの環境変数から読む（.devcontainer/docker-compose.yml）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mode="${1:-}"
+case "$mode" in
+  "" | watch) ;;
+  *)
+    echo "使い方: scripts/dev.sh [watch]" >&2
+    exit 2
+    ;;
+esac
 
 API_PORT=8500
 WEB_PORT=3500
@@ -74,6 +84,12 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# watch が使う Air。版を固定する。入っていれば取得しない（取得は、開発コンテナを作り直したあとの 1 回だけ。2 回目からは、回線が無くても起動できる）
+air="$(go env GOPATH)/bin/air"
+if [ "$mode" = watch ] && ! grep -qF 'github.com/air-verse/air	v1.67.5' <<< "$(go version -m "$air" 2> /dev/null)"; then
+  GOBIN="${air%/*}" go install github.com/air-verse/air@v1.67.5
+fi
+
 wait_http() { # wait_http <URL> <PID>: 応答するまで待つ（60 秒まで）。プロセスが終わったら、すぐ失敗する
   local deadline=$((SECONDS + 60))
   until curl -fsS -o /dev/null --max-time 3 "$1" 2>/dev/null; do
@@ -86,11 +102,20 @@ wait_http() { # wait_http <URL> <PID>: 応答するまで待つ（60 秒まで�
 # --- API ---
 echo "== API をビルドする"
 (cd api && CGO_ENABLED=0 go build -buildvcs=false -trimpath -o "$work/api" ./cmd/api)
-TILES_DIR="$PWD/data/townscan/tiles" \
-  GEMINI_API_KEY="${GEMINI_API_KEY:-}" ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}" ANTHROPIC_MODEL="${TOWNSCAN_ANTHROPIC_MODEL:-}" \
-  AUTH_ISSUER="$BETTER_AUTH_URL" AUTH_AUDIENCE="$JWT_AUDIENCE" AUTH_JWKS_URL="http://127.0.0.1:$WEB_PORT/api/auth/jwks" \
-  GOMEMLIMIT=800MiB \
-  setsid "$work/api" -listen ":$API_PORT" &
+(
+  export TILES_DIR="$PWD/data/townscan/tiles"
+  export GEMINI_API_KEY="${GEMINI_API_KEY:-}" ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}" ANTHROPIC_MODEL="${TOWNSCAN_ANTHROPIC_MODEL:-}"
+  export AUTH_ISSUER="$BETTER_AUTH_URL" AUTH_AUDIENCE="$JWT_AUDIENCE" AUTH_JWKS_URL="http://127.0.0.1:$WEB_PORT/api/auth/jwks"
+  export GOMEMLIMIT=800MiB
+  if [ "$mode" = watch ]; then
+    # Air が api/ の .go を見張り、ビルドして API を入れ替える（設定は scripts/air.toml）。ビルドには、LLM の鍵を渡さない
+    cd api
+    exec setsid "$air" -c ../scripts/air.toml --tmp_dir "$work/air" \
+      --build.cmd "env -u GEMINI_API_KEY -u ANTHROPIC_API_KEY -u GOMEMLIMIT CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags=-w -o $work/api ./cmd/api" \
+      --build.entrypoint "$work/api" -- -listen ":$API_PORT"
+  fi
+  exec setsid "$work/api" -listen ":$API_PORT"
+) &
 groups+=("$!")
 wait_http "http://127.0.0.1:$API_PORT/api/health" "$!" || die "API が起動しませんでした（上のログを確認。LLM の鍵が両方とも無いときも、ここで止まります）"
 echo "== API: http://localhost:$API_PORT/api/health"
@@ -115,21 +140,31 @@ fi
     npm ci --no-audit --no-fund
     echo "$want" > "$stamp"
   fi
-  npm run build
+  [ "$mode" = watch ] || npm run build
 )
-# 作業用の場所へ写してから動かす（動いている間に scripts/verify.sh frontend が .next を作り直しても、画面が壊れないように）
-cp -r frontend/.next/standalone "$work/web"
-mkdir -p "$work/web/.next/static" "$work/web/public" # この 2 つは standalone の出力に入らない（CSS・JS・アイコン）
-cp -r frontend/.next/static/. "$work/web/.next/static/"
-cp -r frontend/public/. "$work/web/public/"
-GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-}" \
-  API_URL="http://127.0.0.1:$API_PORT" PORT="$WEB_PORT" HOSTNAME=0.0.0.0 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
-  setsid node "$work/web/server.js" &
+if [ "$mode" = watch ]; then
+  (
+    cd frontend
+    export GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-}"
+    export API_URL="http://127.0.0.1:$API_PORT" NEXT_TELEMETRY_DISABLED=1
+    exec setsid npx next dev -H 0.0.0.0 -p "$WEB_PORT"
+  ) &
+else
+  # 作業用の場所へ写してから動かす（動いている間に scripts/verify.sh frontend が .next を作り直しても、画面が壊れないように）
+  cp -r frontend/.next/standalone "$work/web"
+  mkdir -p "$work/web/.next/static" "$work/web/public" # この 2 つは standalone の出力に入らない（CSS・JS・アイコン）
+  cp -r frontend/.next/static/. "$work/web/.next/static/"
+  cp -r frontend/public/. "$work/web/public/"
+  GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-}" \
+    API_URL="http://127.0.0.1:$API_PORT" PORT="$WEB_PORT" HOSTNAME=0.0.0.0 NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
+    setsid node "$work/web/server.js" &
+fi
 groups+=("$!")
 unset "${secrets[@]}"
 wait_http "http://127.0.0.1:$WEB_PORT/healthz" "$!" || die "画面が起動しませんでした（上のログを確認）"
 
 echo "http://localhost:$WEB_PORT を開いてください（ログインは localhost で。127.0.0.1 では戻れません）。止めるときは Ctrl+C。"
+[ "$mode" != watch ] || echo "Go と画面は、保存すると入れ替わります。DB の表を変えたときは、起動し直してください。"
 # どちらかが終わったら、残りも止める
 wait -n || true
 echo "API か画面が終わったので、全部止めます。" >&2

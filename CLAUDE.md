@@ -19,7 +19,7 @@ Rules for AI agents working on TownScan: an app that detects new-building candid
 | `pipeline/` | Post-processing after inference, 3-class classification, evaluation, DB loader |
 | `api/` | Go API, Postgres, chat |
 | `frontend/` | Next.js |
-| `scripts/dev-start.sh` | Starts the app for development. Run on the host; it runs `scripts/dev.sh` (UI 3500, API 8500) in the dev container with the secrets from Infisical ([ADR 0023](docs/decisions/0023-dev-in-container.md)) |
+| `scripts/dev-start.sh` | Starts the app for development. Run on the host; it runs `scripts/dev.sh` (UI 3500, API 8500) in the dev container with the secrets from Infisical. `watch` swaps Go and UI code on save; without it, the UI is the production build ([ADR 0023](docs/decisions/0023-dev-in-container.md)) |
 | `scripts/dev-up.sh` | Starts everything in containers (`compose.yaml`; UI 3510, API 8510; no Google sign-in). It loads `fr2` at the end, and the database is shared, so the development UI switches to `fr2` too |
 | `scripts/verify.sh` | Checks: repo, pipeline, loader, contract, frontend. **Go tests are not included** |
 | `scripts/test-go.sh` | Go tests. Run it with no arguments after changing `api/` |
