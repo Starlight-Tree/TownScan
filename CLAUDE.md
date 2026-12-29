@@ -19,7 +19,8 @@ Rules for AI agents working on TownScan: an app that detects new-building candid
 | `pipeline/` | Post-processing after inference, 3-class classification, evaluation, DB loader |
 | `api/` | Go API, Postgres, chat |
 | `frontend/` | Next.js |
-| `scripts/dev-up.sh` | Starts the app (`compose.yaml`) |
+| `scripts/dev-start.sh` | Starts the app for development. Run on the host; it runs `scripts/dev.sh` (UI 3500, API 8500) in the dev container with the secrets from Infisical ([ADR 0023](docs/decisions/0023-dev-in-container.md)) |
+| `scripts/dev-up.sh` | Starts everything in containers (`compose.yaml`; UI 3510, API 8510; no Google sign-in). It loads `fr2` at the end, and the database is shared, so the development UI switches to `fr2` too |
 | `scripts/verify.sh` | Checks: repo, pipeline, loader, contract, frontend. **Go tests are not included** |
 | `scripts/test-go.sh` | Go tests. Run it with no arguments after changing `api/` |
 | `scripts/evals.sh` | Measures whether Claude picks the expected tool for each question (paid API; [evals/README.md](evals/README.md)). After changing the instructions (`api/internal/chat/prompt.go`) or the tools, get approval and rerun |
@@ -33,7 +34,7 @@ Rules for AI agents working on TownScan: an app that detects new-building candid
 - Get approval before any real (billed) API call, external write, or new service, language or DB (PostGIS included); state the item count, number of calls and estimated cost first.
 - Never read `.env` or `backups/`. Never display, log or commit their values.
 - `scripts/dev-up.sh` creates `BETTER_AUTH_SECRET` once. Never change it afterwards (it is used for the DB signing keys `auth_jwks` and to encrypt Google tokens).
-- Secrets live in Infisical (project `townscan`, env dev; [ADR 0004](docs/decisions/0004-secrets-infisical.md)); `.env` is the fallback path. The user registers `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GEMINI_API_KEY` on their own terminal with `scripts/login-secrets.sh`; never read the values.
+- Secrets live in Infisical (project `townscan`, env dev; [ADR 0004](docs/decisions/0004-secrets-infisical.md)); `.env` is the fallback path. The user registers `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GEMINI_API_KEY` on their own terminal with `scripts/login-secrets.sh`; never read the values. Never run `infisical login` inside the dev container (it would expose other projects' secrets).
 - After a change, run the checks for what you touched before reporting. Never report something unverified as verified.
 - For any "latest trend" claim, add one line saying whether it is general knowledge or researched in this session.
 
@@ -49,7 +50,7 @@ Code: `api/internal/chat/`.
 
 - Production (Cloud Run) and evals: Claude Haiku 5.5 with the paid key. The local UI: Claude if `ANTHROPIC_API_KEY` is set, otherwise Gemini with the free key (`LLM_PROVIDER=auto`). A failure returns 502, with no fallback to the mock.
 - Users never use the mock. It is only for contract checks, tests and the agent's own verification.
-- Never switch by hand. Use `scripts/with-mock-llm.sh <command>`: it returns to the real LLM and confirms `llm` whether the command ends, fails or is interrupted.
+- Never switch by hand. Use `scripts/with-mock-llm.sh <command>`: it returns to the real LLM and confirms `llm` whether the command ends, fails or is interrupted. It switches only the `compose.yaml` API, so point the command at 8510; 8500 stays on the real LLM.
 - Look at `llm` (in `/api/health`) before checking the UI.
 - The hooks in `scripts/hooks/` (tested by `scripts/hooks/test-hooks.sh`) are a guard, not a complete defence.
 
@@ -72,12 +73,12 @@ Code: `api/internal/chat/`.
 
 ## Environment
 
-- Develop in the dev container (`.devcontainer/`; dedicated volume `townscan-claude-config`). Python 3.13 and Node 24 (version sources: `.python-version`, `.node-version`).
-- Host only: creating and rebuilding the container (`devcontainer up --workspace-folder .`), Chrome, human logins.
-- Inside the container, `.devcontainer`, `.git/hooks`, `.git/config` and `.claude` (except `handoff`) are read-only: change them on the host. `git config` and `git push -u` also fail inside.
+- Develop in the dev container (`.devcontainer/`, Compose-based: `dev` plus the `db` of `compose.yaml`; dedicated volume `townscan-claude-config`). Python 3.13, Node 24 and Go 1.26.10 (version sources: `.python-version`, `.node-version`, `api/go.mod`).
+- Host only: creating and rebuilding the container (`devcontainer up --workspace-folder .`), Chrome, human logins, and the checks that start containers (`test-go.sh`, `evals.sh`, `verify.sh loader` and `contract`, `with-mock-llm.sh`).
+- Inside the container, `.devcontainer`, `compose.yaml`, `.git/hooks`, `.git/config` and `.claude` (except `handoff`) are read-only: change them on the host. `git config` and `git push -u` also fail inside.
 - First use: log in to `claude` inside the container (the volume is created empty).
 - Python environment: run `scripts/setup-dev.sh` inside the container (venv `~/.venvs/townscan`; rerun after recreating the container).
-- Run and check with `devcontainer exec --workspace-folder . bash -lc '~/.venvs/townscan/bin/python …'` or `scripts/verify.sh`.
+- Run and check with `devcontainer exec --workspace-folder . bash -lc '~/.venvs/townscan/bin/python …'` or `scripts/verify.sh`. Run `scripts/verify.sh frontend` inside the container.
 - While the Claude session is on the host, write code changes to the host working tree (the same files the container sees) and run them inside the container. Whether to move to a container session (VS Code "Reopen in Container", then log in to `claude`) is the user's decision.
 
 ## Git
