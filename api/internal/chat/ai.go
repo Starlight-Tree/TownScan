@@ -15,6 +15,7 @@ import (
 // 指示文（prompt.go）と道具の定義（Registry.Definitions）は、どちらの AI でも同じものを使う。
 //   - claude/claude.go: Claude API（本番と評価。鍵があれば手元でも）
 //   - gemini.go・gemini_model.go: Gemini API（手元だけ。無料のキー）
+//   - llm_args.go・llm_error.go: どちらの AI でも使う、引数の整え方と、失敗の種類・HTTP クライアント
 
 // Decision は、AI が選んだ道具と引数。中身はまだ確かめていない。Tool が空なら、何も選ばなかった。
 type Decision struct {

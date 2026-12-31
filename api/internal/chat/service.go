@@ -6,6 +6,7 @@
 //   - text.go: 結果から返答文を作る文面
 //   - guard.go: 返答文の数字の検査（数字は結果の値だけから出る）
 //   - ai.go・prompt.go: 実 LLM の共通の口（道具を 1 つ選ばせて実行する）と、指示文
+//   - llm_args.go・llm_error.go: どちらの AI でも使う、引数の整え方と、失敗の種類・HTTP クライアント
 //   - claude/: Claude API の窓口。gemini.go・gemini_model.go: Gemini API の窓口（手元だけ）
 //   - service.go（このファイル）: 1 往復
 //

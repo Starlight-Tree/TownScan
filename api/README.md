@@ -37,7 +37,7 @@ TownScan の API（[ADR 0005](../docs/decisions/0005-api-in-go.md)）。土台�
 
 - `internal/httpx`: Starlette と同じ 405・307・404、`parse_qsl` と同じクエリの読み方、Pydantic と同じ検証。壊れた JSON の誤りの位置も Python と同じ（`jsonpos.go`）。ミドルウェアは、アクセスログ・panic の回復・nosniff・本文の上限・要求全体の期限 `Timeout`。
 - `internal/imaging`: 候補の外周の緯度経度 → 写真タイル（`TILES_DIR`）の切り出し・拡縮（CatmullRom）・輪郭（縁取りと実線・破線・点線）の描画 → PNG。入力の上限は、正方形・一辺 1024 以下・8 MB 以下・外周 1 万頂点以下。置き場は `os.Root` で閉じ込め、同時に作る画像は 8 枚まで。
-- `internal/chat`: 模擬モデルの規則・ツール・返答文・数字の検査 `GuardNumbers`・1 往復の `Service` と、実 LLM（`ai.go` = 共通の口と、選んだ道具の実行、`prompt.go` = 指示文、`claude/` = Claude の窓口、`gemini.go`・`gemini_model.go` = Gemini の窓口）。消した Python の API と同じ応答で、Python が作った期待値（golden。`testdata/golden.json.gz`。凍結したデータで、作り直す元の Python は無い）と照合する。
+- `internal/chat`: 模擬モデルの規則・ツール・返答文・数字の検査 `GuardNumbers`・1 往復の `Service` と、実 LLM（`ai.go` = 共通の口と、選んだ道具の実行、`prompt.go` = 指示文、`llm_args.go`・`llm_error.go` = どちらの AI でも使う引数の整え方と失敗の種類、`claude/` = Claude の窓口、`gemini.go`・`gemini_model.go` = Gemini の窓口）。消した Python の API と同じ応答で、Python が作った期待値（golden。`testdata/golden.json.gz`。凍結したデータで、作り直す元の Python は無い）と照合する。
 - `internal/store`: `sql/schema.sql`・`auth.sql` は `pipeline/sql/`（ローダーが使う）の写しで、一致をテストで確かめる。`history.sql` は Go だけの表。会話の履歴の保存・一覧・削除は `history.go`、`statement_timeout` は `WithStatementTimeout`。
 
 標準ライブラリのほかの依存:

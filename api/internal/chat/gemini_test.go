@@ -18,7 +18,7 @@ import (
 	"townscan/api/internal/store"
 )
 
-// 実 LLM（Gemini）の窓口（gemini.go）と、道具を選ばせる口（gemini_model.go）の検査。実 API は呼ばない: HTTP は、net/http/httptest の偽のサーバー
+// 実 LLM（Gemini）の窓口（gemini.go）と、道具を選ばせる口（gemini_model.go）、どちらの AI でも使う処理（llm_args.go・llm_error.go）の検査。実 API は呼ばない: HTTP は、net/http/httptest の偽のサーバー
 // （127.0.0.1 の空きポート。外へは出ない）か、偽の送信関数（sendFunc）に差し替える。キーは、テストの中の作り物。
 // 期限・待ちは、短い値に差し替えるか、偽の時計（fakeClock）で確かめる（実際に 27 秒は待たない）。
 
