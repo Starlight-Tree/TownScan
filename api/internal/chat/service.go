@@ -2,7 +2,7 @@
 //
 // 構成（役割ごとに分けてある）:
 //   - router.go・rules.go・years.go・normalize.go・pycompat.go: 模擬モデル（質問の文から、呼ぶツールを決める規則）
-//   - tools.go・results.go: ツール（DB の結果を、仕様 §4.5 の結果の型にする）
+//   - tools.go（登録表）・target.go（対象の決め方）・tool_candidates.go・tool_accuracy.go・results.go: ツール（DB の結果を、仕様 §4.5 の結果の型にする）
 //   - text.go: 結果から返答文を作る文面
 //   - guard.go: 返答文の数字の検査（数字は結果の値だけから出る）
 //   - ai.go・prompt.go: 実 LLM の共通の口（道具を 1 つ選ばせて実行する）と、指示文

@@ -14,7 +14,7 @@ import (
 	"townscan/api/internal/store"
 )
 
-// ツール（tools.go）の単体テスト。DB の代わりに fakeData（契約の検査と同じ 3 地区・9 候補）を使う。
+// ツール（tools.go・target.go・tool_candidates.go・tool_accuracy.go）の単体テスト。DB の代わりに fakeData（契約の検査と同じ 3 地区・9 候補）を使う。
 // SQL そのものは store のテストが、HTTP から見える結果は契約の検査が確かめる。ここでは、引数の検証・並び・丸め・上限・断りの文を確かめる
 // （backend/tests/test_chat.py の「ツールの登録表」の節と、ツール別の節に当たる）。
 
