@@ -18,7 +18,7 @@ The photos on the right were picked as a clear example, a building going up on a
 
 ## Features
 
-- **A chat grounded in tool results.** Cards, charts and maps are drawn from the tool results as they are. The model only picks a tool; the reply text is always written by code ([ADR 0022](docs/decisions/0022-claude-chat-model.md)). Out-of-scope questions are declined. The model is Claude Haiku 5.5; a local run can use the Gemini free tier instead.
+- **A chat grounded in tool results.** Cards, charts and maps are drawn from the tool results as they are. The LLM (Claude Haiku 5.5) only picks a tool; the reply text is always written by code ([ADR 0022](docs/decisions/0022-claude-chat-model.md)). Out-of-scope questions are declined. A local run can use the Gemini free tier instead.
 - **Three classes of candidates.** Each building extracted from the 2024 photo is checked against the 2014 photo.
   - "Not detected in 2014" (`confirmed_new`): no building was found in the 2014 photo.
   - "Possibly rebuilt" (`existing_omission`): there was a building in 2014, and a model that compares the two photos sees a change ([ADR 0021](docs/decisions/0021-rebuilt-candidates.md)).
@@ -34,7 +34,7 @@ The photos on the right were picked as a clear example, a building going up on a
 
 - **Spec first:** each stage starts by writing its exit criteria in [docs/plan.md](docs/plan.md); the contract between the parts is [docs/spec-prototype.md](docs/spec-prototype.md).
 - **Decisions and data terms:** each decision has an ADR, and the terms of the photos, labels and models are checked and recorded before use ([docs/decisions/](docs/decisions/)).
-- **Verification:** `scripts/verify.sh` (pipeline, loader, contract, frontend), `scripts/test-go.sh`, and an eval of which tool the model picks ([evals/](evals/README.md)).
+- **Verification:** `scripts/verify.sh` (pipeline, loader, contract, frontend), `scripts/test-go.sh`, and an eval of which tool the LLM picks ([evals/](evals/README.md)).
 
 ## Quick start
 
@@ -46,11 +46,16 @@ scripts/dev-up.sh    # builds the frontend and starts db, api and web
 
 - App: <http://127.0.0.1:3510>
 - `data/` is not in Git (the photos are not redistributed), so a fresh clone starts with no candidates. The files a run needs are in [docs/spec-prototype.md](docs/spec-prototype.md) §4.1.
-- An LLM key is required: `GEMINI_API_KEY` (free tier) or `ANTHROPIC_API_KEY` (paid). With the default settings the API does not start without one. Google sign-in is optional. Keep both in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). Sign-in does not work in this setup: the only redirect URI registered with Google is `http://localhost:3500`, the dev container ([Development](#development)). Never change `BETTER_AUTH_SECRET` once it is set.
+- An LLM key is required: `GEMINI_API_KEY` (free tier) or `ANTHROPIC_API_KEY` (paid). With the default settings the API does not start without one.
+- Keep the key in Infisical (set `TOWNSCAN_INFISICAL_PROJECT_ID` for `dev-up.sh`) or in `.env`: see [ADR 0004](docs/decisions/0004-secrets-infisical.md). The Google sign-in values go in the same place.
+- Google sign-in is optional and does not work in this setup: the only redirect URI registered with Google is `http://localhost:3500`, the dev container. To try it, start the app as in [Development](#development).
+- Never change `BETTER_AUTH_SECRET` once it is set.
 
 ### Development
 
 The API and the UI run as processes in the dev container (`.devcontainer/`); only the database is a separate container ([ADR 0023](docs/decisions/0023-dev-in-container.md)).
+
+Run `scripts/dev-up.sh` (above) once first: it creates the database password in `.env`, and `devcontainer up` stops without it.
 
 ```bash
 devcontainer up --workspace-folder .                               # on the host; or "Reopen in Container" in VS Code
@@ -59,11 +64,10 @@ TOWNSCAN_INFISICAL_PROJECT_ID=<project id> scripts/dev-start.sh watch    # on th
 
 - App: <http://localhost:3500>, API: <http://localhost:8500/api/health>. Open `localhost`, not `127.0.0.1`, to sign in.
 - `dev-start.sh` reads the secrets with the host's Infisical login and passes them only to `dev.sh`. Do not run `infisical login` inside the container.
-- The database password is in `.env`, which the first `scripts/dev-up.sh` creates.
 
 ## How it works
 
-A question goes through the API's chat: the model picks one of nine tools (counts, comparison, list, photos, map, solar panel counts, accuracy, help, refusal), and the cards are built from the tool's result.
+A question goes through the API's chat: the LLM picks one of nine tools (counts, comparison, list, photos, map, solar panel counts, accuracy, help, refusal), and the reply text and the cards are built from the tool's result.
 
 The data comes from an offline pipeline, run on demand:
 
@@ -115,7 +119,7 @@ The documents are in Japanese.
 | Document | Contents |
 |---|---|
 | [docs/spec-prototype.md](docs/spec-prototype.md) | The contract: data files, DB, API, classes, evaluation, UI ([revision log](docs/spec-history.md)) |
-| [docs/decisions/](docs/decisions/) | Decisions and reasons: data and terms (0001), direction (0002), chat LLM (0003, 0022), secrets (0004), Go API (0005), conversation history, screens and wording (0006–0013), new-building recall (0014), the move to France (0015), the extraction model (0016), solar panels (0017–0019), the first detected year (0020), rebuilt candidates (0021) |
+| [docs/decisions/](docs/decisions/) | Decisions and reasons: data and terms (0001), direction (0002), chat LLM (0003, 0022), secrets (0004), Go API (0005), conversation history, screens and wording (0006–0013), new-building recall (0014), the move to France (0015), the extraction model (0016), solar panels (0017–0019), the first detected year (0020), rebuilt candidates (0021), running in the dev container and passing secrets (0023) |
 | [CLAUDE.md](CLAUDE.md) | Rules for AI coding agents |
 
 ### Verification and records

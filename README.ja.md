@@ -18,7 +18,7 @@
 
 ## 特徴
 
-- **ツールの結果を根拠にするチャット。** カード・グラフ・地図は、ツールの結果のまま描きます。モデルはツールを選ぶだけで、返答の文はいつもコードが作ります（[ADR 0022](docs/decisions/0022-claude-chat-model.md)）。範囲外の質問は断ります。モデルは Claude Haiku 5.5 です。手元では、Gemini の無料枠でも動きます。
+- **ツールの結果を根拠にするチャット。** カード・グラフ・地図は、ツールの結果のまま描きます。LLM（Claude Haiku 5.5）はツールを選ぶだけで、返答の文はいつもコードが作ります（[ADR 0022](docs/decisions/0022-claude-chat-model.md)）。範囲外の質問は断ります。手元では、Gemini の無料枠でも動きます。
 - **候補の 3 分類。** 2024 年の写真から取り出した建物を、2014 年の写真と比べます。
   - 「2014 年は未検出」（`confirmed_new`）: 2014 年の写真では、建物を見つけていない。
   - 「建て替えの候補」（`existing_omission`）: 2014 年にも建物があり、前後の写真を見比べるモデルが「変わった」と見た（[ADR 0021](docs/decisions/0021-rebuilt-candidates.md)）。
@@ -34,7 +34,7 @@
 
 - **仕様が先:** 段階の初めに、出口条件を [docs/plan.md](docs/plan.md) に書いてから実装します。部品の間の約束は [docs/spec-prototype.md](docs/spec-prototype.md) です。
 - **決定とデータの利用条件:** 決定は 1 つずつ ADR に残します。写真・正解データ・モデルの利用条件は、使う前に確かめて記録します（[docs/decisions/](docs/decisions/)）。
-- **検証:** `scripts/verify.sh`（pipeline・loader・contract・frontend）、`scripts/test-go.sh`、モデルがどのツールを選ぶかの評価（[evals/](evals/README.md)）。
+- **検証:** `scripts/verify.sh`（pipeline・loader・contract・frontend）、`scripts/test-go.sh`、LLM がどのツールを選ぶかの評価（[evals/](evals/README.md)）。
 
 ## クイックスタート
 
@@ -46,11 +46,16 @@ scripts/dev-up.sh    # frontend をビルドして、db・api・web を起動す
 
 - 画面: <http://127.0.0.1:3510>
 - `data/` は Git に入れていない（写真は再配布しない）ので、クローンしただけでは候補は空です。実行に必要なファイルは [docs/spec-prototype.md](docs/spec-prototype.md) §4.1 にあります。
-- LLM のキーが 1 つ要ります。`GEMINI_API_KEY`（無料枠）か `ANTHROPIC_API_KEY`（有料）です（既定の設定では、どちらも無いと API が起動しません）。Google ログインは任意です。どちらも Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。この構成ではログインできません（Google に登録した戻り先が、開発コンテナの `http://localhost:3500` だけのため。[開発](#開発)）。`BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
+- LLM のキーが 1 つ要ります。`GEMINI_API_KEY`（無料枠）か `ANTHROPIC_API_KEY`（有料）です（既定の設定では、どちらも無いと API が起動しません）。
+- キーは、Infisical（`dev-up.sh` には `TOWNSCAN_INFISICAL_PROJECT_ID` を設定）か `.env` に置きます（[ADR 0004](docs/decisions/0004-secrets-infisical.md)）。Google ログインの値も同じ場所です。
+- Google ログインは任意で、この構成ではできません（Google に登録した戻り先が、開発コンテナの `http://localhost:3500` だけのため）。試すときは[開発](#開発)の形で起動します。
+- `BETTER_AUTH_SECRET` は、一度決めたら変えないでください。
 
 ### 開発
 
 API と画面は、開発コンテナ（`.devcontainer/`）の中のプロセスとして動かします。別のコンテナは DB だけです（[ADR 0023](docs/decisions/0023-dev-in-container.md)）。
+
+先に、上の `scripts/dev-up.sh` を 1 回流しておきます（DB のパスワードを `.env` に作ります。無いと `devcontainer up` が止まります）。
 
 ```bash
 devcontainer up --workspace-folder .                                     # ホストで。VS Code の「Reopen in Container」でもよい
@@ -59,11 +64,10 @@ TOWNSCAN_INFISICAL_PROJECT_ID=<プロジェクト ID> scripts/dev-start.sh watch
 
 - 画面: <http://localhost:3500>、API: <http://localhost:8500/api/health>。ログインは `localhost` で開いて試します（`127.0.0.1` では戻れません）。
 - `dev-start.sh` は、ホストの Infisical のログインで秘密を読み、`dev.sh` にだけ渡します。コンテナの中で `infisical login` はしません。
-- DB のパスワードは `.env` にあり、最初の `scripts/dev-up.sh` が作ります。
 
 ## 仕組み
 
-質問は API のチャットを通ります。モデルが 9 つのツール（件数・比較・一覧・写真・地図・太陽光パネルの数・精度・使い方・お断り）から 1 つ選び、本文とカードはツールの結果から作ります。
+質問は API のチャットを通ります。LLM が 9 つのツール（件数・比較・一覧・写真・地図・太陽光パネルの数・精度・使い方・お断り）から 1 つ選び、本文とカードはツールの結果から作ります。
 
 データは、必要なときに流すオフラインの処理で作ります。
 
@@ -115,7 +119,7 @@ flowchart LR
 | 文書 | 内容 |
 |---|---|
 | [docs/spec-prototype.md](docs/spec-prototype.md) | 契約: データのファイル・DB・API・分類・評価・画面（[改訂の記録](docs/spec-history.md)） |
-| [docs/decisions/](docs/decisions/) | 決定とその理由: データと規約（0001）、方向（0002）、チャットの LLM（0003・0022）、秘密の置き場（0004）、API を Go に（0005）、会話の履歴・画面・呼び名（0006〜0013）、新築の再現率（0014）、フランスへの移行（0015）、建物の抽出モデル（0016）、太陽光パネル（0017〜0019）、最初に見つけた年（0020）、建て替えの候補（0021） |
+| [docs/decisions/](docs/decisions/) | 決定とその理由: データと規約（0001）、方向（0002）、チャットの LLM（0003・0022）、秘密の置き場（0004）、API を Go に（0005）、会話の履歴・画面・呼び名（0006〜0013）、新築の再現率（0014）、フランスへの移行（0015）、建物の抽出モデル（0016）、太陽光パネル（0017〜0019）、最初に見つけた年（0020）、建て替えの候補（0021）、開発コンテナでの起動と秘密の渡し方（0023） |
 | [CLAUDE.md](CLAUDE.md) | AI コーディングエージェント向けの規則 |
 
 ### 検証・記録

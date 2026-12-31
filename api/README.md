@@ -37,7 +37,7 @@ TownScan の API（[ADR 0005](../docs/decisions/0005-api-in-go.md)）。土台�
 
 - `internal/httpx`: Starlette と同じ 405・307・404、`parse_qsl` と同じクエリの読み方、Pydantic と同じ検証。壊れた JSON の誤りの位置も Python と同じ（`jsonpos.go`）。ミドルウェアは、アクセスログ・panic の回復・nosniff・本文の上限・要求全体の期限 `Timeout`。
 - `internal/imaging`: 候補の外周の緯度経度 → 写真タイル（`TILES_DIR`）の切り出し・拡縮（CatmullRom）・輪郭（縁取りと実線・破線・点線）の描画 → PNG。入力の上限は、正方形・一辺 1024 以下・8 MB 以下・外周 1 万頂点以下。置き場は `os.Root` で閉じ込め、同時に作る画像は 8 枚まで。
-- `internal/chat`: 模擬モデルの規則・ツール・返答文・数字の検査 `GuardNumbers`・1 往復の `Service` と、実 LLM（`ai.go` = 共通の口と、選んだ道具の実行、`prompt.go` = 指示文、`llm_args.go`・`llm_error.go` = どちらの AI でも使う引数の整え方と失敗の種類、`claude/` = Claude の窓口、`gemini.go`・`gemini_model.go` = Gemini の窓口）。消した Python の API と同じ応答で、Python が作った期待値（golden。`testdata/golden.json.gz`。凍結したデータで、作り直す元の Python は無い）と照合する。
+- `internal/chat`: 模擬モデルの規則・ツール・返答文・数字の検査 `GuardNumbers`・1 往復の `Service` と、実 LLM（`ai.go` = 共通の口と、選んだツールの実行、`prompt.go` = 指示文、`llm_args.go`・`llm_error.go` = どちらの AI でも使う引数の整え方と失敗の種類、`claude/` = Claude の窓口、`gemini.go`・`gemini_model.go` = Gemini の窓口）。消した Python の API と同じ応答で、Python が作った期待値（golden。`testdata/golden.json.gz`。凍結したデータで、作り直す元の Python は無い）と照合する。
 - `internal/store`: `sql/schema.sql`・`auth.sql` は `pipeline/sql/`（ローダーが使う）の写しで、一致をテストで確かめる。`history.sql` は Go だけの表。会話の履歴の保存・一覧・削除は `history.go`、`statement_timeout` は `WithStatementTimeout`。
 
 標準ライブラリのほかの依存:
@@ -80,7 +80,7 @@ Python との意図した違い（応答の外から見える規則は同じ。�
 仕様は `docs/spec-prototype.md` §4.5、契約は `contract/test_chat_*.py`。模擬モデルの規則・ツール・返答文・数字の検査（結果に無い数字を返答に書かせない）は、Python と同じ応答になるよう移してある。照合の元は、`internal/chat/testdata/golden.json.gz` と `internal/httpx/testdata/jsonpos.json.gz`（どちらも Python が作った期待値。後者の作り方は `gen_jsonpos.py`）。
 
 - **実 LLM**（決まりは仕様 §2.2・§4.5、[ADR 0022](../docs/decisions/0022-claude-chat-model.md)）: `LLM_PROVIDER` は `auto`・`claude`・`gemini`・`mock`。`auto`（`compose.yaml` の既定）は、`ANTHROPIC_API_KEY` があれば Claude、無くて `GEMINI_API_KEY` があれば Gemini。Cloud Run（`K_SERVICE`）では Claude だけ。鍵が無い・形が不正なときは、模擬に落とさず、`config.Validate` が起動を止める（DB を待つ前。鍵は文に入れない）。Go の API 自体は、環境変数が無いときは模擬。
-  - LLM は道具を 1 つ選ぶだけ（1 問に 1 回の呼び出し）。結果は `Registry` が DB から作り、文は `text.go` が作る。道具の定義は `DefaultRegistry` の 1 か所。
+  - LLM はツールを 1 つ選ぶだけ（1 問に 1 回の呼び出し）。結果は `Registry` が DB から作り、文は `text.go` が作る。ツールの定義は `DefaultRegistry` の 1 か所。
   - **失敗と 502**: `*chat.LLMError` になり、`POST /api/chat` は **502** `{"error":{"code":"llm_unavailable","message":"いまは LLM が応答できません。少し待ってからもう一度お試しください"}}`。1 回の待ちは 20 秒、やり直しは 1 回、要求の全体は 27 秒（`chat.RequestDeadline`）。
   - **鍵・URL・質問や返答の本文・相手のエラー本文は、ログにも応答にも出さない。** 出すのは、失敗の種類・HTTP の状態・理由の定数と、成功したときのモデル名・トークンの数だけ。リダイレクトは追わない。
   - 接続先は**環境変数では変えられない**（鍵を別の宛先へ送る設定を、環境に持たせないため）。テストは偽のサーバーだけを使う。Claude に送る内容は `internal/chat/claude/testdata/request.json` に固定してあり、変えるときは `UPDATE_GOLDEN=1` で作り直して差を見る。
@@ -95,7 +95,7 @@ Python との意図した違い:
 - 範囲外の浮動小数（`1e999` など）を含む本文は、Python は inf として受け入れ、Go は 422（JSON decode error）。
 - 入れ子が深い本文: Python は 9992 段ほどを超えると RecursionError で 400（"There was an error parsing the body"。FastAPI 0.165 で実測）、Go は 10,000 段まで読み、超えると 422。壊れた JSON の誤りの位置を探す読み取りは、9990 段までだけ Python と同じ位置を返す（超えると Go の位置。スタックを使い切らせないため。`httpx/jsonpos.go`）。逆に、JSON としては正しいが検証に落ちる本文（例: 本文全体が入れ子の配列）が 971 段ほどを超えると、Python は 500（実測。エラーの応答を作るところで再帰の上限に当たる）、Go は 422。
 - metrics の評価ファイルの形が壊れているとき（パイプラインは、そういう形を書かない。検査担当が見つけた差）: 形によって、Python は 500・Go は 200 になる。評価が JSON の `null` のとき、`GET /api/metrics` は Python が 404、Go は 500。
-- 実 LLM: Python は、LLM に返答の文も書かせた。Go は道具を 1 つ選ばせるだけ（ADR 0022）。引数の型が合わないときは、いつも「指定が正しくありません。」の断り。`tool_calls` に返す引数は、宣言した型に直したもの。ログに残すツール名は、登録したものだけ。
+- 実 LLM: Python は、LLM に返答の文も書かせた。Go はツールを 1 つ選ばせるだけ（ADR 0022）。引数の型が合わないときは、いつも「指定が正しくありません。」の断り。`tool_calls` に返す引数は、宣言した型に直したもの。ログに残すツール名は、登録したものだけ。
 - 地区（`area_ids`）と市町村（`ward`・`wards`）を一緒に指定したとき: Python は、地区だけを数えて、表示名（`scope`）には市町村の名前を使った（1 地区の件数が、市町村全体の件数に見える）。Go は、地区の名前にする（指定された地区が、その市町村の 2 つ以上の全地区とちょうど同じときだけ、市町村の名前）。地区がその市町村に無ければ「指定の地区は、その市町村にありません。」（`no_data`）で断る。模擬モデルは、両方を一緒には指定しない。
 - LLM が書いた地区の名前: 書いたとおりの名前が無いとき、アポストロフィの字形（’ と '）とアクセント（é と e）の違いだけなら、同じ地区と見なす（Python は「見つかりません」の断り）。その違いを除くと 2 つ以上の名前に当たるときは、当てずに断る。表示する名前は、DB の名前のまま。
 - 数字の検査の強化（助数詞の無い漢数字・英語の数詞・区切った数も落とす）・要求全体の期限と DB の `statement_timeout`・正規化したあとの長さの上限（下の「数字の検査・期限・長さの上限」）。Python の API には、この 3 点が無かった。
