@@ -1,0 +1,326 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import type { MetricsResponse, Provenance } from '../../lib/api-types';
+import {
+  FEW_MATCHES,
+  GROUP_LABEL,
+  GROUP_SHORT,
+  PER_AREA_LABEL,
+  SWEEP_LABEL,
+  chosenVsRunnerUp,
+  evalYearOf,
+  getBlock,
+  getEdgeExcluded,
+  getYearCompare,
+  gridNote,
+  isNum,
+  matchBasis,
+  metricLabel,
+  metricValue,
+  sweepColumns,
+  type EdgeCount,
+  type EdgeExcluded,
+  type SplitKey,
+  type YearCompare,
+} from '../../lib/accuracy';
+import { useAreas } from '../../lib/areas-context';
+import { formatNumber } from '../../lib/format';
+import { ProvenanceBox } from '../chat/ProvenanceBox';
+
+export function cell(v: unknown): string {
+  return isNum(v) ? formatNumber(v) : '—';
+}
+
+/** 詳しい測定（開発者向け）。畳んでおく。見出しの数字・限界・出典は、これより上に出す */
+export function MetricsDetails({ m }: { m: MetricsResponse }) {
+  const { nameOf } = useAreas();
+  const groups = ['pixel', 'object'].filter((g) => getBlock(m.tune, g) || getBlock(m.holdout, g));
+  const prov = m.provenance as Partial<Provenance> | undefined;
+  const fullProv = prov && prov.source && prov.model && prov.run_id && prov.run_kind && Array.isArray(prov.photo_years);
+  const year = evalYearOf(m);
+  const yc = getYearCompare(m);
+  const stability = chosenVsRunnerUp(m);
+  const tuneBasis = matchBasis(m.tune);
+
+  return (
+    <details className="provenance accuracy-more" data-testid="accuracy-more">
+      <summary>詳しい測定を見る（開発者向け）</summary>
+      <div className="accuracy-more__body">
+          {m.reference && <ReferenceNote reference={m.reference} edge={getEdgeExcluded(m)} />}
+
+          {groups.length > 0 && (
+            <section className="panel" aria-labelledby="h-split">
+              <h2 id="h-split" className="panel__title">調整用と評価用（地区を 2 つに分けて測っています）</h2>
+              <p className="page__small">
+                倍率と閾値は<b>調整用の地区だけ</b>で選び、評価用の地区には使っていません。評価用の値が、初めて見る地区での目安です。表の数字はすべて、{year} 年の写真での値です。
+              </p>
+              {m.split && (
+                <p className="page__small">
+                  調整用: {(m.split.tune ?? []).map(nameOf).join('、') || '—'}
+                  <br />
+                  評価用: {(m.split.holdout ?? []).map(nameOf).join('、') || '—'}
+                </p>
+              )}
+              {groups.map((g) => {
+                const keys = [...new Set([...Object.keys(getBlock(m.tune, g) ?? {}), ...Object.keys(getBlock(m.holdout, g) ?? {})])];
+                return (
+                  <div key={g} className="table-block">
+                    <div className="table-scroll" role="region" aria-label={`${GROUP_LABEL[g] ?? g}（横にスクロールできます）`} tabIndex={0}>
+                      <table className="data-table">
+                        <caption>{GROUP_LABEL[g] ?? g}</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">指標</th>
+                            <th scope="col">調整用</th>
+                            <th scope="col">評価用</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {keys.map((k) => (
+                            <tr key={k}>
+                              <th scope="row">{metricLabel(k)}</th>
+                              <td>{cell(getBlock(m.tune, g)?.[k])}</td>
+                              <td>{cell(getBlock(m.holdout, g)?.[k])}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="page__small" data-testid={`note-${g}`}>
+                      {g === 'pixel'
+                        ? gridNote(m.chosen?.scale, formatNumber)
+                        : '参照・予測の物体数は、縁で外した物体を除いた数です。'}
+                    </p>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          {yc && <YearComparePanel yc={yc} />}
+
+          {(m.chosen || (m.sweep && m.sweep.length > 0)) && (
+            <section className="panel" aria-labelledby="h-chosen">
+              <h2 id="h-chosen" className="panel__title">選んだ設定</h2>
+              {m.chosen && (
+                <p className="page__p">
+                  推論の倍率 <b>{cell(m.chosen.scale)}</b>・建物とみなす確率の閾値 <b>{cell(m.chosen.threshold)}</b>
+                  {m.chosen.selected_by === 'fixed'
+                    ? '（固定の値。このアプリの写真では、確かめていません）。'
+                    : '（調整用の地区の物体単位 F1 がいちばん高かった組）。'}
+                </p>
+              )}
+              {(stability || tuneBasis) && (
+                <p className="page__small" data-testid="choice-stability">
+                  {tuneBasis && <>調整用の地区で一致した棟は {formatNumber(tuneBasis.tp)} 棟（縁を除く参照 {formatNumber(tuneBasis.nRef)} 棟中）。</>}
+                  {stability && (
+                    <>
+                      選んだ組の F1 は {formatNumber(stability.chosen)}、次に高い組は {formatNumber(stability.runnerUp)}（差 {formatNumber(stability.chosen - stability.runnerUp)}）。
+                    </>
+                  )}
+                  {tuneBasis && tuneBasis.tp < FEW_MATCHES && '一致が少ないので、この差で選んだ設定の優位は確かではありません。'}
+                </p>
+              )}
+              {m.sweep && m.sweep.length > 0 && <SweepTable sweep={m.sweep} chosen={m.chosen} year={year} />}
+            </section>
+          )}
+
+          {m.per_area && m.per_area.length > 0 && <PerAreaTable rows={m.per_area} year={year} />}
+
+          {m.notes && m.notes.length > 0 && (
+            <section className="panel" aria-labelledby="h-notes">
+              <h2 id="h-notes" className="panel__title">評価の注記</h2>
+              {/* 評価の元データ（eval.json）に付いた注記は、項目名・ファイル名・条件式がそのまま書いてある開発者向けの文。ふだんは畳み、この画面の説明は、上の文と「既知の限界」に書く */}
+              <p className="page__small">評価の元データに付いている注記です。項目名やファイル名がそのまま書いてあるので、開発者向けです。この画面の説明は、上の文と「既知の限界」にあります。</p>
+              <details className="provenance" data-testid="eval-notes">
+                <summary>注記をすべて見る（開発者向け）</summary>
+                <ul className="plain-list">
+                  {m.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              </details>
+            </section>
+          )}
+
+          {fullProv && <ProvenanceBox provenance={prov as Provenance} />}
+      </div>
+    </details>
+  );
+}
+
+function countText(c: EdgeCount): string {
+  const d = c.detail;
+  return d
+    ? `参照 ${formatNumber(c.reference)}（縁に接する ${formatNumber(d.refTouch)}・重なりで外した ${formatNumber(d.refOverlap)}）・予測 ${formatNumber(c.prediction)}（縁に接する ${formatNumber(d.predTouch)}・重なりで外した ${formatNumber(d.predOverlap)}）`
+    : `参照 ${formatNumber(c.reference)}・予測 ${formatNumber(c.prediction)}`;
+}
+
+function ReferenceNote({ reference, edge }: { reference: string; edge: EdgeExcluded }) {
+  const { holdout, tune, total, totalNumber, overlapMin } = edge;
+  return (
+    <p className="page__small" data-testid="reference-note">
+      正解（参照）: {reference}。タイルの縁に接する物体は、参照・予測の両方から外しています。
+      {overlapMin !== undefined && <>さらに、外した物体と面積の {formatNumber(overlapMin * 100)} % 以上が重なる反対側の物体も外しています。</>}
+      {holdout ? (
+        <>
+          外した数は、評価用の地区で {countText(holdout)}
+          {tune && <>、調整用の地区で {countText(tune)}</>}
+          {total && <>（12 地区の合計は 参照 {formatNumber(total.reference)}・予測 {formatNumber(total.prediction)}）</>}。
+        </>
+      ) : total ? (
+        <>外した数は、12 地区の合計で {countText(total)}です（評価用の地区だけの数は、評価ファイルにありません）。</>
+      ) : totalNumber !== undefined ? (
+        <>外した数は、12 地区の合計で {formatNumber(totalNumber)} です。</>
+      ) : null}
+    </p>
+  );
+}
+
+const YEAR_ROWS: Array<{ group: 'object' | 'pixel'; key: string }> = [
+  { group: 'object', key: 'f1' },
+  { group: 'object', key: 'precision' },
+  { group: 'object', key: 'recall' },
+  { group: 'object', key: 'tp' },
+  { group: 'pixel', key: 'iou' },
+  { group: 'pixel', key: 'precision' },
+  { group: 'pixel', key: 'recall' },
+];
+
+const YEAR_SPLITS: Array<{ key: SplitKey; label: string }> = [
+  { key: 'holdout', label: '評価用' },
+  { key: 'overall', label: '12 地区全体' },
+];
+
+/** 同じ参照・同じ設定で、評価した年と比べる年の写真の抽出を並べる（year_compare があるときだけ） */
+function YearComparePanel({ yc }: { yc: YearCompare }) {
+  const splits = YEAR_SPLITS.filter((s) => yc.base[s.key] || yc.other[s.key]);
+  const rows = YEAR_ROWS.filter((r) => splits.some((s) => metricValue(yc.base[s.key], r.group, r.key) !== undefined || metricValue(yc.other[s.key], r.group, r.key) !== undefined));
+  if (splits.length === 0 || rows.length === 0) return null;
+  const { scale, threshold } = yc.setting;
+  return (
+    <section className="panel" aria-labelledby="h-year-compare">
+      <h2 id="h-year-compare" className="panel__title">写真の年で比べる（{yc.baseYear} 年と {yc.compareYear} 年）</h2>
+      <p className="page__small">
+        {yc.baseYear} 年の調整用の地区で選んだ設定{isNum(scale) && isNum(threshold) ? `（倍率 ${formatNumber(scale)}・閾値 ${formatNumber(threshold)}）` : ''}のまま、{yc.compareYear} 年の写真でも建物を抽出し、同じ参照と比べた値です。設定の選択には使っていません。
+      </p>
+      <p className="page__small">
+        「2014 年は未検出」の候補は {yc.compareYear} 年の抽出にも依るので、こちらも見てください。参照は古いままなので、{yc.compareYear} 年の写真にだけ写る新しい建物は「余分（FP）」に数えられ、値が低く出る一因になりえます。写真の撮影条件・季節・モデルの得意不得意も混ざり、原因は分けられません。
+      </p>
+      <div className="table-scroll" role="region" aria-label="写真の年ごとの指標（横にスクロールできます）" tabIndex={0}>
+        <table className="data-table data-table--dense">
+          <caption>写真の年ごとの、建物の抽出の指標（正解の建物データに対して）</caption>
+          <thead>
+            <tr>
+              <th scope="col">指標</th>
+              {splits.flatMap((s) => [
+                <th key={`${s.key}-a`} scope="col">{s.label}・{yc.baseYear} 年の写真</th>,
+                <th key={`${s.key}-b`} scope="col">{s.label}・{yc.compareYear} 年の写真</th>,
+              ])}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={`${r.group}-${r.key}`}>
+                <th scope="row">{GROUP_SHORT[r.group]}・{metricLabel(r.key)}</th>
+                {splits.flatMap((s) => [
+                  <td key={`${s.key}-a`}>{cell(metricValue(yc.base[s.key], r.group, r.key))}</td>,
+                  <td key={`${s.key}-b`}>{cell(metricValue(yc.other[s.key], r.group, r.key))}</td>,
+                ])}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function SweepTable({ sweep, chosen, year }: { sweep: Array<Record<string, number | null | undefined>>; chosen: MetricsResponse['chosen']; year: number }) {
+  const keys = sweepColumns(sweep);
+  const label = (k: string) => SWEEP_LABEL[k] ?? k;
+  return (
+    <div className="table-scroll" role="region" aria-label="倍率と閾値ごとの調整用の指標（横にスクロールできます）" tabIndex={0}>
+      <table className="data-table data-table--dense">
+        <caption>倍率と閾値ごとの、調整用の地区での指標（{year} 年の写真。「選択」の印の行が、選んだ設定）</caption>
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="visually-hidden">選んだ組</span>
+            </th>
+            {keys.map((k) => (
+              <th key={k} scope="col">
+                {label(k)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sweep.map((r, i) => {
+            const isChosen = chosen && r.scale === chosen.scale && r.threshold === chosen.threshold;
+            return (
+              <tr key={i} className={isChosen ? 'is-chosen' : undefined} aria-current={isChosen ? 'true' : undefined}>
+                {/* 印は倍率の数字と別のセルに置く（数字に「選択」が貼り付いて読まれないように） */}
+                <td className="cell-mark">{isChosen && <span className="pill pill--mark">選択</span>}</td>
+                {keys.map((k) => (
+                  <td key={k}>{cell(r[k])}</td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PerAreaTable({ rows, year }: { rows: Array<Record<string, unknown>>; year: number }) {
+  const { nameOf } = useAreas();
+  const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  const label = (k: string) => PER_AREA_LABEL[k] ?? k.replace(/_/g, ' ');
+  const show = (k: string, v: unknown): ReactNode => {
+    if (k === 'area_id' && typeof v === 'string') {
+      const name = nameOf(v);
+      // 町名が分かるときは、町名を主にして、タイル ID を下に小さく添える（地図・チャットの地区の呼び方と、評価ファイルの ID を突き合わせられる）
+      return name === v ? v : (
+        <>
+          {name}
+          <span className="data-table__sub">{v}</span>
+        </>
+      );
+    }
+    if (k === 'split') return v === 'tune' ? '調整用' : v === 'holdout' ? '評価用' : String(v ?? '—');
+    return isNum(v) ? formatNumber(v) : v === null || v === undefined ? '—' : String(v);
+  };
+  return (
+    <section className="panel" aria-labelledby="h-per-area">
+      <h2 id="h-per-area" className="panel__title">地区ごとの値</h2>
+      <p className="page__small">
+        {year} 年の写真での値です。物体の数は、縁に接する物体（と、それと重なる反対側の物体）を除いた数です。{keys.includes('excluded_ref') && '外した数は「縁で外した…」の列にあります。'}「—」は、値が定義できないこと（縁を除いた参照の建物が無い、など）を表します。
+      </p>
+      <div className="table-scroll" role="region" aria-label="地区ごとの指標（横にスクロールできます）" tabIndex={0}>
+        <table className="data-table data-table--dense">
+          <thead>
+            <tr>
+              {keys.map((k) => (
+                <th key={k} scope="col">
+                  {label(k)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                {keys.map((k) => (
+                  <td key={k}>{show(k, r[k])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
