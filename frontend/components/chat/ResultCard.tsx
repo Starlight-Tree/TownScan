@@ -8,11 +8,11 @@ import {
   CountCard,
   DetectionImageCard,
   MapFocusCard,
-  PanelCountCard,
   RefusalCard,
   TableCard,
   UnknownResultCard,
 } from './cards';
+import { PanelCountCard } from './PanelCountCard';
 import type { ResultActions } from './types';
 
 function renderResult(result: ToolResult, actions: ResultActions, answerText: string | undefined, staleRun: boolean, chipOnly: boolean) {

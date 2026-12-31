@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext } from 'react';
 import { useAreas } from '../../lib/areas-context';
 import type {
   AccuracyResult,
@@ -9,8 +9,6 @@ import type {
   CountResult,
   DetectionImageResult,
   MapFocusResult,
-  PanelCountResult,
-  Provenance,
   RefusalResult,
   TableCell,
   TableResult,
@@ -23,132 +21,16 @@ import { candidateImagePair, withPanelFrames } from '../../lib/api';
 import { formatNumber } from '../../lib/format';
 import { ALL_FILTER, areaLabel, areaScopeIds, filterFromResults } from '../../lib/result-view';
 import { CandidateFeaturesContext } from '../../lib/candidates-context';
-import { CandidateImage, PhotoImage } from '../CandidateImage';
+import { CandidateImage } from '../CandidateImage';
 import { ClassBadge } from '../ClassBadge';
+import { CardFrame, SyntheticChip, saidInAnswer } from './card-frame';
 import { classOfCell, reasonOfCell } from './cell';
 import { MSG_STALE_BUTTON, MSG_STALE_PHOTO } from './conversation';
+import { PanelKey, PhotoCards, PhotoCredit, type PhotoItem } from './PhotoCards';
 import { ScrollHint } from './ScrollHint';
 import type { ResultActions } from './types';
 
-/**
- * 回答の本文（answerText）が、カードの中の文をすでに含んでいるか。含んでいれば、カードのほうは同じ文を出さない
- * （同じ文が本文とカードで 2 回出ないように。API の返答文は、お断りの理由や写真の説明を、そのまま本文にも入れる）
- */
-function saidInAnswer(answerText: string | undefined, text: string): boolean {
-  const t = text.trim();
-  return t !== '' && typeof answerText === 'string' && answerText.includes(t);
-}
-
-function SyntheticChip({ kind }: { kind: string }) {
-  return kind === 'synthetic' ? <span className="pill pill--warn pill--inline">合成データ</span> : null;
-}
-
-/**
- * 結果のカードの外枠と見出し（題と、合成データの印）。plain は枠を付けない。quiet は見出しを読み上げ用だけにする。
- * heading を渡さなければ、見出しは結果の題
- */
-function CardFrame({
-  result,
-  heading,
-  plain = false,
-  quiet = false,
-  children,
-}: {
-  result: { title: string; provenance: Provenance };
-  heading?: ReactNode;
-  plain?: boolean;
-  quiet?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section className={plain ? 'result-card result-card--plain' : 'result-card'} aria-label={result.title}>
-      <header className={quiet ? 'result-card__head result-card__head--quiet' : 'result-card__head'}>
-        <h3 className={quiet ? 'visually-hidden' : 'result-card__title'}>{heading ?? result.title}</h3>
-        <SyntheticChip kind={result.provenance.run_kind} />
-      </header>
-      {children}
-    </section>
-  );
-}
-
 // ---- 件数 ----
-
-/** 写真のカードで、はじめに出す件数 */
-const PHOTO_FIRST = 4;
-
-/** 写真のカード 1 枚ぶん。候補 ID は画面に出さない（読み上げの名前と写真の説明にだけ使う）。分類は回答では言わない（詳細で読める） */
-interface PhotoItem {
-  id: string;
-  place: string;
-  areaM2: string;
-}
-
-/** 写真の出典。IGN の写真は出典の記載が利用の条件（Licence Ouverte）なので、写真を出すところに添える */
-function PhotoCredit() {
-  return <p className="result-card__note">出典：IGN</p>;
-}
-
-/** 写真に重ねた水色の枠の凡例。写真を出している候補のどれかに、パネルがあるときだけ */
-function PanelKey({ ids }: { ids: string[] }) {
-  const features = useContext(CandidateFeaturesContext);
-  if (!features?.some((f) => f.properties.has_panel === true && ids.includes(f.properties.id))) return null;
-  return (
-    <p className="result-card__note frame-key">
-      <span>
-        <span className="line-key" aria-hidden="true" />
-        モデルが見つけたパネル
-      </span>
-    </p>
-  );
-}
-
-function PhotoCard({ item, actions, staleRun }: { item: PhotoItem; actions: ResultActions; staleRun: boolean }) {
-  return (
-    <li className="photo-card">
-      {!staleRun && (
-        <div className="image-pair">
-          {candidateImagePair(item.id).map((img) => (
-            <CandidateImage key={img.year} src={withPanelFrames(img).url} year={img.year} candidateId={item.id} />
-          ))}
-        </div>
-      )}
-      <button
-        type="button"
-        className="photo-card__open"
-        disabled={staleRun}
-        title={staleRun ? MSG_STALE_BUTTON : undefined}
-        onClick={() => actions.openCandidate(item.id)}
-      >
-        <span className="photo-card__place">{item.place}</span>
-        <span className="photo-card__area">{item.areaM2} m²</span>
-        <span className="visually-hidden">の詳細を開く（{item.id}）</span>
-      </button>
-    </li>
-  );
-}
-
-/** 候補を、2014 年と 2024 年の写真のカードで並べる（ほかの年は、押して開く詳細で見る） */
-function PhotoCards({ items, label, actions, staleRun = false }: { items: PhotoItem[]; label: string; actions: ResultActions; staleRun?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const shown = open ? items : items.slice(0, PHOTO_FIRST);
-  return (
-    <>
-      {staleRun && <p className="empty-note">{MSG_STALE_PHOTO}</p>}
-      <ul className="photo-grid" aria-label={label}>
-        {shown.map((item) => (
-          <PhotoCard key={item.id} item={item} actions={actions} staleRun={staleRun} />
-        ))}
-      </ul>
-      {items.length > PHOTO_FIRST && (
-        <button type="button" className="count-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? `先頭の ${PHOTO_FIRST} 件だけ表示` : `全 ${formatNumber(items.length)} 件を表示`}
-        </button>
-      )}
-      {!staleRun && <PanelKey ids={shown.map((item) => item.id)} />}
-      {!staleRun && <PhotoCredit />}
-    </>
-  );
-}
 
 // 地図は、回答の中の図（ChatPanel の renderFigure）に出る。件数のカードに、拡大ビューを開くボタンは無い
 export function CountCard({
@@ -376,96 +258,6 @@ export function DetectionImageCard({
       {!saidInAnswer(answerText, result.caption) && <p className="result-card__text">{result.caption}</p>}
       {!staleRun && <PanelKey ids={[result.candidate_id]} />}
       {!staleRun && <PhotoCredit />}
-    </CardFrame>
-  );
-}
-
-// ---- 太陽光パネルを見つけた建物の数 ----
-
-/** 地区の写真のカードで、はじめに出す数（3 列なので 2 段） */
-const AREA_PHOTO_FIRST = 6;
-
-type AreaPhoto = PanelCountResult['photos'][number];
-
-/** 地区 1 つの写真。枠は API が描く */
-function AreaPhotoImage({ photo, year, className = 'area-photo' }: { photo: AreaPhoto; year: number; className?: string }) {
-  const frames =
-    photo.buildings > 0
-      ? `パネルを見つけた建物 ${formatNumber(photo.buildings)} 棟と、パネルの形に枠を描いています`
-      : 'パネルを見つけた建物は無いので、枠はありません';
-  return <PhotoImage src={photo.url} year={year} className={className} alt={`${photo.name}の ${year} 年の写真。${frames}`} />;
-}
-
-/** 写真を押すと、その場で列の幅まで大きくなる。もう一度押すと戻る（質問は送らず、拡大ビューも開かない） */
-function AreaPhotoCard({ photo, year, staleRun }: { photo: AreaPhoto; year: number; staleRun: boolean }) {
-  const [large, setLarge] = useState(false);
-  const ref = useRef<HTMLLIElement>(null);
-  // 大きくすると行が替わるので、見えている範囲から外れたら追う
-  useEffect(() => {
-    if (large) ref.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [large]);
-  const label = (
-    <>
-      <span className="photo-card__place">{photo.name}</span>
-      <span className="photo-card__area">{formatNumber(photo.buildings)} 棟</span>
-    </>
-  );
-  if (staleRun) return <li className="photo-card photo-card--text">{label}</li>;
-  return (
-    <li ref={ref} className="photo-card" data-large={large}>
-      <AreaPhotoImage photo={photo} year={year} />
-      <button type="button" className="photo-card__open" aria-expanded={large} onClick={() => setLarge(!large)}>
-        {label}
-        <span className="visually-hidden">（写真を大きくする）</span>
-      </button>
-    </li>
-  );
-}
-
-/** 本文（API が作る）が数と注意を言うので、カードは写真と枠の説明・参考の面積・出典だけを出す */
-export function PanelCountCard({ result, staleRun = false }: { result: PanelCountResult; staleRun?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const { photos } = result;
-  if (!Array.isArray(photos)) throw new Error('壊れたパネルの結果（photos が無い）');
-  const [single] = photos;
-  // 2 地区以上を聞いて 0 棟のときは、本文だけ
-  if (!single) return <SyntheticChip kind={result.provenance.run_kind} />;
-  const shown = open ? photos : photos.slice(0, AREA_PHOTO_FIRST);
-  return (
-    <CardFrame result={result} plain quiet>
-      {staleRun && <p className="empty-note">{MSG_STALE_PHOTO}</p>}
-      {photos.length === 1 ? (
-        !staleRun && <AreaPhotoImage photo={single} year={result.photo_year} className="area-photo area-photo--single" />
-      ) : (
-        <ul className="photo-grid photo-grid--areas" aria-label="パネルを見つけた区画の写真">
-          {shown.map((photo) => (
-            <AreaPhotoCard key={photo.area_id} photo={photo} year={result.photo_year} staleRun={staleRun} />
-          ))}
-        </ul>
-      )}
-      {photos.length > AREA_PHOTO_FIRST && (
-        <button type="button" className="count-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? `先頭の ${AREA_PHOTO_FIRST} 区画だけ表示` : `全 ${formatNumber(photos.length)} 区画を表示`}
-        </button>
-      )}
-      <div className="area-notes">
-        {result.total > 0 && !staleRun && (
-          <p className="result-card__note frame-key">
-            <span>
-              <i className="key-building" aria-hidden="true" />
-              パネルを見つけた建物
-            </span>
-            <span>
-              <i className="key-panel" aria-hidden="true" />
-              モデルが見つけたパネル
-            </span>
-          </p>
-        )}
-        {result.total > 0 && (
-          <p className="result-card__note">パネルの面積は合わせて約 {formatNumber(result.panel_area_m2)} m²（参考値。正しさは未測定）</p>
-        )}
-        {!staleRun && <PhotoCredit />}
-      </div>
     </CardFrame>
   );
 }
