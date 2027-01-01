@@ -29,7 +29,7 @@ type fakeStore struct {
 
 	areaPanels *store.AreaPanels
 
-	err      error // 設定すると、すべての問い合わせがこのエラーを返す
+	err      error // 設定すると、CurrentRun のほかの、すべての問い合わせがこのエラーを返す
 	runErr   error // CurrentRun だけ
 	countErr error
 
@@ -54,7 +54,7 @@ func (f *fakeStore) CurrentRun(context.Context) (*store.Run, error) {
 	if f.runErr != nil {
 		return nil, f.runErr
 	}
-	return f.run, f.err
+	return f.run, nil
 }
 
 func (f *fakeStore) RunCounts(context.Context, string) (store.Counts, error) {
