@@ -9,8 +9,8 @@ import (
 	"townscan/api/internal/httpx"
 )
 
-// Authenticator は、/api/me がログインの確認に使うもの。*auth.Verifier が満たす。テストは偽の実装を差し込む。
-// Deps.Auth が nil なら、ログインは未設定（/api/me は 503）。
+// Authenticator は、ログインの確認に使うもの。*auth.Verifier が満たす。テストは偽の実装を差し込む。
+// Deps.Auth が nil のときの扱いは、Deps の説明にある。
 type Authenticator interface {
 	// Verify は、トークンを検証する。受け付けないときは auth.ErrInvalidToken、鍵が取れないときは auth.ErrUnavailable を返す。
 	Verify(token string) (auth.Identity, error)
@@ -20,7 +20,7 @@ var _ Authenticator = (*auth.Verifier)(nil)
 
 // ---- GET /api/me ----
 
-// me は、ログイン中の人（Bearer の JWT を検証した結果）。アカウントのロジックの受け口で、ほかの入口はログインを要求しない。DB は使わない。
+// me は、ログイン中の人（Bearer の JWT を検証した結果）。アカウントのロジックの受け口。DB は使わない。
 //
 //	設定が無い → 503（トークンの有無・形を見る前に。仕様 §4.4）
 //	Authorization が無い・Bearer でない → 401

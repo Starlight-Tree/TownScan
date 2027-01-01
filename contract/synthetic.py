@@ -2,9 +2,9 @@
 
 実データではない。area_m2・評価の値はテスト用の作り物。
 使い方:
-  python tests/synthetic.py --out DIR [--tiles DIR]   # DIR に pipeline の出力（run.json など）、--tiles に写真タイルを書く
-テスト（conftest.py）は、tests/fixtures/synthetic_run/ にコミットした写し（このスクリプトの出力）を読む。
-test_fixture_in_sync が、写しとこのスクリプトの出力が同じことを確かめる。
+  python contract/synthetic.py --out DIR [--tiles DIR]   # DIR に pipeline の出力（run.json など）、--tiles に写真タイルを書く
+契約の検査は、contract/prepare_data.py がこのスクリプトで作ったデータを読む。ローダーのテスト（pipeline/dbtests）は、fixtures/synthetic_run/ にコミットした写しを読む。
+写しとこのスクリプトの出力が同じことは、pipeline/dbtests/test_loader.py の test_committed_fixture_matches_the_generator が確かめる。
 """
 
 from __future__ import annotations

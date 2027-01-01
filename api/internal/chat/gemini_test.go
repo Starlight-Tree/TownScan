@@ -252,14 +252,6 @@ func noSecrets(t *testing.T, f *fakeGemini, label string, outputs ...string) {
 	}
 }
 
-// ---- (a) 件数の質問: functionCall → 結果 → 文 ----
-
-// ---- 数字の検査: LLM が結果に無い数字を書いた文は、安全なテンプレートに替わる ----
-
-// ---- 範囲外 → refuse の結果 ----
-
-// ---- 上限 ----
-
 // ---- 失敗: HTTP の状態・タイムアウト・壊れた応答 → *LLMError。キー・URL・本文が、エラーにもログにも無い ----
 
 func TestHTTPFailuresAreLLMErrorsWithoutTheKeyAndNeverFallBackToTheMock(t *testing.T) {
@@ -692,8 +684,6 @@ func TestMockIsStillTheDefaultAndNeverTouchesTheNetwork(t *testing.T) {
 		t.Errorf("返答 = %s", jsonOf(t, r))
 	}
 }
-
-// ---- 会話の送り方 ----
 
 // ---- 部品 ----
 

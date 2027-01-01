@@ -1,5 +1,5 @@
 -- TownScan のスキーマ（Postgres 17。拡張なし）。何度流しても同じになる形（IF NOT EXISTS）。
--- api の起動時とローダーの実行時に適用する（app/db.py の apply_schema。アドバイザリロックで同時実行を直列にする）。
+-- api の起動時（api/internal/store/schema.go）とローダーの実行時（pipeline/db.py）に適用する。アドバイザリロックで同時実行を直列にする。
 -- ログイン（Better Auth）の表は auth.sql。同じ仕組みで、このファイルのあとに、同じトランザクションで流す。
 --
 -- 仕様（docs/spec-prototype.md §4.3）からの違いは 1 点だけ: areas・candidates の主キーを (run_id, id) にした。

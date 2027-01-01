@@ -38,7 +38,7 @@ var _ Reader = (*store.Store)(nil)
 // Deps は、ハンドラーが使うもの。
 type Deps struct {
 	Store Reader
-	// /api/me のログインの確認。nil ならログインは未設定（/api/me は 503。ほかの入口は影響を受けない）。どの入口も、ログインを要求しない
+	// ログインの確認。nil ならログインは未設定で、確かめる入口（/api/me・会話の履歴・履歴に残すチャット）は 503。ほかの入口は影響を受けない
 	Auth Authenticator
 	// /api/health が返す LLM の名前（"claude"・"gemini"・"mock"）。LLMModel は、mock でないときだけ返す（鍵は持たない）
 	LLMProvider string
