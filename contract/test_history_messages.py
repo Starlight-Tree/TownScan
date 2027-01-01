@@ -52,7 +52,7 @@ def test_h_m1_reading_a_conversation_does_not_change_the_order_or_updated_at(api
     before = user.listed()
     assert [c["id"] for c in before] == [newer, older]
     assert len(user.stored(older)) == 2  # 古い方を開く
-    assert user.listed() == before  # 並びも updated_at も変わらない（開いて見るだけでは更新しない）
+    assert user.listed() == before
     assert len(user.stored(newer)) == 2
     assert user.listed() == before
 
@@ -78,7 +78,7 @@ def test_h_m2_a_malformed_id_in_the_path_is_422_naming_the_path(api, jwks, membe
     for resp in (api.get(messages_path(bad), headers=user.headers), api.request("DELETE", conversation_path(bad), headers=user.headers)):
         assert_validation_error(resp, "path", "conversation_id")
         assert_no_store(resp)
-        assert bad not in resp.text, resp  # 入力値は応答に出ない
+        assert bad not in resp.text, resp
 
 
 @pytest.mark.parametrize("bad", MALFORMED_BODY_IDS, ids=lambda v: repr(v)[:20])
@@ -89,7 +89,7 @@ def test_h_m2_a_malformed_conversation_id_in_the_chat_body_is_422_naming_the_bod
     if bad.strip():
         assert bad not in resp.text, resp
     assert "message" not in resp.json()
-    assert user.listed() == []  # 保存されない
+    assert user.listed() == []
 
 
 @pytest.mark.parametrize("cid", ["a" * 128, "A-b_9" * 25 + "xyz", "-", "_", "0"], ids=["128-chars", "128-mixed", "hyphen", "underscore", "digit"])
@@ -113,9 +113,8 @@ def test_h_m3_an_unknown_id_and_another_users_id_are_the_same_404(api, jwks, mem
     other = b.messages(cid)
     assert_not_found(unknown)
     assert_not_found(other)
-    assert other.body == unknown.body  # 本文も文字単位で同じ（存在を確かめさせない）
+    assert other.body == unknown.body  # 存在を確かめさせない
     assert other.content_type == unknown.content_type
-    # B の操作（発言の取得・削除）のあとも、A の会話は変わらない
     assert_not_found(b.delete(cid))
     assert (a.listed(), a.stored(cid)) == a_before
 
@@ -147,7 +146,7 @@ def test_h_m4_chat_does_not_get_the_header(api, jwks, member):
     user = member()
     resp = user.chat(QUESTION, new_id())
     assert resp.status == 200, resp
-    assert resp.header("cache-control") is None, resp  # POST /api/chat には付けない（既存のまま）
+    assert resp.header("cache-control") is None, resp
 
 
 # ---- H-M5: 回答を作った run ----

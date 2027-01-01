@@ -521,7 +521,6 @@ func TestClassify(t *testing.T) {
 	if classify(nil) != nil {
 		t.Error("nil は nil")
 	}
-	// 包んでも、もとのエラーを取り出せる
 	pg := &pgconn.PgError{Code: "57P01", Message: "terminating connection"}
 	var got *pgconn.PgError
 	if !errors.As(classify(pg), &got) || got != pg {

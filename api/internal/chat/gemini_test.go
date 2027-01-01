@@ -231,7 +231,6 @@ func mustAsk(t *testing.T, s *Service, text string, history ...Message) Reply {
 	return r
 }
 
-// llmErr は、エラーが *LLMError であること。
 func llmErr(t *testing.T, err error) *LLMError {
 	t.Helper()
 	var le *LLMError
@@ -667,7 +666,6 @@ func TestNewWithGeminiNeedsAKeyAndNeverShowsIt(t *testing.T) {
 	if s, err := New(d, Config{Provider: "mock"}, nil); err != nil || s.ai != nil {
 		t.Errorf("mock: %v", err)
 	}
-	// どの書き方でも、キーは出ない
 	cfg := GeminiConfig{APIKey: config.Secret(testKey), Model: testModel}
 	c, err := newGeminiClient(cfg, nil)
 	if err != nil {
@@ -684,7 +682,6 @@ func TestNewWithGeminiNeedsAKeyAndNeverShowsIt(t *testing.T) {
 	}
 }
 
-// 模擬モデルは、既定のまま、ネットワークを開かない。
 func TestMockIsStillTheDefaultAndNeverTouchesTheNetwork(t *testing.T) {
 	s, _ := newTestService(t, newFakeData())
 	if s.ai != nil {

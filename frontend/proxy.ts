@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-// 既定はホストで動かす API（compose の 127.0.0.1:8500）。コンテナでは API_URL（例 http://api:8000）で上書きする。
+// 既定は、開発コンテナの scripts/dev.sh が起動する API（127.0.0.1:8500）。コンテナでは API_URL（例 http://api:8000）で上書きする。
 const DEFAULT_API_URL = 'http://127.0.0.1:8500';
 
 /** ログイン（Better Auth）の入口。画面のサーバーの app/api/auth/[...all]/route.ts が受けるので、API へは転送しない。 */

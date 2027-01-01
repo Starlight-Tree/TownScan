@@ -92,7 +92,6 @@ func TestFormatFloatMatchesPythonRepr(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%#x: FormatFloat = %q, Python = %q", c.bits, got, c.want)
 		}
-		// Float の MarshalJSON も同じ文字列を書く
 		b, err := Marshal(Float(f))
 		if err != nil || string(b) != c.want {
 			t.Errorf("%#x: Marshal(Float) = %q, %v; 期待 %q", c.bits, b, err, c.want)

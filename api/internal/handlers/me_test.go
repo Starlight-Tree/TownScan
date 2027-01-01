@@ -125,7 +125,7 @@ func TestMeSchemeIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-// 設定が無いときは、トークンの有無・形を見る前に 503。ログインできない環境で、401（もう一度ログインを）と誤解させない。
+// ログインできない環境で、401（もう一度ログインを）と誤解させない。
 func TestMeNotConfiguredIs503BeforeLookingAtTheToken(t *testing.T) {
 	for name, header := range map[string]map[string]string{
 		"ヘッダーなし":        nil,
@@ -225,7 +225,6 @@ func TestMeUnavailableIs503WithoutLeakingDetails(t *testing.T) {
 	}
 }
 
-// ログイン中の人の確認は、DB を使わない。DB が止まっていても動く。
 func TestMeDoesNotNeedTheDatabase(t *testing.T) {
 	fake := &fakeStore{err: store.ErrUnavailable, runErr: store.ErrUnavailable}
 	mt := newMeTester(t, &fakeAuth{identity: auth.Identity{Sub: "ba_user_0000000001"}}, fake)

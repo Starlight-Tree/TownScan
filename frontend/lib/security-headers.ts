@@ -1,5 +1,5 @@
 // 画面（Next.js）が返すセキュリティヘッダー。next.config.ts の headers() から全パスに付ける。
-// 純関数にしておくのは、設定ファイルを読み込まずに、中身を vitest で確かめられるようにするため（JobNavi の lib/security-headers.ts から、必要な分だけ移した）。
+// 純関数にしておくのは、設定ファイルを読み込まずに、中身を vitest で確かめられるようにするため。
 
 export type SecurityHeader = { key: string; value: string };
 

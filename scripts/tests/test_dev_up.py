@@ -46,7 +46,6 @@ esac
 exit 0
 """
 
-# 呼ばれた引数を FAKE_LOG に残し、-hex 32（BETTER_AUTH_SECRET）と、それ以外（POSTGRES_PASSWORD）で別の値を返す
 FAKE_OPENSSL_DISTINCT = f"""#!/usr/bin/env bash
 echo "openssl $*" >> "$FAKE_LOG"
 case "$*" in
@@ -127,10 +126,10 @@ def box(tmp_path) -> Sandbox:
 def test_first_run_creates_env_with_a_random_password_and_starts(box):
     r = box.run()
     assert r.returncode == 0, r.stderr
-    # 新しい挙動: パスワードのほかに、ログインの BETTER_AUTH_SECRET（乱数）が 1 行だけ入る（GOOGLE_* は作らない）
+    # パスワードのほかに、ログインの BETTER_AUTH_SECRET（乱数）が 1 行だけ入る（GOOGLE_* は作らない）
     assert re.fullmatch(r"POSTGRES_PASSWORD=[0-9a-f]+\nBETTER_AUTH_SECRET=[0-9a-f]+\n", box.env_file.read_text())
     assert stat.S_IMODE(box.env_file.stat().st_mode) == 0o600
-    assert FAKE_PASSWORD not in r.stdout + r.stderr  # 値は表示しない
+    assert FAKE_PASSWORD not in r.stdout + r.stderr
     assert "docker compose up -d --build db api" in box.docker_calls()
 
 
@@ -145,8 +144,8 @@ def test_existing_env_is_left_alone_even_with_a_volume(box):
 def test_missing_env_with_a_leftover_db_volume_stops_before_creating_a_new_password(box):
     r = box.run(volumes="townscan_townscan-pgdata")
     assert r.returncode != 0
-    assert not box.env_file.exists()  # 新しいパスワードを作らない
-    assert not any(c.startswith("docker compose up") for c in box.docker_calls())  # 起動もしない
+    assert not box.env_file.exists()
+    assert not any(c.startswith("docker compose up") for c in box.docker_calls())
     for needle in ("townscan_townscan-pgdata", "docker compose down -v", "元の .env", "中身も消え"):
         assert needle in r.stderr, needle
     assert FAKE_PASSWORD not in r.stdout + r.stderr
@@ -166,7 +165,7 @@ def test_broken_env_message_warns_about_the_volume(box):
     r = box.run(volumes="townscan_townscan-pgdata")
     assert r.returncode != 0
     assert "POSTGRES_PASSWORD" in r.stderr and "docker compose down -v" in r.stderr
-    assert box.env_file.read_text() == "SOMETHING=else\n"  # 勝手に直さない
+    assert box.env_file.read_text() == "SOMETHING=else\n"
 
 
 def test_unhealthy_api_with_a_password_mismatch_explains_the_cause(box):
@@ -206,11 +205,10 @@ def test_first_run_adds_a_random_better_auth_secret_once_and_never_shows_it(box)
     # 32 バイトの乱数（16 進で 64 文字。Better Auth が勧める 32 文字以上）を 1 回だけ頼んでいる
     assert box.openssl_calls().count("openssl rand -hex 32") == 1
     for secret in (FAKE_PASSWORD, FAKE_AUTH_SECRET):
-        assert secret not in _outputs(box, r)  # 値は、標準出力・標準エラー・docker への引数のどこにも出さない
+        assert secret not in _outputs(box, r)
     # 利用者が自分で書く値は、作らない
     assert "GOOGLE_" not in box.env_file.read_text()
 
-    # 2 回目は何もしない（作り直さない・言わない・乱数も頼まない）
     before = box.env_file.read_text()
     r2 = box.run()
     assert r2.returncode == 0, r2.stderr
@@ -228,12 +226,11 @@ def test_an_existing_env_without_the_secret_gets_only_that_line_appended(box):
     box.distinct_openssl()
     r = box.run(volumes="townscan_townscan-pgdata")
     assert r.returncode == 0, r.stderr
-    # 元の行は 1 文字も変えず、順番もそのまま。足すのは BETTER_AUTH_SECRET の 1 行だけ
     assert box.env_file.read_text() == original + f"BETTER_AUTH_SECRET={FAKE_AUTH_SECRET}\n"
     assert stat.S_IMODE(box.env_file.stat().st_mode) == 0o600
     out = _outputs(box, r)
     for secret in (FAKE_AUTH_SECRET, GOOGLE_ID_MARKER, GOOGLE_SECRET_MARKER):
-        assert secret not in out  # Google の値は、読んだ・表示した形跡が出ない
+        assert secret not in out
     assert "docker compose up -d --build db api" in box.docker_calls()
 
 
@@ -253,11 +250,11 @@ def test_an_existing_better_auth_secret_is_never_changed(box):
     for _ in range(2):
         r = box.run(volumes="townscan_townscan-pgdata")
         assert r.returncode == 0, r.stderr
-        assert box.env_file.read_text() == original  # 全体が同じ（鍵は変わらない。行も増えない）
+        assert box.env_file.read_text() == original
         assert "BETTER_AUTH_SECRET を足しました" not in r.stdout
         for secret in (kept, FAKE_AUTH_SECRET, GOOGLE_ID_MARKER):
             assert secret not in _outputs(box, r)
-    assert box.openssl_calls() == []  # 乱数を頼みもしない
+    assert box.openssl_calls() == []
 
 
 def test_an_empty_better_auth_secret_line_stops_instead_of_adding_a_second_one(box):
@@ -267,13 +264,13 @@ def test_an_empty_better_auth_secret_line_stops_instead_of_adding_a_second_one(b
     r = box.run()
     assert r.returncode != 0
     assert "BETTER_AUTH_SECRET" in r.stderr and "空" in r.stderr
-    assert box.env_file.read_text() == original  # 勝手に直さない・足さない
+    assert box.env_file.read_text() == original
     assert not any(c.startswith("docker compose up") for c in box.docker_calls())
     assert box.openssl_calls() == []
 
 
 def test_a_broken_env_gets_no_secret_either(box):
-    # パスワードの行が無い .env は、これまでどおり直さずに止まる（BETTER_AUTH_SECRET も足さない）
+    # パスワードの行が無い .env は、直さずに止まる（BETTER_AUTH_SECRET も足さない）
     box.env_file.write_text("GOOGLE_CLIENT_ID=" + GOOGLE_ID_MARKER + "\n")
     box.distinct_openssl()
     r = box.run()
@@ -285,14 +282,14 @@ def test_a_broken_env_gets_no_secret_either(box):
 
 @pytest.mark.parametrize("openssl_body", [FAKE_OPENSSL_FAILS, FAKE_OPENSSL_EMPTY], ids=["exit-1", "empty-output"])
 def test_openssl_failure_on_the_first_run_does_not_write_an_empty_password(box, openssl_body):
-    # コマンド置換の失敗は set -e に拾われず、以前は POSTGRES_PASSWORD= の空の行が書かれて、成功と表示された
+    # コマンド置換の失敗は set -e に拾われないので、確かめずに書くと、POSTGRES_PASSWORD= の空の行が書かれて、成功と表示される
     box.broken_openssl(openssl_body)
     r = box.run()
     assert r.returncode != 0
     assert not box.env_file.exists()  # 空のパスワードの .env を作らない（次に流しても、直し方の分からない失敗になるため）
     assert "openssl" in r.stderr and "乱数" in r.stderr
     assert "== .env を作りました" not in r.stdout
-    assert not any(c.startswith("docker compose up") for c in box.docker_calls())  # 起動もしない
+    assert not any(c.startswith("docker compose up") for c in box.docker_calls())
 
 
 @pytest.mark.parametrize("openssl_body", [FAKE_OPENSSL_FAILS, FAKE_OPENSSL_EMPTY], ids=["exit-1", "empty-output"])
@@ -333,7 +330,7 @@ def test_the_end_message_explains_google_login_in_two_lines_and_prints_no_google
         assert needle in text, needle
     # ログインが動くのは BETTER_AUTH_URL と同じホスト（localhost）だけ。127.0.0.1 では、戻ったときに state の Cookie が無く失敗する
     assert "ログインを試すときは http://localhost:3510 で開く（127.0.0.1 では戻れません）" in text
-    # 画面の行は 127.0.0.1 のまま（ログイン以外の確認はそこで足りる。案内は上の 2 行に足した）
+    # 画面の行は 127.0.0.1 のまま（ログイン以外の確認はそこで足りる）
     assert "画面 : http://127.0.0.1:3510" in lines
     assert lines[start + 2].startswith("メモリー")  # 案内は 2 行だけ
     assert r.stdout.count("GOOGLE_CLIENT_ID") == 1
@@ -387,7 +384,6 @@ def test_with_the_project_id_it_starts_through_infisical_run_and_leaves_the_auth
     i = calls.index(f"{RUN_LINE} db api")
     assert calls[i + 1] == "docker compose up -d --build db api"
     assert calls.count("docker compose up -d --build db api") == 1
-    # どちらで起動したかの 1 行
     assert [line for line in r.stdout.splitlines() if line.startswith("== 秘密の置き場")] == [
         f"== 秘密の置き場: Infisical（プロジェクト {INFISICAL_PROJECT}・環境 dev）の値を infisical run で渡して起動する（.env には DB のパスワードだけ）"
     ]
@@ -400,7 +396,7 @@ def test_with_the_project_id_it_starts_through_infisical_run_and_leaves_the_auth
 def test_infisical_mode_leaves_an_existing_env_alone_even_without_or_with_an_empty_auth_secret(ibox):
     for original in (
         f"POSTGRES_PASSWORD=abc123\nGOOGLE_CLIENT_ID={GOOGLE_ID_MARKER}\n",  # BETTER_AUTH_SECRET が無い（足さない）
-        "POSTGRES_PASSWORD=abc123\nBETTER_AUTH_SECRET=\n",  # 空の行（従来は止まる。Infisical のときは .env の値を使わないので、止めない・直さない）
+        "POSTGRES_PASSWORD=abc123\nBETTER_AUTH_SECRET=\n",  # 空の行（.env で起動するときは止まる。Infisical のときは .env の値を使わないので、止めない・直さない）
     ):
         ibox.env_file.write_text(original)
         ibox.distinct_openssl()
@@ -445,7 +441,7 @@ def test_a_project_id_without_the_cli_stops_instead_of_falling_back_to_env(box, 
     r = box.run(TOWNSCAN_INFISICAL_PROJECT_ID=INFISICAL_PROJECT, PATH=f"{box.bin}:{tools}")
     assert r.returncode != 0
     assert "infisical が見つかりません" in r.stderr and "TOWNSCAN_INFISICAL_PROJECT_ID" in r.stderr
-    assert not box.env_file.exists()  # .env を作る前に止める
+    assert not box.env_file.exists()
     assert not any(c.startswith("docker compose up") for c in box.docker_calls())  # .env に黙って切り替えて起動しない
 
 
@@ -453,7 +449,7 @@ def test_a_failing_infisical_run_stops_with_a_message(ibox):
     r = ibox.run(TOWNSCAN_INFISICAL_PROJECT_ID=INFISICAL_PROJECT, FAKE_INFISICAL_FAIL="1")
     assert r.returncode != 0
     assert "infisical run" in r.stderr and "infisical login" in r.stderr
-    assert "docker compose up -d --build db api" not in ibox.docker_calls()  # 起動していない
+    assert "docker compose up -d --build db api" not in ibox.docker_calls()
     assert "healthy を待つ" not in r.stdout
 
 

@@ -55,7 +55,7 @@ export type ExpandRequest =
   | { type: 'focus'; bbox: BBox; candidateIds: string[] }
   /** 候補の一覧の回答の「地図で見る」: 一覧の候補を目立たせ、その範囲（地図の候補データの形から決める）へ寄せて、地図で開く */
   | { type: 'candidates'; ids: string[] }
-  /** 結果カードの「詳細」「詳細を開く」、図の地図の一覧: その候補を選び、地図もその候補へ寄せて、写真の比較で開く */
+  /** 結果カードの写真（「詳細を開く」）: その候補を選び、地図もその候補へ寄せて、写真の比較で開く */
   | { type: 'candidate'; id: string }
   /** 図の地図の「写真を比べる」: 地図で選んだ候補を（すでに選んでいても）、写真の比較で開く。地図は動かさない */
   | { type: 'compare'; id: string };
@@ -199,7 +199,7 @@ export function applyExpandRequest(state: AnswerView, request: ExpandRequest, ct
 
 // ---- 回答に出す表示は 1 つ ----
 
-/** 回答の中に出す図の種類。地図は MapPanel（集計の帯・一覧を含む）、グラフは AreaChartView。写真の比較は図に入れない（「詳細」で拡大ビューが開く） */
+/** 回答の中に出す図の種類。地図は MapPanel、グラフは AreaChartView。写真の比較は図に入れない（地図の「写真を比べる」か、カードの写真を押すと、拡大ビューで開く） */
 export type FigureKind = Extract<ResultView, 'map' | 'chart'>;
 
 const CANDIDATE_ID = /^c-\d+-\d+-\d+$/;

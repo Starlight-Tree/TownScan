@@ -115,7 +115,7 @@ describe('initialAnswerView（その回答をはじめて開くとき。回答�
     const s = initialAnswerView([narrow, { ...mapFocus, candidate_ids: ['c-1-2-1', 'c-3-3-1'] }], ctx);
     expect([...s.highlightIds]).toEqual(['c-1-2-1', 'c-3-3-1']);
     expect(s.mapFocus).toMatchObject({ bbox: mapFocus.bbox, ids: ['c-1-2-1', 'c-3-3-1'] });
-    // 2014 年は未検出・描き漏れが足され、地区 z18-3-3 は対象の外なので全地区へ戻る
+    // 2014 年は未検出・建て替えの候補が足され、地区 z18-3-3 は対象の外なので全地区へ戻る
     expect(s.filter.areaId).toBe('');
     expect(s.filter.classes).toEqual(new Set(['uncertain', 'confirmed_new', 'existing_omission']));
     // 複数あれば最後のもの
@@ -338,7 +338,7 @@ describe('planAnswer（回答の本文の下に出す表示は 1 つ。順位は
       expect(plan.figure).toBe('chart');
       expect(plan.switches.map((sw) => sw.label)).toEqual([`${count.title}の写真を見る`, '地図で見る']);
     }
-    // 2 位以下の地図の表示は、強調して寄せる指定で地図を開く。同じ見方のボタンは 1 つだけ
+    // 地図の表示が 1 位になり、2 位の比較は、グラフを開くボタンになる。同じ見方のボタンは 1 つだけ
     const both = planAnswer([compare, mapFocus]);
     expect([both.primary, both.figure]).toEqual([1, 'map']);
     expect(both.switches).toEqual([{ key: 'chart', kind: 'open', label: 'グラフで見る', request: { type: 'view', view: 'chart' } }]);

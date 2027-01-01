@@ -86,7 +86,6 @@ func TestDefaultOnlyCountsAndDeletesNothing(t *testing.T) {
 	if n := countRows(t, url); n != 3 {
 		t.Errorf("数えただけで消えた: %d 件", n)
 	}
-	// 既定の日数は 7
 	if _, out, _ := runCmd(t, url); !strings.Contains(out, "7 日より前") {
 		t.Errorf("既定の日数 = %s", out)
 	}
@@ -101,7 +100,6 @@ func TestApplyDeletesOnlyTheStaleConversations(t *testing.T) {
 	if n := countRows(t, url); n != 2 {
 		t.Errorf("残り = %d 件", n)
 	}
-	// 二度目は、対象が無い
 	if _, out, _ := runCmd(t, url, "--older-than-days", "7", "--apply"); !strings.Contains(out, "消しました: 会話 0 件") {
 		t.Errorf("二度目 = %s", out)
 	}

@@ -346,7 +346,7 @@ func TestEveryAnswerHasAValidShapeAndOnlyNumbersFromTheResults(t *testing.T) {
 	}
 }
 
-// 範囲外の質問は、断る（理由つき）。ツールの結果（件数など）を混ぜない。
+// ツールの結果（件数など）を混ぜない。
 func TestOutOfScopeQuestionsAreRefusedWithTheReason(t *testing.T) {
 	s, _ := newTestService(t, newFakeData())
 	cases := []struct{ q, reason string }{

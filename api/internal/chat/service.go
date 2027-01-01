@@ -1,4 +1,4 @@
-// Package chat は、チャット 1 往復: messages → ツール呼び出し → 結果 → 返答文 → 数字の検査 → 返答（backend/app/chat/ に相当）。
+// Package chat は、チャット 1 往復: messages → ツール呼び出し → 結果 → 返答文 → 数字の検査 → 返答。
 //
 // 構成（役割ごとに分けてある）:
 //   - router.go・rules.go・years.go・normalize.go・pycompat.go: 模擬モデル（質問の文から、呼ぶツールを決める規則）

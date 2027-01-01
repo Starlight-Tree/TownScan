@@ -335,7 +335,6 @@ describe('AppSidebar の会話の履歴の一覧（仕様 §7.1.1）', () => {
     await userEvent.click(screen.getByRole('button', { name: 'サイドパネルを閉じる' }));
     expect(screen.getByRole('complementary')).toHaveAttribute('data-open', 'false');
     expect(list()).toBeNull();
-    // 「新しい会話」の「＋」は、いまのまま
     expect(screen.getByRole('button', { name: '新しい会話' })).toBeInTheDocument();
     await userEvent.click(inside().getByRole('button', { name: 'サイドパネルを開く' }));
     expect(list()).not.toBeNull();

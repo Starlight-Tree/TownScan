@@ -157,7 +157,6 @@ func rankAreas(areas []store.Area, ids []string, cls string) *AreaRanking {
 	return &AreaRanking{Searched: searched, WithCandidates: len(items), Top: items[:end]}
 }
 
-// listLimit は、一覧の件数の引数。無ければ 10、あれば 1〜maxListLimit に丸める。
 func listLimit(args Args) int {
 	if args.Limit == nil {
 		return 10
@@ -267,7 +266,6 @@ func showCandidate(ctx context.Context, tc *ToolContext, args Args) (Result, err
 	}, nil
 }
 
-// focusMap の maxIDs は、地図に渡す候補 ID の上限。
 func focusMap(maxIDs int) Handler {
 	return func(ctx context.Context, tc *ToolContext, args Args) (Result, error) {
 		if args.CandidateID != "" {

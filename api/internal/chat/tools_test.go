@@ -15,12 +15,10 @@ import (
 )
 
 // ツール（tools.go・target.go・tool_candidates.go・tool_accuracy.go）の単体テスト。DB の代わりに fakeData（契約の検査と同じ 3 地区・9 候補）を使う。
-// SQL そのものは store のテストが、HTTP から見える結果は契約の検査が確かめる。ここでは、引数の検証・並び・丸め・上限・断りの文を確かめる
-// （backend/tests/test_chat.py の「ツールの登録表」の節と、ツール別の節に当たる）。
+// SQL そのものは store のテストが、HTTP から見える結果は契約の検査が確かめる。ここでは、引数の検証・並び・丸め・上限・断りの文を確かめる。
 
 func toolCtx(f *fakeData) *ToolContext { return &ToolContext{Data: f, Run: *f.run, Areas: f.areas} }
 
-// callTool は、登録表（既定）からツールを呼ぶ。エラーは、テストの失敗。
 func callTool(t *testing.T, f *fakeData, name string, args Args) Result {
 	t.Helper()
 	r, err := DefaultRegistry(0).Call(context.Background(), toolCtx(f), name, args)
@@ -194,7 +192,6 @@ func TestCountCandidates(t *testing.T) {
 	if r.Total != 0 || r.Breakdown[0].Value != 0 {
 		t.Errorf("0 件: %s", jsonOf(t, r))
 	}
-	// 内訳の合計 = total
 	for _, args := range []Args{{}, {Ward: "東区"}, {AreaIDs: []string{a1, a2}}} {
 		r := callTool(t, f, "count_candidates", args).(CountResult)
 		var sum int64
@@ -315,7 +312,6 @@ func TestCompareAreasSortsByCountThenName(t *testing.T) {
 	if names(r) != "試験町 仮想町 合成町" || r.SortKey != "confirmed_new" || r.Title != "地区ごとの比較（全地区・「2014 年は未検出」の多い順）" {
 		t.Errorf("新規出現: %s", jsonOf(t, r))
 	}
-	// 区で絞る
 	r = callTool(t, f, "compare_areas", Args{Ward: "中央区"}).(CompareResult)
 	if len(r.Items) != 2 || r.Filter.AreaIDs[0] != a1 || r.Filter.Scope != "中央区" {
 		t.Errorf("区: %s", jsonOf(t, r))
@@ -364,7 +360,6 @@ func TestShowCandidate(t *testing.T) {
 	if got := callTool(t, f2, "show_candidate", Args{AreaIDs: []string{a3}}).(DetectionImageResult).CandidateID; got != "c-226249-105760-1" {
 		t.Errorf("新規出現が無い地区 = %s", got)
 	}
-	// 該当が無い
 	wantRefusal(t, callTool(t, f2, "show_candidate", Args{AreaIDs: []string{a1}, Cls: "confirmed_new"}), "no_data", "該当する候補がありません。")
 	wantRefusal(t, callTool(t, f, "show_candidate", Args{CandidateID: "c-9-9-9"}), "no_data", "その候補は見つかりません。")
 }
@@ -416,12 +411,10 @@ func TestFocusMap(t *testing.T) {
 	if r.Title != "全地区の「2014 年は未検出」 4 件を地図で表示" || strings.Join(r.CandidateIDs, " ") != "c-226250-105759-1 c-226249-105759-2 c-226249-105760-3 c-226250-105759-3" {
 		t.Errorf("新規出現: %s", jsonOf(t, r))
 	}
-	// 候補 1 件
 	r = callTool(t, f, "focus_map", Args{CandidateID: "c-226249-105759-3"}).(MapFocusResult)
 	if r.Title != "候補 c-226249-105759-3 を地図で表示" || len(r.CandidateIDs) != 1 || r.BBox != f.cands[6].BBox {
 		t.Errorf("候補: %s", jsonOf(t, r))
 	}
-	// 地区が 1 つも無い run
 	f.areas = nil
 	wantRefusal(t, callTool(t, f, "focus_map", Args{}), "no_data", "地図に出せる地区がありません。")
 }
@@ -653,7 +646,6 @@ func TestRefuseTool(t *testing.T) {
 	for _, reason := range refusalReasons {
 		wantRefusal(t, callTool(t, f, "refuse", Args{Reason: reason, Message: "x"}), reason, "x")
 	}
-	// 提案: 無ければ既定、あればそのまま
 	if r := callTool(t, f, "refuse", Args{Reason: "out_of_scope"}).(RefusalResult); len(r.Suggestions) != 4 {
 		t.Errorf("既定の提案 = %v", r.Suggestions)
 	}
@@ -790,7 +782,6 @@ func TestCandidateToolsWithPanels(t *testing.T) {
 	if c.Title != "パネルがある候補の件数（中央区）" || c.Total != 1 || *c.BeforePanels != 6 || c.Overall != nil || c.Held != nil || c.Breakdown[2].Value != 0 {
 		t.Errorf("分類なし: %s", jsonOf(t, c))
 	}
-	// 0 件・もとの候補も 0 件
 	c = callTool(t, f, "count_candidates", Args{AreaIDs: []string{a3}, WithPanels: true}).(CountResult)
 	if c.Total != 0 || *c.BeforePanels != 3 || *c.SplitBuildings != 0 || c.Ranking != nil {
 		t.Errorf("0 件: %s", jsonOf(t, c))
@@ -840,7 +831,7 @@ func TestCandidateToolsWithPanels(t *testing.T) {
 	}
 }
 
-// 調べていない解析結果では、0 件にせず断る（地区・分類の誤りは、その前に断る）。with_panels を付けなければ、今までどおり
+// 調べていない解析結果では、0 件にせず断る（地区・分類の誤りは、その前に断る）。with_panels を付けなければ、調べた解析結果のときと同じ
 func TestWithPanelsNeedsAnExaminedRun(t *testing.T) {
 	f := newFakeData()
 	plain := jsonOf(t, callTool(t, f, "count_candidates", Args{}))

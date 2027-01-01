@@ -2,7 +2,7 @@ package chat
 
 import "testing"
 
-// 規則（語の表・正規表現）ごとに、書ける語を 1 つずつ、Python の re.IGNORECASE の search と同じ結果になるか（期待値は gen_golden.py の build_rules）。
+// 規則（語の表・正規表現）ごとに、書ける語を 1 つずつ、Python の re.IGNORECASE の search と同じ結果になるか（期待値は git 履歴 e9a6614 の gen_golden.py の build_rules）。
 // 語を 1 つずつ入れるので、規則の選択肢を 1 つ落とした書き換えも見つかる。ドット無しの i（ı・U+0131）と、点つきの大文字 İ（U+0130）は、
 // Python の re.IGNORECASE では i と同じ。Go の (?i) は違うので、文の側で i にそろえている（foldDotlessI）。
 func TestGoldenRulesMatchPythonIncludingDotlessI(t *testing.T) {

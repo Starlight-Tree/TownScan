@@ -47,7 +47,6 @@ func TestTimeoutCancelsSlowWorkAtTheDeadline(t *testing.T) {
 	}
 }
 
-// 親の期限が短ければ、それを延ばさない。ハンドラーが期限の前に返れば、何も起きない。
 func TestTimeoutDoesNotExtendAShorterParentDeadline(t *testing.T) {
 	var got time.Time
 	h := Timeout(time.Hour)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got, _ = r.Context().Deadline() }))

@@ -32,7 +32,7 @@ import type { ResultActions } from './types';
 
 // ---- 件数 ----
 
-// 地図は、回答の中の図（ChatPanel の renderFigure）に出る。件数のカードに、拡大ビューを開くボタンは無い
+// 件数の回答は、図（ChatPanel の renderFigure）を出さない。地図・グラフは、回答の下の「表示を切り替える」で開く
 export function CountCard({
   result,
   actions,
@@ -264,7 +264,6 @@ export function DetectionImageCard({
 
 // ---- 精度 ----
 
-/** 指標の値（数のときだけ。null・数でない値は null） */
 function metricValue(result: AccuracyResult, key: string): number | null {
   const v = result.metrics.find((m) => m.key === key)?.value;
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -275,7 +274,7 @@ const percent = (ratio: number) => `${Math.round(Math.min(Math.max(ratio, 0), 1)
 
 export function AccuracyCard({ result }: { result: AccuracyResult }) {
   // 専門の数字（F1・IoU など）の前に、適合率と再現率を、平易な言葉で 1 文にして出す。値は結果のものをそのまま（% に直すだけ）。
-  // どちらかが無いとき（古い評価ファイル）は、これまでどおり、指標をそのまま並べる
+  // どちらかが無いとき（古い評価ファイル）は、指標をそのまま並べる
   const precision = metricValue(result, 'holdout_object_precision');
   const recall = metricValue(result, 'holdout_object_recall');
   const plain = precision !== null && recall !== null;

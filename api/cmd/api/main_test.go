@@ -121,7 +121,6 @@ func TestHealthcheckFlag(t *testing.T) {
 	if code := run(context.Background(), []string{"-healthcheck", "-listen", addr}, envOf(nil), &out, nil); code != 1 {
 		t.Errorf("503 のときの終了コード = %d", code)
 	}
-	// 待ち受けが無い
 	srv.Close()
 	if code := run(context.Background(), []string{"-healthcheck", "-listen", addr}, envOf(nil), &out, nil); code != 1 {
 		t.Errorf("接続できないときの終了コード = %d", code)

@@ -140,7 +140,6 @@ describe('fetchAuthorized（401 は 1 回だけ取り直して送り直す）', 
 
   it('401 が返ったら、1 回だけ取り直して送り直す（新しいトークンで）', async () => {
     router.on(TOKEN, (_c, nth) => jsonResponse({ token: jwtExpiringIn(900, nth === 0 ? 'old' : 'new') }));
-    // 1 回目の送信（古いトークン）を 401 にし、2 回目（新しいトークン）を 200 にする
     router.on(API, (_call, nth) => (nth === 0 ? jsonResponse({}, 401) : jsonResponse({ conversations: [] })));
     const res = await fetchAuthorized('/api/conversations');
     expect(res.status).toBe(200);
@@ -178,7 +177,6 @@ describe('fetchAuthorized（401 は 1 回だけ取り直して送り直す）', 
       tokens.push(token);
       return jsonResponse({ token });
     });
-    // 古いトークンは 401、新しいトークンは 200
     router.on(API, (call) => (call.headers.get('authorization') === `Bearer ${tokens[0]}` ? jsonResponse({}, 401) : jsonResponse({ conversations: [] })));
     const [a, b] = await Promise.all([fetchAuthorized('/api/conversations'), fetchAuthorized('/api/conversations')]);
     expect(a.status).toBe(200);

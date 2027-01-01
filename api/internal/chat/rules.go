@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// 模擬モデルの規則（語の表・正規表現）。backend/app/chat/mock_model.py の規則と同じ語・同じ優先順位。
+// 模擬モデルの規則（語の表・正規表現）。
 // 規則は、normalize 済みの文に当てる（NFKC・小文字・空白は半角 1 つ）。
 //
 // Python の re と RE2 の違い（pycompat.go）のうち、規則ごとの書き換えは、それぞれの定義の注記に書く。
@@ -81,7 +81,6 @@ var otherPlacesRE = regexp.MustCompile(
 		`|北海道|青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|滋賀|兵庫|奈良|和歌山|鳥取|島根|岡山|山口|徳島|香川|愛媛|高知` +
 		`|アメリカ|中国|韓国|全国|県全域|県全体|市全域|市全体`)
 
-// otherPlaces は、文の中のいちばん左の「対象外の場所」を返す（無ければ ""）。
 func otherPlaces(text string) string {
 	return otherPlacesRE.FindString(text)
 }
@@ -184,7 +183,6 @@ func isIDBoundaryChar(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-'
 }
 
-// findCandidateID は、文の中の最初の候補 ID（c-<数>-<数>-<数>）。無ければ ""。
 func findCandidateID(text string) string {
 	if ms := matchesID(candidateIDRE, text); len(ms) > 0 {
 		return text[ms[0][0]:ms[0][1]]
@@ -192,7 +190,6 @@ func findCandidateID(text string) string {
 	return ""
 }
 
-// findAreaIDs は、文の中のすべての地区 ID（z<数>-<数>-<数>）。出た順。
 func findAreaIDs(text string) []string {
 	var out []string
 	for _, m := range matchesID(areaIDRE, text) {
@@ -201,7 +198,6 @@ func findAreaIDs(text string) []string {
 	return out
 }
 
-// replaceIDs は、ID の出現（matchesID）を、すべて repl に替える。
 func replaceIDs(re *regexp.Regexp, text, repl string) string {
 	var b strings.Builder
 	last := 0

@@ -85,7 +85,7 @@ func AccessLog(logf Logf) Middleware {
 	}
 }
 
-// Recover は、ハンドラーの panic を 500（{"error":{"code":"internal_error",…}}）にする（errors.py の _unexpected と同じ）。
+// Recover は、ハンドラーの panic を 500（{"error":{"code":"internal_error",…}}）にする。
 // 応答にもログにも、panic の値は入れない（出すのは型と、Go の実行時エラーの文だけ。値に入力・秘密が混ざりうるため）。
 // すでに応答を書き始めていたら、接続を切る（途中で終わった応答を、正常に見せない）。
 func Recover(logf Logf) Middleware {
@@ -123,7 +123,7 @@ func describePanic(v any) string {
 }
 
 // SecurityHeaders は、全応答に X-Content-Type-Options: nosniff を付ける（JSON を別の型として読ませない）。
-// Python の API には、この種のヘッダーを付ける仕組みが無い（main.py にミドルウェアが無い）。足したのは Go 側だけの安全側の違い。
+// Python の API には、この種のヘッダーを付ける仕組みが無い。足したのは Go 側だけの安全側の違い。
 func SecurityHeaders() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -256,7 +256,7 @@ func TestAreasEmptyIsAnEmptyArrayAndNullMunicipalityIsNull(t *testing.T) {
 	}
 }
 
-// パネルの数は、調べた解析結果だけに出す（0 でも出す）。調べていない解析結果の応答は、パネルの項目が無い今までの形のまま
+// パネルの数は、調べた解析結果だけに出す（0 でも出す）。調べていない解析結果の応答には、パネルの項目が無い
 func TestAreasShowPanelCountsOnlyWhenExamined(t *testing.T) {
 	areas := func() []store.Area {
 		return []store.Area{
@@ -325,7 +325,6 @@ func TestCandidatesPassesFiltersSortAndPaging(t *testing.T) {
 	if fake.gotList.limit != 3 {
 		t.Errorf("limit = %d", fake.gotList.limit)
 	}
-	// 上限いっぱい
 	tt.get("/api/candidates?limit=500&offset=1000000")
 	if fake.gotList.limit != 500 || fake.gotList.offset != 1_000_000 {
 		t.Errorf("上限の値 = %+v", fake.gotList)
@@ -387,7 +386,7 @@ func TestCandidatesWithPanels(t *testing.T) {
 		`{"loc":["query","cls"],"msg":"Input should be 'confirmed_new', 'existing_omission' or 'uncertain'"},`+wrong+`,`+
 		`{"loc":["query","sort"],"msg":"Input should be 'area_desc' or 'area_asc'"},{"loc":["query","limit"],"msg":"Input should be greater than or equal to 1"}]}}`)
 
-	// 調べていない解析結果では、0 件にせず断る。付けなければ、今までどおり
+	// 調べていない解析結果では、0 件にせず断る。付けなければ、断らない
 	fake = &fakeStore{run: syntheticRun()}
 	tt = newTester(t, fake)
 	tt.wantJSON(tt.get("/api/candidates?with_panels=true"), 404, jsonCT, notExaminedJSON)
@@ -407,7 +406,6 @@ func TestValidationErrorDoesNotEchoInput(t *testing.T) {
 	}
 }
 
-// 検証は run の確認より先（データが無くても、不正な引数は 422）
 func TestValidationComesBeforeNoData(t *testing.T) {
 	tt := newTester(t, &fakeStore{})
 	for _, target := range []string{"/api/candidates?limit=0", "/api/candidates.geojson?cls=x", "/api/candidates/c-1-2"} {
@@ -658,7 +656,6 @@ func TestNoDataIs503WithErrorShape(t *testing.T) {
 func TestDBUnavailableIs503AndUnexpectedIs500WithoutLeaking(t *testing.T) {
 	targets := []string{"/api/areas", "/api/candidates", "/api/candidates.geojson", "/api/metrics", "/api/candidates/c-1-2-3"}
 	for _, target := range targets {
-		// run を取れない
 		tt := newTester(t, &fakeStore{runErr: fmt.Errorf("wrap: %w", store.ErrUnavailable)})
 		tt.wantJSON(tt.get(target), 503, jsonCT, `{"error":{"code":"db_unavailable","message":"データベースに接続できません。しばらくしてから再試行してください"}}`)
 

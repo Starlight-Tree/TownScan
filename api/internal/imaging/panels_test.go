@@ -106,7 +106,7 @@ func TestRenderPanelsDrawsTheFramesInOrder(t *testing.T) {
 	}
 }
 
-// 候補の写真に重ねるパネルの枠: 縁 5 px・線 3 px で、候補の輪郭の上に描く。MultiPolygon は全部の部分。無ければ、今までと同じ画像
+// 候補の写真に重ねるパネルの枠: 縁 5 px・線 3 px で、候補の輪郭の上に描く。MultiPolygon は全部の部分。無ければ、枠を描かない
 func TestRenderDrawsThePanelOverTheOutline(t *testing.T) {
 	dir := t.TempDir()
 	writeTiles(t, dir, tileX0, tileY0)

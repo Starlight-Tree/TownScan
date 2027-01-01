@@ -547,7 +547,7 @@ func TestVerifyWhatCanBeRefusedWithoutAKeyIsStillInvalidWhenTheJWKSIsDown(t *tes
 	}
 }
 
-// 同時に来た要求は、JWKS への問い合わせを 1 回に束ねる（-race で、鍵の置き場の排他も確かめる）。
+// -race で、鍵の置き場の排他も確かめる。
 func TestVerifyConcurrentRequestsFetchTheJWKSOnce(t *testing.T) {
 	srv := newJWKSServer(t)
 	srv.setDelay(100 * time.Millisecond) // 取得の最中に、ほかの要求が来るように

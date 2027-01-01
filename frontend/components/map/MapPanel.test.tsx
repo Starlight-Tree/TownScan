@@ -71,7 +71,7 @@ function area(id: string, name: string, counts: [number, number, number]): AreaS
     counts: { confirmed_new, existing_omission, uncertain, total: confirmed_new + existing_omission + uncertain },
   };
 }
-// 中央（「建て替えの候補」）は、実際のデータと同じく 0
+// 中央（「建て替えの候補」）は 0
 const areas = [area('a', 'アサヒ地区', [4, 0, 6]), area('b', 'ノース地区', [5, 0, 4])];
 
 function feature(id: string, cls: CandidateFeature['properties']['class'], area_id: string): CandidateFeature {
@@ -261,7 +261,6 @@ describe('集計の帯（分類の件数が、そのまま表示の切り替え�
     expect(screen.getAllByRole('checkbox', { name: /2014 年は未検出/ })).toHaveLength(1);
     const stage = document.querySelector<HTMLElement>('.map-stage')!;
     expect(within(stage).queryByRole('checkbox', { name: /2014 年は未検出|建て替えの候補|未判定/ })).not.toBeInTheDocument();
-    // 「表示する分類」は 1 つのグループで、集計の帯の中にある
     const group = screen.getByRole('group', { name: '表示する分類（色・線・形で区別）' });
     expect(screen.getByRole('group', { name: '件数の集計' })).toContainElement(group);
   });
@@ -279,7 +278,7 @@ describe('集計の帯（分類の件数が、そのまま表示の切り替え�
     expect(screen.getByRole('checkbox', { name: /2014 年は未検出/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /建て替えの候補/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /未判定/ })).toBeChecked();
-    // 分類の全文（旧写真に無い、など）は、ラベルの title に残す
+    // 分類の全文は、ラベルの title に残す
     expect(items[0]!.querySelector('label')).toHaveAttribute('title', '2014 年は未検出');
   });
 
@@ -364,7 +363,6 @@ describe('地区を選んだときの件数と絞り込み', () => {
     const next = onFilterChange.mock.calls.at(-1)![0] as MapFilter;
     expect(next.areaId).toBe('b');
     expect([...next.classes]).toEqual(['confirmed_new', 'existing_omission']);
-    // 地図・集計の帯にも、その地区のまま反映される
     expect(screen.getByRole('group', { name: '件数の集計' })).toHaveTextContent('対象ノース地区');
   });
 });
@@ -481,7 +479,6 @@ describe('選択中の候補のカード（印・形を選んでも地図に留�
     expect(host.parentElement).toBe(stage);
     expect(host.compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(host).not.toContainElement(group());
-    // 地図の外（パネルの直下の帯）には、カードを置かない
     expect(document.querySelector('.map-panel > .map-selected')).toBeNull();
   });
 
@@ -947,7 +944,6 @@ describe('回答の中の図として使う（inline）と、2 つの地図パ�
     expect(selects).toHaveLength(2);
     expect(selects[0]!.id).not.toBe('');
     expect(selects[0]!.id).not.toBe(selects[1]!.id);
-    // 文書全体で、id が 1 つも重ならない
     const ids = [...document.querySelectorAll('[id]')].map((el) => el.id);
     expect(new Set(ids).size).toBe(ids.length);
     // それぞれのラベル（「地区」）が、同じパネルの選択を指す

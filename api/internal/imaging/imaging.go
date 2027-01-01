@@ -1,4 +1,4 @@
-// Package imaging は、検出画像（GET /api/candidates/{id}/image）を作る。backend/app/imaging.py（Pillow）の Go 版。
+// Package imaging は、検出画像（GET /api/candidates/{id}/image）を作る。
 //
 // IGN の z18 タイル（256x256）から、候補の外接矩形＋余白（約 20 m）の正方形を切り出して size x size に拡大し、
 // 候補の外周を分類ごとの色・線種（実線＞破線＞点線）で描いた PNG を返す。向きは北が上。
@@ -39,13 +39,13 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// 切り出しの決まり（backend/app/imaging.py と同じ値）
+// 切り出しの決まり
 const (
 	// TileZ は、写真タイルの拡大レベル（IGN の z18。パリ近郊で 1 画素 約 0.4 m）
 	TileZ = 18
 	// MarginM は、候補の外接矩形に足す余白（m）
 	MarginM = 20.0
-	// MinSidePx は、小さい候補でも周囲が分かるように、切り出しの一辺の下限（256 画素のタイルでの値。z18 で約 19 m）
+	// MinSidePx は、小さい候補でも周囲が分かるように、切り出しの一辺の下限（256 画素のタイルでの値。パリ近郊の z18 で約 13 m）
 	MinSidePx = 32
 	// MinSize・MaxSize・DefaultSize は、応答の画像の一辺（画素）
 	MinSize     = 64
@@ -92,7 +92,7 @@ const (
 	defaultMaxConcurrent = 8
 )
 
-// 理由の文（応答の message に入る。Python の TileUnavailable と同じ文。パス・環境の詳細を含めない）
+// 理由の文（応答の message に入る。パス・環境の詳細を含めない）
 const (
 	reasonYear       = "対応していない年です"
 	reasonTileNumber = "タイル番号が不正です"

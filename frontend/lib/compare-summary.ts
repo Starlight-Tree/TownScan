@@ -44,7 +44,6 @@ export function compareSummary(result: CompareResult, answerText?: string): Comp
       uncertain: finite(counts.uncertain),
     } satisfies Record<CandidateClass, number>;
     const classSum = byClass.confirmed_new + byClass.existing_omission + byClass.uncertain;
-    // 合計が結果にあればそれを使う。無ければ 3 分類の和
     const total = typeof counts.total === 'number' && Number.isFinite(counts.total) ? counts.total : classSum;
     const name = typeof item.name === 'string' && item.name !== '' ? item.name : String(item.area_id);
     return { name, byClass, total };

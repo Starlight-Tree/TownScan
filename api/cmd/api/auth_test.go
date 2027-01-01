@@ -112,7 +112,6 @@ func TestBuildHandlerServesMeWithARealVerifier(t *testing.T) {
 		t.Errorf("JWKS の取得 = %d 回（鍵は覚えているはず）", n)
 	}
 
-	// 別の発行元のトークンは 401
 	rec = getWith(t, h, "/api/me", "Bearer "+web.token(t, "http://evil.example"))
 	if rec.Code != 401 || rec.Header().Get("WWW-Authenticate") != "Bearer" {
 		t.Errorf("別の iss: %d %s", rec.Code, rec.Body.String())
@@ -127,7 +126,7 @@ func TestBuildHandlerServesMeWithARealVerifier(t *testing.T) {
 	}
 }
 
-// ログインの設定が無い・不正なときは、/api/me だけが 503。api は起動でき、JWKS を取りに行かない。
+// ログインの設定が無い・不正なときは、/api/me が 503。api は起動でき、JWKS を取りに行かない。
 func TestBuildHandlerWithoutAuthConfigurationAnswers503OnlyOnMe(t *testing.T) {
 	web := newFakeWeb(t)
 	for name, env := range map[string]map[string]string{

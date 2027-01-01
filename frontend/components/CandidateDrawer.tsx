@@ -26,7 +26,7 @@ interface Props {
 
 /**
  * 候補の詳細。拡大ビューの「写真の比較」の中に収まる、流れの中の部品（地図に重ならない）。
- * 年ごとの写真の切り出し、モデルが最初に見つけた年、分類の説明、根拠の数字。重なりの表示（ドロワー）をやめたが、名前は変えない（差分を小さく保つ）
+ * 年ごとの写真の切り出し、モデルが最初に見つけた年、分類の説明、根拠の数字。
  */
 export function CandidateDrawer({ candidateId, onShowOnMap, onLoaded, autoFocus = true, focusNonce = 0 }: Props) {
   const rootRef = useRef<HTMLElement>(null);

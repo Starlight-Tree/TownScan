@@ -42,8 +42,8 @@ const (
 	// DefaultMinAttempt は、残りの期限がこれより短いときは、新しい呼び出し・再試行を始めない（通常の応答は約 2 秒、遅くて 20 秒前後）。
 	DefaultMinAttempt = 5 * time.Second
 
-	maxRetries        = 1        // 1 回の要求あたりの再試行の上限（往復ごとではない）
-	maxResponseBytes  = 2 << 20  // 応答の本文の上限
+	maxRetries        = 1 // 1 回の要求あたりの再試行の上限（往復ごとではない）
+	maxResponseBytes  = 2 << 20
 	maxErrorBodyBytes = 64 << 10 // エラーの本文は、理由の定数を取るために、これだけ読む
 )
 
@@ -147,14 +147,13 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 func (c *geminiClient) String() string   { return fmt.Sprintf("GeminiClient(model=%q)", c.model) }
 func (c *geminiClient) GoString() string { return c.String() }
 
-// budget は、チャット 1 回の要求が使える、再試行の残りと全体の期限。往復をまたいで 1 つを共有する
-// （再試行は往復ごとではなく要求ごとに 1 回。期限は、往復・ツールの実行・待ちを全部含む）。
+// budget は、チャット 1 回の要求が使える、再試行の残りと全体の期限（再試行は要求ごとに 1 回。期限は、やり直しの待ちも含む）。
 type budget struct {
 	endsAt      time.Time
 	retriesLeft int
 }
 
-// newBudget は、チャット 1 回の要求の始めに 1 つ作り、その要求の generate すべてに渡す。親の ctx に期限があれば、それを超えない。
+// newBudget は、チャット 1 回の要求に 1 つ作り、generate に渡す。親の ctx に期限があれば、それを超えない。
 func (c *geminiClient) newBudget(ctx context.Context) *budget {
 	ends := c.now().Add(c.deadline)
 	if d, ok := ctx.Deadline(); ok && d.Before(ends) {

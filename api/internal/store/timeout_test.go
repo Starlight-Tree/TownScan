@@ -69,7 +69,6 @@ func TestNoStatementTimeoutUnlessAsked(t *testing.T) {
 	}
 }
 
-// 接続文字列（DATABASE_URL）に statement_timeout があれば、そちらを優先する。
 func TestStatementTimeoutInTheConnectionStringWins(t *testing.T) {
 	url := testdb.URL(t)
 	sep := "?"
@@ -101,7 +100,6 @@ func TestStatementTimeoutCancelsALongStatement(t *testing.T) {
 	if err := s.pool.QueryRow(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
 		t.Errorf("取り消しのあと: %v", err)
 	}
-	// 短い文は、影響を受けない
 	if _, err := s.pool.Exec(ctx, "SELECT pg_sleep(0.05)"); err != nil {
 		t.Errorf("短い文: %v", err)
 	}

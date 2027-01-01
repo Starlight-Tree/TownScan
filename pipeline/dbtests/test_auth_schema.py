@@ -163,7 +163,7 @@ def test_existing_volume_without_auth_tables_gets_them_and_keeps_its_data(scratc
     scratch.execute(SCHEMA_PATH.read_text(encoding="utf-8"))
     assert not [t for t in table_names(scratch) if t.startswith("auth_")]
     scratch.execute("INSERT INTO runs (run_id, kind, created_at) VALUES ('keep-me', 'real', now())")
-    apply_schema(scratch)  # api の起動で流れる処理
+    apply_schema(scratch)  # ローダーの実行で流れる処理
     assert sorted(t for t in table_names(scratch) if t.startswith("auth_")) == AUTH_TABLES
     assert scratch.execute("SELECT run_id FROM runs").fetchall() == [("keep-me",)]
 
@@ -213,7 +213,6 @@ def test_a_sql_error_stops_and_leaves_nothing_behind(scratch_url, tmp_path, monk
     bad.write_text("CREATE TABLE auth_half_done (id text);\nTHIS IS NOT SQL;\n", encoding="utf-8")
     monkeypatch.setattr(db, "SCHEMA_PATHS", (SCHEMA_PATH, bad))
     with psycopg.connect(scratch_url, autocommit=True) as c:
-        # SQL の誤りは、そのまま出て止まる
         with pytest.raises(psycopg.errors.SyntaxError):
             apply_schema(c)
         # 1 つのトランザクションなので、途中まで作った表も、schema.sql の表も残らない

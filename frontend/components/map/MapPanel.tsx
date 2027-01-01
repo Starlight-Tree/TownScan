@@ -159,7 +159,7 @@ export function MapPanel(props: Props) {
     if (id === MULTI_AREA_VALUE) return;
     const next = selectAreaIn(filter, id);
     changeFilter(next);
-    // 詳細は地図に重ならず、拡大ビューの別の画面に出る。右端をあける必要は無い。「すべて」へ戻したときは、全地区が収まる範囲へ
+    // 「すべて」へ戻したときは、全地区が収まる範囲へ
     fitTo(areaScopeIds(next));
   };
 

@@ -16,7 +16,7 @@ GET_PATHS = ["/api/health", "/api/areas", "/api/candidates", "/api/candidates.ge
 
 @pytest.mark.variant("main")
 def test_other_endpoints_do_not_fetch_the_jwks(api, jwks):
-    # 鍵を取りに行くのは /api/me だけ。この検査は、JWKS が一度も取られる前に流れる必要がある（このファイルの先頭。
+    # 鍵を取りに行くのは、/api/me と、会話の履歴（conversation_id つきの chat を含む）だけ。この検査は、JWKS が一度も取られる前に流れる必要がある（このファイルの先頭。
     # test_me.py より前に並ぶ。-k で絞っても、先に /api/me を呼ばなければ成り立つ）
     assert jwks.hits == [], "この検査の前に、JWKS が取られています（/api/me を先に流していませんか）"
     for path in GET_PATHS:

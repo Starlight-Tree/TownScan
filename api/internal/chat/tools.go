@@ -12,7 +12,7 @@ import (
 	"townscan/api/internal/store"
 )
 
-// チャットのツール: 登録表（Registry）と、組み込みのツール。backend/app/chat/tools.py と同じ。
+// チャットのツール: 登録表（Registry）と、組み込みのツール。
 //
 // ツールは「名前・説明・引数の定義・ハンドラー」を持つ。後から衛星の道具を足すときは、Registry.Register を 1 回呼ぶだけ
 // （模擬モデルの規則と、結果の文章化 Render を足す）。

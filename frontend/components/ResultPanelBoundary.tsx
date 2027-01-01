@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 
 interface Props {
-  /** 結果領域の画面の名前（「地図」「グラフ」「写真の比較」） */
+  /** 結果領域の画面の名前（「地図」「グラフ」「画像」） */
   name: string;
   children: ReactNode;
 }

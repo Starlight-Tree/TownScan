@@ -6,7 +6,7 @@ import (
 	"townscan/api/internal/store"
 )
 
-// ツールの結果（仕様 §4.5 の ToolResult）。JSON のキーの名前・並びは、Python の dict と同じ（frontend/lib/types.ts の型）。
+// ツールの結果（仕様 §4.5 の ToolResult）。JSON のキーの名前・並びは、Python の dict と同じ（frontend/lib/api-types.ts の型）。
 // 結果の値（件数・面積・座標）は、DB の値のまま。数字を LLM に書かせない。
 
 // Result は、ツールの結果 1 件。下の型のどれか（新しいツールを足すときは、新しい型を足して、Render に文章化を足す）。
@@ -57,7 +57,7 @@ type AreaCount struct {
 	Count int64  `json:"count"`
 }
 
-// AreaRanking は、件数の多い地区（返答のまとめに使う）。順位はコードで決め、LLM には書き写させる。
+// AreaRanking は、件数の多い地区（返答のまとめに使う）。順位はコードで決める。
 type AreaRanking struct {
 	Searched       int         `json:"areas_searched"`
 	WithCandidates int         `json:"areas_with_candidates"`
@@ -230,7 +230,6 @@ const topicOther = "other"
 // topicSuggestions は、パネルの話題の断りに添える聞き方の例（ほかの話題は defaultSuggestions）。
 var topicSuggestions = []string{"太陽光パネルのある建物は何棟？", "候補は何件ありますか？"}
 
-// topicArgs は、topic の断りの引数。知らない topic は ok=false。
 func topicArgs(topic string) (args Args, ok bool) {
 	t, ok := refusalTopics[topic]
 	return Args{Reason: t.reason, Topic: topic}, ok
@@ -265,7 +264,6 @@ var heldLabels = map[string]string{
 	"edge":      "端のため未判定",
 }
 
-// candidateLabel は、候補 1 件の呼び名。未判定で理由が分かるときは、理由の呼び名。
 func candidateLabel(class, reason string) string {
 	if class == store.ClassUncertain {
 		if label, ok := heldLabels[reason]; ok {

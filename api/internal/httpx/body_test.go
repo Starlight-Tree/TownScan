@@ -45,7 +45,6 @@ func TestReadJSONBodyKinds(t *testing.T) {
 			t.Errorf("%s: kind=%v err=%v, 期待 %v", c.name, b.Kind, e, c.kind)
 		}
 	}
-	// 本文の無いリクエスト（r.Body が nil）
 	r := httptest.NewRequest(http.MethodPost, "/x", nil)
 	r.Body = nil
 	if b, e := ReadJSONBody(r); e != nil || b.Kind != BodyMissing {
@@ -105,14 +104,12 @@ type brokenReader struct{ err error }
 func (b brokenReader) Read([]byte) (int, error) { return 0, b.err }
 
 func TestReadJSONBodyReadFailures(t *testing.T) {
-	// 上限を超えた: 413
 	w := httptest.NewRecorder()
 	r := bodyReq(strings.Repeat("a", 100), "application/json")
 	r.Body = http.MaxBytesReader(w, r.Body, 10)
 	if _, e := ReadJSONBody(r); e == nil || e.Status != 413 || e.Code != "payload_too_large" {
 		t.Errorf("上限超え: %+v", e)
 	}
-	// 途中で切れた・読めなかった: 400
 	r = bodyReq("", "application/json")
 	r.Body = io.NopCloser(brokenReader{errors.New("connection reset")})
 	if _, e := ReadJSONBody(r); e == nil || e.Status != 400 || strings.Contains(e.Message, "connection reset") {

@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 
-/** 候補の切り出し画像 1 枚 */
 export function CandidateImage({ src, year, candidateId }: { src: string; year: number; candidateId: string }) {
   return <PhotoImage src={src} year={year} alt={`${year} 年の写真の切り出し。候補 ${candidateId} の輪郭を描いています`} />;
 }

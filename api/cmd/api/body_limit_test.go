@@ -60,7 +60,6 @@ func TestRequestBodyLimitIsFourMiB(t *testing.T) {
 	h, c := chatHandler(t)
 	for _, chunked := range []bool{false, true} {
 		how := map[bool]string{false: "長さを申告", true: "申告なし"}[chunked]
-		// ちょうど 4 MiB は通る
 		body := padded(bodyLimit)
 		if len(body) != bodyLimit {
 			t.Fatalf("テストの本文が %d バイト", len(body))
@@ -69,7 +68,7 @@ func TestRequestBodyLimitIsFourMiB(t *testing.T) {
 		if rec := postChat(h, body, chunked); rec.Code != 200 || len(c.got) != 1 {
 			t.Errorf("%s・ちょうど 4 MiB: %d（渡した件数 %d）%.200s", how, rec.Code, len(c.got), rec.Body)
 		}
-		// 1 バイト超えたら 413（Go だけの上限。Python には無い）
+		// Go だけの上限（Python には無い）
 		c.got = nil
 		rec := postChat(h, padded(bodyLimit+1), chunked)
 		if rec.Code != 413 || !strings.Contains(rec.Body.String(), `"code":"payload_too_large"`) || c.got != nil {

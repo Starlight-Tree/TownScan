@@ -19,7 +19,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // このテストが作った一時ディレクトリだけを消す
   rmSync(root, { recursive: true, force: true });
 });
 

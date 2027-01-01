@@ -10,7 +10,6 @@ export function fakeJwt(exp: number, tag = 'a'): string {
   return `${b64url({ alg: 'ES256' })}.${b64url({ exp, tag })}.signature`;
 }
 
-/** いまから seconds 秒後に切れる偽の JWT */
 export function jwtExpiringIn(seconds: number, tag = 'a'): string {
   return fakeJwt(Math.floor(Date.now() / 1000) + seconds, tag);
 }

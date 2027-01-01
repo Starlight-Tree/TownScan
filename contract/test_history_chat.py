@@ -39,10 +39,10 @@ def test_h_c1_the_same_id_appends_to_the_same_conversation_in_order(api, jwks, m
         answer = user.say(q, cid, history=history)
         answers.append(answer)
         history = [*history, user_message(q), assistant_message(answer["content"])]
-    assert user.listed_ids() == [cid]  # 同じ会話に追記（一覧は 1 件）
+    assert user.listed_ids() == [cid]
     stored = user.stored(cid)
     assert len(stored) == 8
-    assert [m["content"] for m in stored[0::2]] == questions  # 順は seq どおり（質問が順に並ぶ）
+    assert [m["content"] for m in stored[0::2]] == questions
     for message, answer in zip(stored[1::2], answers):
         assert message["role"] == "assistant" and message["content"] == answer["content"]
 
@@ -56,10 +56,8 @@ def test_h_c2_two_users_with_the_same_conversation_id_have_separate_conversation
     a_before = (a.listed(), a.stored(cid))
     b.say("仮想町の写真を見せて", cid)
     b.say("では試験町は？", cid)
-    # B の送信で、A の会話は変わらない
     assert (a.listed(), a.stored(cid)) == a_before
     assert [m["content"] for m in a.stored(cid) if m["role"] == "user"] == ["合成町の新規出現は何件？"]
-    # 互いの発言が見えない
     assert [m["content"] for m in b.stored(cid) if m["role"] == "user"] == ["仮想町の写真を見せて", "では試験町は？"]
     assert a.listed_ids() == [cid] and b.listed_ids() == [cid]
 
@@ -88,7 +86,7 @@ def test_h_c3_a_failed_round_trip_is_not_saved(api, jwks, member, make_messages)
         resp = user.chat_raw({"messages": make_messages(), "conversation_id": cid})
         assert_error(resp, 422, "validation_error", LAST_MESSAGE_RULE)
         assert_not_answered(resp)
-    assert (user.listed(), user.stored(kept)) == before  # 一覧・発言の数が変わらない（updated_at も）
+    assert (user.listed(), user.stored(kept)) == before  # updated_at も変わらない
     assert_not_found(user.messages(fresh))
 
 
@@ -101,7 +99,6 @@ def test_h_c4_a_question_of_2000_characters_is_saved_as_it_is_and_2001_is_reject
     user.say(text, cid)
     stored = user.stored(cid)
     assert stored[0] == user_message(text), "保存した質問が、送った文字列と違います"
-    # 2001 文字は 422（既存）で、保存されない
     over = new_id()
     resp = user.chat("あ" * 2001, over)
     assert_validation_error(resp, "body")
@@ -122,12 +119,10 @@ def test_h_c5_a_conversation_of_500_messages_does_not_take_more(api, jwks, membe
         resp = user.chat("候補は何件？", cid)
         assert resp.status == 200, resp
     assert len(user.stored(cid)) == MAX_STORED_MESSAGES
-    # 続きは 422 conversation_full。回答は無く、保存は増えない
     resp = user.chat("候補は何件？", cid)
     assert_error(resp, 422, "conversation_full", CONVERSATION_FULL_MESSAGE)
     assert_not_answered(resp)
     assert len(user.stored(cid)) == MAX_STORED_MESSAGES
-    # 別の会話は影響を受けない
     other = new_id()
     user.say("候補は何件？", other)
     assert len(user.stored(other)) == 2
@@ -136,7 +131,6 @@ def test_h_c5_a_conversation_of_500_messages_does_not_take_more(api, jwks, membe
 
 # ---- H-C6: 結果の往復 ----
 
-# 件数・表・比較・地図・検出画像・精度・パネルの数・断りの 8 種類の結果
 RESULT_QUESTIONS = [
     ("新規出現の候補は何件ありますか？", "count"),
     ("上位2件の一覧", "table"),
@@ -157,7 +151,7 @@ def test_h_c6_every_kind_of_result_comes_back_with_the_same_values(api, jwks, me
         answer = user.say(question, cid)
         assert [r["type"] for r in answer["results"]][0] == kind, (question, answer["results"])
         answers.append(answer)
-    assert {r["type"] for a in answers for r in a["results"]} == RESULT_TYPES  # すべての種類を含む
+    assert {r["type"] for a in answers for r in a["results"]} == RESULT_TYPES
     stored = user.stored(cid)
     assert len(stored) == 2 * len(RESULT_QUESTIONS)
     for message, answer in zip(stored[1::2], answers):

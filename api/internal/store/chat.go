@@ -10,7 +10,7 @@ import (
 	"townscan/api/internal/pyjson"
 )
 
-// チャットのツールが使う問い合わせ（backend/app/queries.py の count_by_class・candidate_ids・area_union_bbox）と、
+// チャットのツールが使う問い合わせと、
 // チャットの結果に付ける出どころ。SQL は、store.go と同じく、値を必ずパラメータ（$1…）で渡す。
 
 // ClassCounts は、分類ごとの候補数。

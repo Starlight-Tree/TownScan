@@ -6,7 +6,6 @@ import { detectionImage } from '../../tests/fixtures';
 const user = (content: string, failed = false): ChatEntry => ({ id: `u-${content}`, role: 'user', content, ...(failed ? { failed } : {}) });
 const bot = (content: string): ChatEntry => ({ id: `a-${content}`, role: 'assistant', content });
 
-/** user / assistant を交互に n 往復ぶん */
 function turns(n: number): ChatEntry[] {
   return Array.from({ length: n }, (_, i) => [user(`q${i + 1}`), bot(`a${i + 1}`)]).flat();
 }
@@ -57,7 +56,6 @@ describe('buildRequestMessages', () => {
     const text = out[1]!.content;
     expect(Array.from(text)).toHaveLength(MAX_CONTENT_LENGTH);
     expect(text).toBe('😀'.repeat(MAX_CONTENT_LENGTH));
-    // 短い本文はそのまま
     expect(out[0]!.content).toBe('q');
   });
 });

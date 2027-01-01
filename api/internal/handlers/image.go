@@ -13,7 +13,6 @@ import (
 	"townscan/api/internal/store"
 )
 
-// 検出画像の引数の検証（year は imaging.Years のどれか、size は 64〜1024）
 var (
 	yearLiteral = photoYearLiteral()
 	sizeRange   = httpx.IntRange{Ge: imaging.MinSize, Le: imaging.MaxSize}
@@ -33,14 +32,12 @@ type imageAPI struct {
 	renderer *imaging.Renderer
 }
 
-// registerImage は、写真のルート（候補の切り出しと、地区のパネル）を足す。
 func (a *api) registerImage(rt *httpx.Router) {
 	h := &imageAPI{api: a, renderer: imaging.NewRenderer(a.d.TilesDir)}
 	rt.Handle(http.MethodGet, "/api/candidates/{candidate_id}/image", h.get)
 	rt.Handle(http.MethodGet, "/api/areas/{area_id}/panels/image", h.panels)
 }
 
-// imageSize は、size の検証（無ければ既定の大きさ）。
 func imageSize(q httpx.Query, errs *httpx.Errors) int {
 	v, ok := q.Get("size")
 	if !ok {
@@ -53,7 +50,6 @@ func imageSize(q httpx.Query, errs *httpx.Errors) int {
 	return int(n)
 }
 
-// writePNG は、作った画像を書く。
 func writePNG(w http.ResponseWriter, png []byte) {
 	hd := w.Header()
 	hd.Set("Content-Type", "image/png")

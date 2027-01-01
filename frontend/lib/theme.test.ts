@@ -177,7 +177,7 @@ describe('globals.css のダークの値（2 か所と、直書きの色）', ()
     const used = [...new Set([...body.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1] as string))];
     expect(used.length).toBeGreaterThan(20);
     expect(used.filter((name) => !defined.has(name) && !external.has(name))).toEqual([]);
-    // 旧 TownScan の変数は、定義も残さない（--brand 系は --primary、--soft は --surface-muted、--border-strong は --input-border に置き換えた）
+    // 旧 TownScan の変数は、定義も残さない
     for (const old of ['--brand', '--brand-dark', '--brand-soft', '--soft', '--border-strong', '--new', '--omit', '--unc']) expect(defined.has(old), old).toBe(false);
   });
 });

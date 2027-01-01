@@ -130,7 +130,7 @@ func TestSaveTurnWithoutTheUserRowSavesNothingAndSaysSo(t *testing.T) {
 	}
 }
 
-// 他の外部キー違反（conversations_user_fk 以外）を、利用者の行が無いこととは取り違えない。
+// 他の制約違反（conversations_user_fk 以外）を、利用者の行が無いこととは取り違えない。
 func TestOtherConstraintFailuresAreNotReportedAsAMissingUser(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -221,7 +221,7 @@ func TestSavingKeepsAtMostFiftyConversationsPerUserAndDropsTheOldest(t *testing.
 	if other, _ := s.ListConversations(ctx, "user-0002"); len(other) != 1 {
 		t.Errorf("別の人の会話 = %d 件", len(other))
 	}
-	// 古い会話に追記すると、その会話は先頭になり、代わりに別の古い会話が消える
+	// 古い会話に追記すると、その会話は先頭になる（件数は増えないので、ほかの会話は消えない）
 	if err := s.SaveTurn(ctx, turn("user-0001", "conv-05", "また話す")); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,6 @@ func TestDeletingTheUserRemovesTheirConversations(t *testing.T) {
 	}
 }
 
-// 同じ人の同時の保存（会話が 50 件を超える整理つき）が、デッドロックにも欠けた往復にもならない。
 func TestConcurrentSavesOfOneUserNeitherDeadlockNorLoseRows(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -332,7 +331,6 @@ func TestConcurrentSavesOfOneUserNeitherDeadlockNorLoseRows(t *testing.T) {
 	}
 }
 
-// 同じ会話への同時の追記は、seq が重ならず、連続する。
 func TestConcurrentSavesToOneConversationKeepSeqContiguous(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -383,7 +381,6 @@ func TestStaleConversationsAreCountedAndDeletedByLastActivity(t *testing.T) {
 	if n, _ := func() (int64, error) { c, m, err := s.StaleConversations(ctx, 9); return c + m, err }(); n != 0 {
 		t.Errorf("9 日より古いものは無い: %d", n)
 	}
-	// 数えるだけでは消えない
 	if n := count(t, s, "SELECT count(*) FROM conversations"); n != 3 {
 		t.Errorf("数えただけで消えた: %d", n)
 	}
@@ -406,7 +403,7 @@ func TestApplySchemaCreatesTheHistoryTablesAndIsIdempotent(t *testing.T) {
 			t.Errorf("表 %s が無い", table)
 		}
 	}
-	// 表の名前を付けた制約（Go が名前で見分ける）
+	// 表の名前を付けた制約（conversations_user_fk は、Go が名前で見分ける）
 	for _, name := range []string{"conversations_user_fk", "conversation_messages_conversation_fk"} {
 		if n := count(t, s, "SELECT count(*) FROM pg_constraint WHERE conname = $1", name); n != 1 {
 			t.Errorf("制約 %s が無い", name)

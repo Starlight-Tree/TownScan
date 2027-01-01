@@ -32,7 +32,7 @@ def synth(tmp_path_factory):
 def test_all_contract_files_are_written(synth):
     names = {p.name for p in synth["out"].iterdir()}
     assert names == {"run.json", "areas.json", "buildings_2014.geojson", "buildings_2024.geojson", "candidates.geojson", "eval.json", "panels.geojson"}
-    # 入力の側（backend の画像切り出し・ローダーのテストが使う）
+    # 入力の側
     root = synth["root"]
     for year in (2014, 2024):
         for x, y, *_ in make_synthetic_run.SYNTH_TILES:
@@ -50,7 +50,7 @@ def test_run_json_marks_synthetic_clearly(synth):
     assert p["diff"] == {"kiban_ov_max": 0.25, "min_area_m2": 20.0, "omission_ov_2014_min": 0.5, "new_ov_2014_max": 0.1, "new_p90_max": 0.2, "drop_present_before": False}
     assert p["diff_thresholds_status"] == "unverified_initial_values"
     assert p["reference"]["file"] == "buildings.geojson" and p["reference"]["load"]["kept"] > 0
-    assert run["tiles"] == [a["id"] for a in synth["load"]("areas.json")]  # 地区 id の配列
+    assert run["tiles"] == [a["id"] for a in synth["load"]("areas.json")]
 
 
 def test_areas_json(synth):
@@ -103,12 +103,10 @@ def test_candidates_geojson_matches_contract(synth):
         assert f["id"].startswith(f"c-{a['x']}-{a['y']}-")
         assert p["evidence"]["ov_kiban"] < 0.25 and p["area_m2"] >= 20.0  # 入口の条件
         assert isinstance(p["evidence"]["edge_touch"], bool) and p["reason"] != "edge"
-        # geometry は area の範囲の中
         minx, miny, maxx, maxy = shape(f["geometry"]).bounds
         eps = 1e-7  # 書き出しの丸め
         assert a["bbox"][0] - eps <= minx and maxx <= a["bbox"][2] + eps and a["bbox"][1] - eps <= miny and maxy <= a["bbox"][3] + eps
         by_area.setdefault(p["area_id"], []).append(f)
-    # id の連番は 1 から、面積の大きい順
     for feats in by_area.values():
         ns = [int(f["id"].rsplit("-", 1)[1]) for f in feats]
         assert ns == list(range(1, len(feats) + 1))
@@ -139,7 +137,6 @@ def test_buildings_geojson_properties_and_area_in_6670(synth):
             # 書き出しで座標を 1 cm 程度に丸めるぶんの差は許す
             assert f["properties"]["area_m2"] == pytest.approx(geo.area_m2(g), abs=0.5 + 1e-3 * g.area)
             assert 0 <= f["properties"]["prob_mean"] <= 1
-    # 候補は 2024 年の建物の中から出る
     b23 = {json.dumps(f["geometry"]) for f in synth["load"]("buildings_2024.geojson")["features"]}
     assert all(json.dumps(f["geometry"]) in b23 for f in synth["load"]("candidates.geojson")["features"])
     # 2014 年には新築が無い（2024 年だけの建物の分、少ない）
@@ -160,7 +157,6 @@ def test_eval_json_matches_contract(synth):
     assert (e["chosen"]["scale"], e["chosen"]["threshold"]) == (run["params"]["scale"], run["params"]["threshold"])
     assert isinstance(e["reference"], str) and "合成データの建物" in e["reference"]
     assert isinstance(e["excluded_edge_objects"], dict) and all(isinstance(v, int) for v in e["excluded_edge_objects"].values())
-    # 全体の物体数は、地区ごとの合計
     assert e["overall"]["object"]["n_ref"] == sum(a["n_ref"] for a in e["per_area"])
     assert e["overall"]["object"]["n_pred"] == sum(a["n_pred"] for a in e["per_area"])
     assert e["excluded_edge_objects"]["prediction"] == sum(a["excluded_pred"] for a in e["per_area"])
@@ -191,7 +187,6 @@ def test_eval_json_optional_diagnostics(synth):
     assert a["overall"]["n_buildings"] == a["tune"]["n_buildings"] + a["holdout"]["n_buildings"] > 0
     assert a["overall"]["absent"] + a["overall"]["present"] <= a["overall"]["n_buildings"]
     assert a["overall"]["absent_share"] == pytest.approx(a["overall"]["absent"] / a["overall"]["n_buildings"], abs=1e-4)
-    # excluded_edge_detail は excluded_edge_objects の内訳
     d = e["excluded_edge_detail"]["overall"]
     assert sum(d["reference"].values()) == e["excluded_edge_objects"]["reference"]
     assert sum(d["prediction"].values()) == e["excluded_edge_objects"]["prediction"]
@@ -262,7 +257,7 @@ def test_without_panels_a_folder_that_has_old_panels_is_refused(synth, tmp_path)
     before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in out.iterdir()}
     with pytest.raises(ValueError, match=r"panels\.geojson"):
         run_postprocess.run_postprocess(synth["root"], reference_path=_ref(synth["root"]), out_dir=out, created=CREATED, log=lambda m: None)
-    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in out.iterdir()} == before  # 何も書かず、消さない
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in out.iterdir()} == before
 
 
 def test_a_missing_panel_array_stops_before_writing(synth, tmp_path):
@@ -308,7 +303,7 @@ def test_fallback_names_without_geocode_json(synth, tmp_path):
     assert len(areas) == 2
     _assert_fallback_names(areas)
     notes = json.loads((dst / "run1" / "out" / "run.json").read_text(encoding="utf-8"))["notes"]
-    assert "代わりの名前" in notes and "2/2" in notes  # 代わりの名前を使ったことを記録に残す
+    assert "代わりの名前" in notes and "2/2" in notes
 
 
 def test_unexpected_geocode_responses_give_fallback_names(synth, tmp_path):
@@ -403,7 +398,7 @@ def test_tile_with_incomplete_arrays_is_skipped_with_a_note(synth, tmp_path):
     (colab / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     run_postprocess.run_postprocess(dst, reference_path=_ref(dst), log=lambda m: None)
     out = dst / "run1" / "out"
-    assert len(json.loads((out / "areas.json").read_text(encoding="utf-8"))) == 2  # 欠けたタイルは地区にならない
+    assert len(json.loads((out / "areas.json").read_text(encoding="utf-8"))) == 2
     assert tilemath.area_id(18, x_new, y0) in json.loads((out / "run.json").read_text(encoding="utf-8"))["notes"]
     assert (out / "candidates.geojson").read_text(encoding="utf-8") == (synth["out"] / "candidates.geojson").read_text(encoding="utf-8")
 
@@ -429,7 +424,7 @@ def test_cli_main_runs(synth, tmp_path, capsys):
     printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert printed["kind"] == "synthetic" and printed["candidates"] == 7 and printed["panels"] == {"buildings": 4, "outside": 1}
     run = json.loads((out / "run.json").read_text(encoding="utf-8"))
-    assert run["params"]["diff"]["new_p90_max"] == 0.5  # 閾値は引数で変えられ、run.json に残る
+    assert run["params"]["diff"]["new_p90_max"] == 0.5
     # p90 の上限を 0.5 に緩めると、A_unc（2014 の確率が 0.25 前後）が新規側に入る
     classes = [f["properties"]["class"] for f in json.loads((out / "candidates.geojson").read_text(encoding="utf-8"))["features"]]
     assert classes.count("confirmed_new") == 5  # A_new・B_new1・B_new2・縁に接する A_edge と、A_unc

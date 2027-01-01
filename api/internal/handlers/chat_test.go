@@ -56,7 +56,6 @@ func TestChatRouteExistsOnlyWithAChatter(t *testing.T) {
 	if rec := tt.post(`{"messages":[{"role":"user","content":"x"}]}`, jsonCT); rec.Code != 200 {
 		t.Errorf("状態 = %d: %s", rec.Code, rec.Body)
 	}
-	// POST だけ（GET などは 405）
 	for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 		rec := httptest.NewRecorder()
 		tt.h.ServeHTTP(rec, httptest.NewRequest(m, "/api/chat", nil))

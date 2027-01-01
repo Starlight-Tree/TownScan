@@ -41,7 +41,7 @@ export const count: CountResult = {
   provenance,
 };
 
-/** 複数の地区（区）にまたがる件数。backend の _filter_info は、地区が 2 つ以上なら area_id でなく area_ids と scope（表示用の名前）を返す */
+/** 複数の地区（区）にまたがる件数。API の FilterInfo は、地区が 2 つ以上なら area_id でなく area_ids と scope（表示用の名前）を返す */
 export const countWards: CountResult = {
   ...count,
   title: '中央区の2014 年は未検出',
@@ -259,7 +259,7 @@ export const metrics: MetricsResponse = {
 /**
  * 測定済みの eval.json の形と数字（以前の実データの形を写し、写真の年を置き換えたテスト用の値。フランスの実測ではない）。
  * pipeline が足した任意項目（year_compare・existing_absent_in_2014・excluded_edge_by_split・excluded_edge_detail・protocol）を含む。
- * 値は eval.json（data/townscan/run1/out）から写した（notes と provenance だけテスト用）。
+ * 値は eval.json から写した（notes と provenance だけテスト用）。
  */
 export const metricsReal: MetricsResponse = {
   "reference": "テスト用の参照の建物データ（2014 年の写真と比べる）",
@@ -892,7 +892,6 @@ export const metricsReal: MetricsResponse = {
   provenance,
 };
 
-/** fetch のスタブ用: JSON の Response を作る */
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }

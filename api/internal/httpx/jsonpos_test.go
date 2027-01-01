@@ -137,9 +137,9 @@ func TestPyJSONErrorPosDepthLimit(t *testing.T) {
 		t.Fatalf("maxPyJSONDepth = %d（Python の実測 9991 段までの下に丸めた 9990 のはず。変えるときは、gen_jsonpos.py の DEEP と README も）", maxPyJSONDepth)
 	}
 	for _, c := range []struct{ name, unit string }{{"配列", "["}, {"オブジェクト", `{"a":`}} {
-		at := strings.Repeat(c.unit, maxPyJSONDepth)       // ちょうど上限の深さ
-		over := strings.Repeat(c.unit, maxPyJSONDepth+1)   // 1 段だけ超える
-		inside := strings.Repeat(c.unit, maxPyJSONDepth-1) // 1 段手前
+		at := strings.Repeat(c.unit, maxPyJSONDepth)
+		over := strings.Repeat(c.unit, maxPyJSONDepth+1)
+		inside := strings.Repeat(c.unit, maxPyJSONDepth-1)
 		pos, ok := pyJSONErrorPos([]rune(at))
 		if !ok || pos != pythonPos(at) {
 			t.Errorf("%s・上限ちょうど: 位置 %d (ok=%v)、Python は %d", c.name, pos, ok, pythonPos(at))

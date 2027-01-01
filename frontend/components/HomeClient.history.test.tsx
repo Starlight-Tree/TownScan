@@ -72,7 +72,6 @@ describe('開き直した会話（画面全体）', () => {
     // 回答の中の図は、回答が届いたときと同じく、回答の中に出る（多くても 1 つ。件数と比較の回答は、順位が上の比較のグラフ）
     expect(await screen.findAllByRole('region', { name: 'グラフ' })).toHaveLength(1);
     expect(screen.queryByRole('region', { name: '地図' })).not.toBeInTheDocument();
-    // フォーカスは動かさない（押した一覧のボタンに残す）
     expect(item).toHaveFocus();
   });
 
@@ -128,7 +127,6 @@ describe('開き直した会話（画面全体）', () => {
     expect(item).toHaveAttribute('aria-current', 'true');
     expect(item).toBeEnabled();
     expect(window.sessionStorage.getItem(CONVERSATION_ID_KEY)).toBe('c1');
-    // ホームへ戻ると、覚えている会話を開き直す
     rerender(<Screen />);
     expect(await screen.findByText('件数です。')).toBeInTheDocument();
     expect(router.count('GET /api/conversations/c1/messages')).toBe(2);

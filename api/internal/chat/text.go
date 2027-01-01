@@ -9,7 +9,6 @@ import (
 )
 
 // 返答文の文面。数字は、文章のテンプレートに直接は書かない（固定の年を除く）。ツールの結果の値だけを入れる（さらに GuardNumbers が検査する）。
-// backend/app/chat/mock_model.py の文面・render_* と同じ。
 
 // 範囲外の返答文（数字は固定の年だけ。結果の message にそのまま入るので、guard は通る）
 const (
@@ -49,7 +48,6 @@ func commas(v int64) string {
 	return s
 }
 
-// ratio は、割合を小数 2 桁で（Python の f"{v:.2f}"）。
 func ratio(v float64) string { return pyFixed(v, 2) }
 
 // Compose は、結果から返答文を作る（結果ごとの文を、つなぐ）。
@@ -178,8 +176,8 @@ func candidateSubject(f FilterInfo) string {
 	return subject
 }
 
-// renderListBrief は、候補の一覧の結果 1 件だけの回答の本文（実 LLM のとき。service.go）。r.Filter があること（使い方の表は渡さない）。
-// 実 LLM は、行を自分で数えて、結果に無い件数（地区ごとの内訳など）を書くことがあり、本文が固定文に替わった。件数は、結果の total と shown だけを言う。
+// renderListBrief は、候補の一覧の短い本文（composeBrief）。r.Filter があること（使い方の表は渡さない）。
+// 件数は、結果の total と shown だけを言う。
 func renderListBrief(r TableResult) string {
 	subject := candidateSubject(*r.Filter)
 	if r.Total == 0 && !r.Filter.WithPanels {
@@ -198,7 +196,7 @@ func renderListBrief(r TableResult) string {
 	return text
 }
 
-// renderCount は、件数の本文。件数だけの回答では、実 LLM の文も使わず、これを返す（毎回同じ形にする）。
+// renderCount は、件数の本文。模擬モデルでも、実 LLM のときでも、これを返す（毎回同じ形にする）。
 func renderCount(r CountResult) string {
 	subject := candidateSubject(r.Filter)
 	side := fmt.Sprintf("約 %d m 四方", tileSideM)
@@ -262,7 +260,7 @@ func panelCaveat(found int64) string {
 	return "見まちがいや見落としがありえます" + unmeasured
 }
 
-// renderPanelCount は、太陽光パネルを見つけた建物の数の本文。件数と同じく、実 LLM の文は使わない。
+// renderPanelCount は、太陽光パネルを見つけた建物の数の本文。件数と同じく、模擬モデルでも、実 LLM のときでも、これを返す。
 func renderPanelCount(r PanelCountResult) string {
 	side := fmt.Sprintf("約 %d m 四方", r.TileSideM)
 	text := fmt.Sprintf("モデルが %d 年の写真から太陽光パネルを見つけた建物は %s 棟です。", r.PhotoYear, commas(r.Total))
@@ -401,8 +399,7 @@ func renderDetectionImage(r DetectionImageResult) string {
 	return fmt.Sprintf("候補 %s の写真を、%sで並べます。%s", r.CandidateID, yearsText(years), r.Caption)
 }
 
-// renderAccuracyBrief は、精度の結果 1 件だけの回答の本文（実 LLM のとき。service.go）。
-// 実 LLM の文は、F1 と「新築の再現率は未測定」を言わない回があったので、この 2 つを必ず言う。ほかの数字はカードが出す。
+// renderAccuracyBrief は、精度の短い本文（composeBrief）。F1 と、新築の再現率（未測定なら未測定と）の 2 つを必ず言う。ほかの数字はカードが出す。
 func renderAccuracyBrief(r AccuracyResult) string {
 	byKey := map[string]Metric{}
 	for _, m := range r.Metrics {

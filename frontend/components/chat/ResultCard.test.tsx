@@ -319,7 +319,6 @@ describe('結果カード: 型ごとの描画', () => {
     await userEvent.click(screen.getByRole('button', { name: '詳細を開く（c-1-2-1）' }));
     expect(actions.openCandidate).toHaveBeenCalledWith('c-1-2-1');
     cleanup();
-    // 別の解析結果の回答は、写真も、写真を押すボタンも、写真の出典も出さない
     render(<ResultCard result={detectionImage} actions={makeActions()} staleRun />);
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
@@ -420,7 +419,6 @@ describe('結果カード: 想定外の入力', () => {
 
 // ---- チャットの狭い幅（340px 前後）に収める表・分類の意味・精度・同じ文の重複 ----
 
-/** backend の list_candidates が返す形そのまま（分類は表示名。候補 ID・地区・分類・面積の 4 列） */
 describe('太陽光パネルを見つけた建物の数（panel_count）', () => {
   const photo = (n: number, buildings = 1) => ({ area_id: `z18-${n}-2`, name: `地区 ${n}`, buildings, url: `/api/areas/z18-${n}-2/panels/image?size=512` });
   const show = (change: Partial<PanelCountResult> = {}, staleRun = false) => {
@@ -640,9 +638,7 @@ describe('結果カード: 精度（平易な一言）', () => {
     expect(details).not.toHaveAttribute('open');
     expect(within(details).getByText('0.123')).toBeInTheDocument();
     expect(within(details).getByText('未測定')).toBeInTheDocument();
-    // 一言は、折りたたみより前
     expect(plain.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // 精度の画面への道は、そのまま
     expect(screen.getByRole('link', { name: /精度の画面/ })).toHaveAttribute('href', '/accuracy');
   });
 

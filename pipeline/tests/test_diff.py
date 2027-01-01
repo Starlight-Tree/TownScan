@@ -165,7 +165,6 @@ def test_build_candidates_from_polygons():
     assert stats[CLASS_NEW] == 2 and stats[CLASS_OMISSION] == 1 and stats[CLASS_UNCERTAIN] == 1
     assert stats["buildings_2024"] == 6
 
-    # 根拠の数字
     ev = {k: v["properties"]["evidence"] for k, v in by.items() if v}
     assert ev["N"]["ov_2014"] == 0.0 and ev["N"]["prob_2014_p90"] == 0.0 and ev["N"]["ov_kiban"] == 0.0
     assert ev["P"]["ov_2014"] == pytest.approx(1.0, abs=1e-3) and ev["P"]["prob_2014_p90"] == pytest.approx(0.9)

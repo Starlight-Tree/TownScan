@@ -37,7 +37,6 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 }
 
-// run は main の本体。終了コードを返す。
 func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("history-cleanup", flag.ContinueOnError)
 	fs.SetOutput(stderr)

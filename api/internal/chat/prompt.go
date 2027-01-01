@@ -89,7 +89,6 @@ func Instructions(areas []store.Area, run store.Run) string {
 ` + areaListing(areas)
 }
 
-// areaListing は、市町村ごとの地区の名前の一覧。
 func areaListing(areas []store.Area) string {
 	byWard := map[string][]string{}
 	var wards []string

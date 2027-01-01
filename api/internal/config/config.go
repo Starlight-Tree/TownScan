@@ -1,4 +1,4 @@
-// Package config は、環境変数からの設定。名前・既定・検証は backend/app/config.py と同じ。
+// Package config は、環境変数からの設定。
 //
 // 秘密（DB のパスワードは DATABASE_URL に、LLM の鍵は ANTHROPIC_API_KEY・GEMINI_API_KEY に入る）は、表示・ログ・エラーに出さない。
 // 秘密の型（Secret）は、fmt・ログ・JSON のどれで書いても伏せ字になる（値を取り出すのは Reveal だけ）。
@@ -36,7 +36,7 @@ var keyPattern = regexp.MustCompile(`^[\x21-\x7e]+$`)
 // モデル名は URL の path に入る（Gemini）。`/`・`:`・`?` などを通さない
 var modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// Error は、設定が足りない・不正なとき（backend の ConfigError）。起動時に出して止める。メッセージに秘密の値は入れない。
+// Error は、設定が足りない・不正なとき。起動時に出して止める。メッセージに秘密の値は入れない。
 type Error struct{ Message string }
 
 func (e *Error) Error() string { return e.Message }

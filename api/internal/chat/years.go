@@ -14,7 +14,7 @@ const kanjiNum = "〇零一二三四五六七八九十百千"
 var (
 	kanjiYearRE = regexp.MustCompile(`([` + kanjiNum + `]{2,})年`)
 	eraYearRE   = regexp.MustCompile(`(令和|平成|昭和|大正|明治) *(元|[0-9]{1,2}|[` + kanjiNum + `]+) *年`)
-	// 年号の頭文字（r=令和・h=平成・s=昭和）。Python の ERA_LETTER_YEAR は (?<![a-z0-9]) で始まる（前が英数字なら、別の語の一部）。
+	// 年号の頭文字（r=令和・h=平成・s=昭和）。前が英数字なら、別の語の一部（Python の正規表現なら (?<![a-z0-9]) で始める）。
 	// RE2 には後読みが無いので、見つけたあとに、直前の 1 字を見て外す（eraLetterMatches）。
 	// 一致の内側に英字は先頭の 1 字しか無いので、外れた一致の内側に別の正しい一致が隠れることは無い
 	eraLetterYearRE = regexp.MustCompile(`([rhs]) *([0-9]{1,2}) *年`)
@@ -167,7 +167,6 @@ func stripYears(text string) string {
 	return b.String()
 }
 
-// mentionsYear は、文に出る年のうち、ok が真になるものがあるか。
 func mentionsYear(text string, ok func(year int) bool) bool {
 	for y := range mentionedYears(text) {
 		if ok(y) {

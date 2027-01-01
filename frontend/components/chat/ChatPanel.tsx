@@ -52,7 +52,7 @@ interface Props {
   /** 「新しい会話」（チャットの中のボタンも、サイドパネルのボタンも）で会話を空にしたあとに呼ぶ。親が、拡大ビューを閉じ、回答ごとの状態を捨てる */
   onNewConversation?: () => void;
   /**
-   * この画面で、回答が届いて並べたときに呼ぶ（保存した会話を開き直して並べたときは呼ばない）。狭い幅で、チャット以外のタブにいる利用者へ、新着を知らせるため。
+   * この画面で、回答が届いて並べたときに呼ぶ（保存した会話を開き直して並べたときは呼ばない）。チャット以外のタブにいる利用者へ、新着を知らせるため。
    * 親は、ここでフォーカスも画面も動かしてはいけない
    */
   onAnswer?: () => void;
@@ -188,7 +188,7 @@ export function ChatPanel({ actions, renderFigure, onNewConversation, onAnswer }
       retryRef.current = { messages, entryId };
       setSending(true);
       setFailure(null);
-      // 保存するか: ログイン中（期限切れでない）で、保存を飛ばしていない会話だけ、conversation_id を付ける。ログインしていなければ、今までどおり（付けない・JWT も取らない）。
+      // 保存するか: ログイン中（期限切れでない）で、保存を飛ばしていない会話だけ、conversation_id を付ける。ログインしていなければ、付けず、JWT も取らない。
       // ID は、ログイン中の新しい会話の最初の送信で作る（「もう一度送る」は同じ ID で送る）
       const record = conversationRef.current;
       let conversationId: string | null = null;

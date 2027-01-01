@@ -44,7 +44,6 @@ export function HistoryProvider({ loggedIn, loginAvailable, children }: { logged
   const [expired, setExpired] = useState(false);
   const active = loggedIn && !expired;
 
-  // ログインしていない（またはログインが切れた）状態になったら、持っているトークンを捨てる
   useEffect(() => {
     if (!active) clearAccessToken();
   }, [active]);

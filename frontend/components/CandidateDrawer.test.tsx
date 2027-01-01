@@ -93,7 +93,7 @@ describe('候補の詳細（結果領域の「写真の比較」に埋め込む�
       other.remove(); // その要素が消えて、フォーカスが body に落ちた
       expect(document.activeElement).toBe(document.body);
       unmount();
-      expect(opener).not.toHaveFocus(); // opener へ引き戻さない
+      expect(opener).not.toHaveFocus();
       expect(document.activeElement).toBe(document.body);
       opener.remove();
     });

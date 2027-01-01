@@ -117,7 +117,6 @@ func (r *historyRig) do(method, path, body string, headers map[string]string) *h
 	return rec
 }
 
-// chatBody は、質問 1 件と conversation_id の本文（JSON）。
 func chatBody(content, convID string) string {
 	return chatBodyOf([]chat.Message{{Role: "user", Content: content}}, &convID)
 }

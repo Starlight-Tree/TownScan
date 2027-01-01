@@ -211,7 +211,7 @@ export type TableCell = string | number | boolean | null;
 export type TableRow = { id?: string } & Record<string, TableCell | undefined>;
 
 /**
- * 回答の絞り込み条件（backend の _filter_info）。地区が 1 つなら area_id、2 つ以上（区など）なら area_ids、全地区なら両方とも無い。
+ * 回答の絞り込み条件（API の chat/results.go の FilterInfo）。地区が 1 つなら area_id、2 つ以上（区など）なら area_ids、全地区なら両方とも無い。
  * scope は表示用の名前（「中央区」「全地区」など）で、API の値をそのまま出す
  */
 export interface ResultFilter {

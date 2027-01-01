@@ -36,18 +36,18 @@ func TestParseJWKSKeepsOnlyUsableKeys(t *testing.T) {
 	}
 	doc := map[string]any{"keys": []any{
 		good,
-		with(map[string]any{"kid": ""}),                          // kid が空
-		with(map[string]any{"kid": absent{}}),                    // kid なし
-		with(map[string]any{"kid": nil}),                         // kid が null
-		with(map[string]any{"kid": 7}),                           // kid が文字列でない
+		with(map[string]any{"kid": ""}),
+		with(map[string]any{"kid": absent{}}),
+		with(map[string]any{"kid": nil}),
+		with(map[string]any{"kid": 7}),
 		with(map[string]any{"kid": "enc", "use": "enc"}),         // 署名用ではない
 		with(map[string]any{"kid": "use-null", "use": nil}),      // use が null（持っていて署名用でない）
 		with(map[string]any{"kid": "alg-es384", "alg": "ES384"}), // alg が ES256 でない
 		with(map[string]any{"kid": "alg-rs256", "alg": "RS256"}), // alg が ES256 でない
 		with(map[string]any{"kid": "garbled", "x": 12345}),       // 壊れた鍵（捨てるだけで、ほかの鍵は使える）
 		with(map[string]any{"kid": "garbled2", "x": "!!!"}),      // base64url でない
-		with(map[string]any{"kid": "no-y", "y": absent{}}),       // y が無い
-		with(map[string]any{"kid": "no-crv", "crv": absent{}}),   // crv が無い
+		with(map[string]any{"kid": "no-y", "y": absent{}}),
+		with(map[string]any{"kid": "no-crv", "crv": absent{}}),
 		with(map[string]any{"kid": "crv-384", "crv": "P-384"}),   // 曲線が P-256 でない
 		ecJWK(&keyP384.PublicKey, map[string]any{"kid": "p384"}), // ES384 の鍵は使わない
 		map[string]any{"kty": "RSA", "kid": "rsa", "n": "AQAB", "e": "AQAB"},

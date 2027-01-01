@@ -189,7 +189,6 @@ def test_year_is_required(api):
 
 
 def test_validation_comes_before_the_lookup(api):
-    # 候補が無くても、引数が不正なら 422（404 より先）
     assert_validation_error(api.get("/api/candidates/c-1-2-3/image", params={"year": 2025}), "query", "year")
 
 

@@ -8,7 +8,6 @@ import type { TileStatus } from '../../lib/map-config';
 import { MapPanel } from './MapPanel';
 
 // 地図の下の帯（.map-status）の守り: 標準地図のときのタイル通知・「強調表示を解除」・帯の最小の高さ。
-// 通知を地図の上から帯へ移した新しい位置で、変異（判定を外す・条件を外す）に落ちるようにする。
 // 一覧（CandidateList）が取りに行く先は、ここでは見ない（空を返す）
 const api = vi.hoisted(() => ({ getCandidates: vi.fn() }));
 vi.mock('../../lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../lib/api')>()), getCandidates: api.getCandidates }));

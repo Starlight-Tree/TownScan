@@ -1,4 +1,4 @@
-// Package handlers は、読み取りのエンドポイント（backend/app/routes.py の GET /api/health・/api/areas・/api/candidates・
+// Package handlers は、読み取りのエンドポイント（GET /api/health・/api/areas・/api/candidates・
 // /api/candidates.geojson・/api/candidates/{candidate_id}・/api/metrics）と、太陽光パネルの形（GET /api/panels.geojson）、認証（GET /api/me。me.go）。
 //
 // 応答の JSON のキー・型・並び順・件数の上限・検証エラーの形と文言・ページ分け・null の扱い・Content-Type は、Python の API と同じ。
@@ -52,7 +52,6 @@ type Deps struct {
 	Logf    httpx.Logf
 }
 
-// 検証の形（routes.py の AREA_ID_PATTERN・CANDIDATE_ID_PATTERN・ClassKey・Query の範囲）
 var (
 	areaIDPattern      = httpx.NewPattern(`^z[0-9]{1,2}-[0-9]{1,7}-[0-9]{1,7}$`)
 	candidateIDPattern = httpx.NewPattern(`^c-[0-9]{1,7}-[0-9]{1,7}-[0-9]{1,7}$`)
@@ -120,7 +119,7 @@ func (a *api) requireRun(w http.ResponseWriter, r *http.Request) *store.Run {
 	return run
 }
 
-// requireCandidate は、run の候補 1 件。無ければ 404（candidate_not_found）を書いて nil。エラーのときも書いて nil。
+// requireCandidate は、run の候補 1 件。無ければ 404（not_found）を書いて nil。エラーのときも書いて nil。
 func (a *api) requireCandidate(w http.ResponseWriter, r *http.Request, run *store.Run, id string) *store.Candidate {
 	cand, err := a.d.Store.GetCandidate(r.Context(), run.RunID, id)
 	if err != nil {
@@ -134,7 +133,6 @@ func (a *api) requireCandidate(w http.ResponseWriter, r *http.Request, run *stor
 	return cand
 }
 
-// writeJSON は、JSON を書く。本文を作れなかったら 500。
 func (a *api) writeJSON(w http.ResponseWriter, contentType string, v any) {
 	if err := httpx.WriteJSON(w, http.StatusOK, contentType, v); err != nil {
 		a.fail(w, err)

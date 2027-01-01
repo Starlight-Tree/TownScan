@@ -64,7 +64,6 @@ export const HELD_LABELS: Partial<Record<CandidateReason, string>> = {
   edge: '端のため未判定',
 };
 
-/** 候補 1 件の呼び名。未判定で理由が分かるときは、理由の呼び名。分からないときは分類の短い名前 */
 export function classText(cls: CandidateClass, reason?: string): string {
   const held = cls === 'uncertain' && reason ? HELD_LABELS[reason as CandidateReason] : undefined;
   return held ?? CLASS_INFO[cls].short;

@@ -129,7 +129,6 @@ export function candidateImageUrl(id: string, year: number, size = 512): string 
 /** 件数と一覧のカードに並べる写真の年（前と後）。1 棟の写真の年は、API が結果の images で返す */
 const PHOTO_YEARS = [2014, 2024] as const;
 
-/** 候補の 2014 年と 2024 年の写真の組（年と URL） */
 export function candidateImagePair(id: string): { year: number; url: string }[] {
   return PHOTO_YEARS.map((year) => ({ year, url: candidateImageUrl(id, year) }));
 }
@@ -145,7 +144,7 @@ export function getMetrics(signal?: AbortSignal): Promise<MetricsResponse> {
 
 /**
  * 質問を送る。conversationId を渡すと（ログイン中の、会話を保存するとき。仕様 §2.3.4）、本文に conversation_id を足し、JWT を付けて送る。
- * 渡さなければ、今までと同じ（Authorization を付けない・conversation_id を足さない）
+ * 渡さなければ、Authorization を付けず、conversation_id も足さない
  */
 export function postChat(messages: ChatRequestMessage[], signal?: AbortSignal, conversationId?: string): Promise<ChatResponse> {
   return request(

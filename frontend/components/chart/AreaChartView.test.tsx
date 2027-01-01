@@ -20,7 +20,7 @@ function area(id: string, name: string, ward: string, counts: [number, number, n
   };
 }
 
-// 合計: アサヒ 10・イースト 10（同数→地区名の順）・ノース 9・ゼロ 0。中央（「建て替えの候補」）は、実際のデータと同じく 0
+// 合計: アサヒ 10・イースト 10（同数→地区名の順）・ノース 9・ゼロ 0。中央（「建て替えの候補」）は 0
 const areas = [
   area('a', 'イースト地区', '東区', [8, 0, 2]),
   area('b', 'アサヒ地区', '中央区', [4, 0, 6]),
@@ -162,7 +162,6 @@ describe('グラフ（地区ごとの件数の積み上げ横棒）', () => {
     expect(next.areaId).toBe('c');
     expect([...next.classes]).toEqual(['confirmed_new', 'existing_omission']);
 
-    // 外した状態から押すと、戻る
     rerender(<AreaChartView areas={areas} filter={next} onFilterChange={onFilterChange} />);
     expect(within(legend).getByRole('button', { name: '未判定' })).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(within(legend).getByRole('button', { name: '未判定' }));
@@ -330,7 +329,6 @@ describe('グラフの操作が地図とつながっていることの案内', (
     const first = view(ALL_FILTER);
     const gloss = document.querySelector('.area-chart__gloss')!;
     expect(gloss).toHaveTextContent('未判定は、2014 年の写真で検出したとも、していないとも言い切れないもの（要確認）です。目で確かめる候補です。');
-    // チップの群れの直後
     expect(screen.getByRole('group', { name: /グラフに出す分類/ }).nextElementSibling).toBe(gloss);
     first.unmount();
     view(only('confirmed_new'));

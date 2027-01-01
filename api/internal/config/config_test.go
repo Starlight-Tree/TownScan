@@ -10,12 +10,10 @@ import (
 	"testing"
 )
 
-// env は、テスト用の環境変数（os.Getenv の代わり）。
 func env(kv map[string]string) func(string) string {
 	return func(k string) string { return kv[k] }
 }
 
-// logs は、警告を集める。
 type logs struct{ lines []string }
 
 func (l *logs) logf(format string, args ...any) {

@@ -5,7 +5,7 @@ import { AUTH_COOKIE_PREFIX } from './auth-config';
 import { isUnauthorized, logAuthError } from './auth-log';
 
 // ログインの印は、Better Auth の Cookie（HttpOnly。画面のサーバーだけが読む。lib/auth.ts）。
-// TownScan は、ブラウザーから同じオリジンの /api/* を呼ぶ形なので、API へ渡す JWT（JobNavi の userToken）は、まだ使わない。ここは「だれがログインしているか」を画面に出すためだけ。
+// ここは「だれがログインしているか」を画面に出すためだけ。API へ渡す JWT は、ここでは扱わない（lib/auth-token.ts）。
 
 /** ログイン中の利用者（画面に出す分だけ。Better Auth の利用者の行から）。 */
 export type SessionUser = {

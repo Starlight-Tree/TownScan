@@ -72,11 +72,9 @@ describe('Leaflet の地図', () => {
   it('地図・出典・タイル・地区の枠・候補の印を作り、例外を出さない', () => {
     const { container } = render(<LeafletMap {...props({ areas: wideAreas })} />);
     expect(container.querySelector('.leaflet-container')).not.toBeNull();
-    // 出典
     expect(container.querySelector('.leaflet-control-attribution')?.textContent).toContain('国土地理院');
     // 写真は標準地図の上に重ねる（タイルが無くても崩れない）
     expect(container.querySelectorAll('.leaflet-tile-pane .leaflet-layer').length).toBe(2);
-    // 3 分類の印: 形が 3 通り
     expect(container.querySelectorAll('.cand-dot--circle').length).toBe(1);
     expect(container.querySelectorAll('.cand-dot--square').length).toBe(1);
     expect(container.querySelectorAll('.cand-dot--triangle').length).toBe(1);
@@ -138,7 +136,7 @@ describe('Leaflet の地図', () => {
   });
 
   it('地区名・区名に HTML が入っていても、ツールチップは文字として出し、要素にしない', () => {
-    // 名前は地理院の逆ジオコーダの応答から作った値で、HTML を取り除いていない
+    // 名前は IGN の逆ジオコーダの応答（外部の値）から作る
     const evil = {
       ...areas[0]!,
       name: '<img src=x onerror="window.__xss=1">',
@@ -1166,7 +1164,6 @@ describe('回答の中の図（guardWheel）: ホイールで、ページのス�
     const inner = host.querySelector('.leaflet-control-container') as HTMLElement;
     fireEvent.focusOut(host, { relatedTarget: inner });
     expect(wheel(host)).toBe(true);
-    // 地図の外へ
     fireEvent.focusOut(host, { relatedTarget: document.body });
     expect(wheel(host)).toBe(false);
     fireEvent.focusIn(host);

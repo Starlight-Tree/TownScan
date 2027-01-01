@@ -55,7 +55,7 @@ describe('チャット（`/`）: 基本は 1 列。上に、いつも出る全�
     const wide = mediaBlocks('@media (min-width: 1000px)').find((b) => b.includes('.home__chat > .chat'))!;
     expect(wide).toBeDefined();
     const body = ruleIn(wide, '.home');
-    // 列の幅（旧: minmax(0, 760px)）と、それを中央に置く指定は無い。幅いっぱいの 1 列のまま
+    // 列の幅と、それを中央に置く指定は無い。幅いっぱいの 1 列のまま
     expect(decl(body, 'grid-template-columns')).toBeNull();
     expect(decl(body, 'justify-content')).toBeNull();
     expect(decl(body, 'padding')).toBeNull();

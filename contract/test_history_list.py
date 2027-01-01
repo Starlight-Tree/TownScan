@@ -133,7 +133,7 @@ def test_h_l4_newest_first_and_continuing_an_old_conversation_moves_it_to_the_to
     assert user.listed_ids() == [a, c, b]
     items = user.listed()
     updated = [parse_time(i["updated_at"]) for i in items]
-    assert updated == sorted(updated, reverse=True), items  # 更新が新しい順
+    assert updated == sorted(updated, reverse=True), items
 
 
 # ---- H-L5: 件数の上限と、保存時の整理 ----
@@ -185,7 +185,7 @@ def test_h_l6_a_conversation_is_not_in_another_users_list(api, jwks, member):
     assert [c["id"] for c in a.listed()] == [cid_a]
     resp = b.list()
     assert [c["id"] for c in assert_json(resp)["conversations"]] == [cid_b]
-    assert secret not in resp.text and cid_a not in resp.text, resp  # 応答の全文に、A の質問も ID も無い
+    assert secret not in resp.text and cid_a not in resp.text, resp
     # 相手が何も保存していない人の一覧も、空のまま
     assert member().listed() == []
 

@@ -103,7 +103,6 @@ export const nextNonce = () => ++nonceCounter;
 /**
  * 地図を動かす要求（bbox へ寄せる）。nonce が変わるたびに 1 回だけ動かす。
  * 詳細は地図に重ならない（結果領域の別の画面に出る）ので、寄せるときに右端をあける欄（padRight）は持たない。
- * 動かし方は 1 通りだけなので、種類を表す欄（kind）も持たない。
  */
 export type MapFocus = { bbox: BBox; ids: string[]; nonce: number };
 
@@ -129,7 +128,6 @@ export function shiftAboveCover(target: PixelBox, cover: PixelBox, gap: number):
   return Math.max(0, Math.min(target.bottom + gap - cover.top, target.top - gap));
 }
 
-/** 利用者が「動きを減らす」設定にしているか（OS の prefers-reduced-motion）。matchMedia が無い環境では false */
 export function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

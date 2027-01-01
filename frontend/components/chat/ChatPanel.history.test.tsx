@@ -101,7 +101,6 @@ describe('ログインしていない: 今までどおり（履歴の API も /a
     expect(router.countPrefix('/api/auth/token')).toBe(0);
     expect(router.countPrefix('/api/conversations')).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
-    // 2 回目も同じ
     await ask('続き');
     await waitFor(() => expect(router.count('POST /api/chat')).toBe(2));
     expect(chatBody(1)).not.toHaveProperty('conversation_id');
@@ -182,7 +181,6 @@ describe('ログイン中: 保存（conversation_id）', () => {
     await ask('ひとつめ');
     await screen.findByText('回答です。');
     const first = chatBody(0).conversation_id!;
-    // サイドパネルの「新しい会話」
     await userEvent.click(sideNewConversation());
     await waitFor(() => expect(window.sessionStorage.getItem(CONVERSATION_ID_KEY)).toBeNull());
     expect(welcome()).toBeInTheDocument();
@@ -247,7 +245,6 @@ describe('ログインの確認が通らないとき（仕様 §7.1.7）', () =>
     await screen.findByText('二つ目の回答');
     expect(chatBody(3)).not.toHaveProperty('conversation_id');
     expect(router.to('POST /api/chat')[3]?.headers.get('authorization')).toBeNull();
-    // 以降は、トークンも取りに行かない・注記も繰り返さない・保存もしない
     expect(router.count('GET /api/auth/token')).toBe(tokenCalls);
     expect(screen.getAllByText(MSG_NOT_SAVED)).toHaveLength(1);
     expect(window.sessionStorage.getItem(CONVERSATION_ID_KEY)).toBeNull();
@@ -607,7 +604,6 @@ describe('開き直した会話の、解析結果（run）の食い違い（仕�
     expect(note).toHaveTextContent(MSG_STALE_RUN);
     expect(MSG_STALE_RUN).toBe('この会話の一部は、いまとは別の解析結果に基づいています。件数や地図は、いまのデータと食い違うことがあります。');
     expect(screen.getAllByText(MSG_STALE_RUN)).toHaveLength(1);
-    // 会話の先頭（回答より前）
     const first = chatRegion().querySelector('.chat__scroll')!.firstElementChild;
     expect(first).toBe(note);
     // 一覧の写真のカードと、地図の表示の「地図で見る」は押せない。検出画像は、写真も、写真を押すボタンも出さない
@@ -620,7 +616,6 @@ describe('開き直した会話の、解析結果（run）の食い違い（仕�
     expect(chatRegion().querySelector('img')).toBeNull();
     // 候補の一覧と検出画像の、2 つのカードに出る
     expect(screen.getAllByText(MSG_STALE_PHOTO)).toHaveLength(2);
-    // 数字・題名は、保存された値のまま
     expect(screen.getByRole('region', { name: count.title })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: count.title }).querySelector('.count-value')).toHaveTextContent('33');
     expect(screen.getByRole('region', { name: table.title })).toBeInTheDocument();

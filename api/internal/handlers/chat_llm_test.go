@@ -50,7 +50,7 @@ func TestChatLLMFailureIsA502WithAFixedBody(t *testing.T) {
 	}
 }
 
-// LLM の失敗でないエラー（DB など）は、これまでどおり 503・500。
+// LLM の失敗でないエラー（DB など）は、503・500。
 func TestChatNonLLMErrorsAreNotA502(t *testing.T) {
 	tt := chatTester(t, &fakeChat{err: errors.New("評価ファイルを読めません")})
 	rec := tt.post(`{"messages":[{"role":"user","content":"x"}]}`, jsonCT)

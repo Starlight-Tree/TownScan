@@ -52,7 +52,6 @@ func TestRenderCount(t *testing.T) {
 			}
 		}
 	}
-	// 3 桁区切り
 	big := CountResult{Type: "count", Total: 12345, Filter: FilterInfo{Scope: "全地区"}}
 	if got := Render(big); !strings.Contains(got, "は 12,345 件です。") {
 		t.Errorf("3 桁区切り = %s", got)
@@ -233,7 +232,6 @@ func TestRenderCompare(t *testing.T) {
 	if got, want := renderCompareBrief(panels), found+"は 0 件です。見落としがありえるので、パネルが無いとは言い切れません（検出の正しさは測っていません）。"; got != want {
 		t.Errorf("パネル（短い本文・0 件）= %s", got)
 	}
-	// 知らない並びのキーは、キーをそのまま書く
 	r := CompareResult{Items: []CompareItem{{Name: "甲", Counts: store.AreaCounts{Total: 4}}}, SortKey: "total"}
 	if got := Render(r); !strings.Contains(got, "候補の合計が最も多いのは 甲 で、4 件です。") {
 		t.Errorf("= %s", got)
@@ -250,7 +248,6 @@ func TestRenderListBrief(t *testing.T) {
 		{TableResult{Total: 1234, Shown: 10, Filter: &FilterInfo{Scope: "全地区"}}, "新しく建ったか、建て替わった可能性がある建物の候補は 1,234 件です。一覧は、面積の大きい順の 10 件です。"},
 		{TableResult{Filter: &FilterInfo{Scope: "仮想町", Cls: "uncertain"}}, "仮想町で、判定できていない候補はありません。"},
 		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Cls: "confirmed_new"}}, "モデルが 2014 年の写真では見つけていない候補は 2 件です。"},
-		// パネルがある候補だけ
 		{TableResult{Total: 2, Shown: 2, Filter: &FilterInfo{Scope: "試験町", WithPanels: true}}, "試験町で、新しく建ったか、建て替わった可能性がある建物の候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 2 件です。" +
 			"見まちがいや見落としがありえます（検出の正しさは測っていません）。"},
 		{TableResult{Total: 12, Shown: 10, Filter: &FilterInfo{Scope: "全地区", Cls: "uncertain", WithPanels: true}}, "判定できていない候補のうち、モデルが 2024 年の写真から太陽光パネルを見つけたのは 12 件です。" +

@@ -26,7 +26,7 @@ var (
 // 出力の画素での座標の上限。外周の頂点がこれを超えるのは、データの誤り（正しい外周は、切り出しの中か、そのすぐ近く）
 const maxOutlineCoordinate = 1e6
 
-// styleFor は、分類の見た目。知らない分類は uncertain（Python の CLASS_STYLE.get(cls, CLASS_STYLE["uncertain"]) と同じ）。
+// styleFor は、分類の見た目。知らない分類は uncertain。
 func styleFor(class string) style {
 	switch class {
 	case store.ClassConfirmedNew:

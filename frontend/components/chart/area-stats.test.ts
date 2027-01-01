@@ -16,7 +16,7 @@ function area(id: string, name: string, counts: [number, number, number], total?
 }
 
 const ALL = new Set<CandidateClass>(['confirmed_new', 'existing_omission', 'uncertain']);
-// 中央（「2014 年も検出」）は、実際のデータと同じく 0
+// 中央（「建て替えの候補」）は 0
 const areas = [area('a', 'イースト地区', [8, 0, 2]), area('b', 'アサヒ地区', [4, 0, 6]), area('c', 'ノース地区', [5, 0, 4]), area('d', 'ゼロ地区', [0, 0, 0])];
 
 describe('地区の集計の補助', () => {
@@ -80,7 +80,6 @@ describe('複数の地区（区など）の件数', () => {
     expect(two.found).toBe(true);
     expect(two.byClass).toEqual({ confirmed_new: 13, existing_omission: 0, uncertain: 6 });
     expect(two.total).toBe(19);
-    // 1 要素の集合・文字列・null / ''（全地区）は、これまでと同じ答え
     expect(sumCounts(areas, new Set(['c']))).toEqual(sumCounts(areas, 'c'));
     expect(sumCounts(areas, null)).toEqual(sumCounts(areas, ''));
     expect(sumCounts(areas, new Set(['a', 'b', 'c', 'd'])).total).toBe(sumCounts(areas, '').total);

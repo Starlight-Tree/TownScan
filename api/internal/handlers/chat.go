@@ -13,7 +13,7 @@ import (
 	"townscan/api/internal/httpx"
 )
 
-// POST /api/chat（backend/app/routes.py の chat）。会話（messages）を受け、ツールの結果つきの返答を返す。
+// POST /api/chat。会話（messages）を受け、ツールの結果つきの返答を返す。
 // 保存は、任意の conversation_id が付いた要求だけ（ログイン中の会話の履歴。history.go・仕様 §2.3）。付けなければ、保存せず Authorization も見ない。
 // 文脈は、保存の有無に関わらず、送られた messages の末尾 chat.ContextMessages 件だけから作る（保存した発言から組み直さない）。
 // 本文の検証（形・件数・文字数）は、Pydantic のモデルと同じ場所（loc）・同じ文言のエラー（422）にする。入力値は応答に出さない。
@@ -25,7 +25,7 @@ type Chatter interface {
 
 var _ Chatter = (*chat.Service)(nil)
 
-// 受け付ける件数の上限。frontend は会話の全履歴を送るので、往復が増えても弾かない（弾くと、その会話は二度と進まない）。
+// 受け付ける件数の上限。frontend が送るのは 40 件まで（frontend/components/chat/history.ts の MAX_MESSAGES）なので、往復が増えても弾かない（弾くと、その会話は二度と進まない）。
 // 返答に使うのは末尾の chat.ContextMessages 件だけ
 const (
 	maxChatMessages = 500
@@ -82,7 +82,7 @@ func (a *api) chat(w http.ResponseWriter, r *http.Request, _ httpx.Params) {
 	}
 	// conversation_id つき（会話の履歴。history.go）: 検査の順は、本文（形・空でない最後の user・conversation_id の形・NUL）→ ログイン → 利用者の行 →
 	// 発言数の上限 → 回答の作成 → 保存。回答の作成（LLM）の前に、すべて済ませる（拒否された要求で課金しない）。
-	// conversation_id が無い（または null）要求は、今までと同じ（Authorization を見ない・保存しない）
+	// conversation_id が無い（または null）要求は、Authorization を見ない・保存しない
 	save := hasConv && a.d.History != nil
 	var userID string
 	if save {
@@ -166,7 +166,7 @@ func detail(msg string, loc ...string) apierr.Detail {
 	return apierr.Detail{Loc: append([]string{"body"}, loc...), Msg: msg}
 }
 
-// parseChatRequest は、本文を ChatRequest（{"messages": [{"role": "user"|"assistant", "content": 2000 文字まで}, …]（1〜500 件）}）として検証する。
+// parseChatRequest は、本文を {"messages": [{"role": "user"|"assistant", "content": 2000 文字まで}, …]（1〜500 件）} として検証する。
 // 余分なキーは無視する。エラーは、見つかった順にすべて返す（Pydantic と同じ。件数が多すぎるときは、件数のエラーだけ）。
 func parseChatRequest(b httpx.Body) ([]chat.Message, []apierr.Detail) {
 	switch b.Kind {

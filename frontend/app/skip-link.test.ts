@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// スキップリンク（キーボードで、サイドパネルや横帯を飛ばして本文へ移る）の行き先は、ルートの layout の href="#main" と、
+// スキップリンク（キーボードで、サイドパネルを飛ばして本文へ移る）の行き先は、ルートの layout の href="#main" と、
 // 各画面の枠の <main id="main"> の対応でだけ決まる。片方を変えると、リンクが何も指さなくなる（テストが無いと、全件合格のまま壊れる）。
 // layout.tsx は next/font を読み込むので、theme.test.ts の app/layout.tsx の節と同じく、ファイルの中身を読んで確かめる。
 const read = (...path: string[]) => readFileSync(join(process.cwd(), 'app', ...path), 'utf8');

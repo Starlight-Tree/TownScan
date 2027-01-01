@@ -22,19 +22,17 @@ def test_single_rectangle_area_and_shape():
     w, s, e, n = tilemath.tile_bbox_lonlat(*TILE)
     minx, miny, maxx, maxy = b.geom_lonlat.bounds
     assert w < minx < maxx < e and s < miny < maxy < n
-    # 位置: 画素 (100, 80)〜(120, 90) の lon/lat
     lon0, lat0 = tilemath.pixel_to_lonlat(*TILE, 100, 80)
     lon1, lat1 = tilemath.pixel_to_lonlat(*TILE, 120, 90)
     assert (minx, maxx) == pytest.approx((lon0, lon1), abs=1e-9)
     assert (maxy, miny) == pytest.approx((lat0, lat1), abs=1e-9)
-    # 面積は geo.area_m2（lon/lat から EPSG:6670）と一致する
     assert b.area_m2 == pytest.approx(geo.area_m2(b.geom_lonlat))
 
 
 def test_threshold_is_inclusive_and_binarize_handles_nan():
     prob = np.zeros((256, 256), dtype=np.float32)
     prob[10:30, 10:30] = 0.5
-    assert vectorize.binarize(prob, 0.5).sum() == 400  # prob >= threshold
+    assert vectorize.binarize(prob, 0.5).sum() == 400
     assert vectorize.binarize(prob, 0.5001).sum() == 0
     prob[0, 0] = np.nan
     assert vectorize.binarize(prob, 0.0)[0, 0] == True  # noqa: E712 NaN は 0 として扱い、閾値 0 なら建物側
@@ -131,7 +129,7 @@ def test_mask_without_edge_skip_drops_chosen_components_too():
     assert len(comps) == 3 and len(inner) == 2
     assert vectorize.mask_without_edge(comps, mask.shape, skip=[inner[0]]).sum() == 400  # 縁の 1 つと、番号で指した 1 つを除く
     assert vectorize.mask_without_edge(comps, mask.shape, skip=inner).sum() == 0
-    assert vectorize.mask_without_edge(comps, mask.shape, skip=[]).sum() == 800  # 指定なしは従来どおり
+    assert vectorize.mask_without_edge(comps, mask.shape, skip=[]).sum() == 800  # 指定なしなら、縁の 1 つだけを除く
 
 
 def test_buildings_remember_their_component_index():
@@ -140,7 +138,7 @@ def test_buildings_remember_their_component_index():
     comps = extracted[1]
     blds = vectorize.vectorize_tile(prob, *TILE, extracted=extracted)
     assert sorted(b.comp_index for b in blds) == list(range(len(comps)))
-    for b in blds:  # 番号の指す成分は、同じ縁の判定を持つ
+    for b in blds:
         assert comps[b.comp_index].edge_touch == b.edge_touch
 
 

@@ -23,7 +23,6 @@ describe('候補の一覧', () => {
     render(<CandidateList areaId={null} cls={null} onSelect={vi.fn()} />);
     const details = heading().closest('details')!;
     expect(details).toHaveTextContent('分類が 1 つのときだけ、一覧も絞り込みます。');
-    // 見出し（summary）のすぐ次に置く
     expect(heading().nextElementSibling).toHaveTextContent('分類が 1 つのときだけ');
     await userEvent.click(heading());
     expect(details).toHaveTextContent('分類が 1 つのときだけ、一覧も絞り込みます。');

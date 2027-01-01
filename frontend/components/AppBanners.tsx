@@ -2,10 +2,7 @@
 
 import { useHealth } from './HealthProvider';
 
-/**
- * 本文の上に出すバナー（どの幅でも出す）: 合成データ（テスト用）のとき、API に接続できないとき。
- * /api/health を、HealthProvider から読む。以前は上の横帯（AppHeader）の中にあったが、横帯をやめたので、ここへ分けた。
- */
+/** 本文の上に出すバナー（どの幅でも出す）: 合成データ（テスト用）のとき、API に接続できないとき。 */
 export function AppBanners() {
   const { state, reload } = useHealth();
   const health = state.status === 'ready' ? state.data : null;

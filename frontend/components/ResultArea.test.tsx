@@ -192,7 +192,6 @@ describe('帯の右端の部品（trailing。拡大ビューの「閉じる」�
     const trailing = screen.getByRole('button', { name: '閉じる' });
     expect(list).not.toContainElement(trailing);
     expect([...list.children].every((c) => c.getAttribute('role') === 'tab')).toBe(true);
-    // 帯（タブの列と右端の部品を並べる親）の中で、部品はタブの列のあとにある
     expect(list.nextElementSibling).toBe(trailing);
     expect(list.parentElement).toBe(trailing.parentElement);
   });
@@ -241,7 +240,6 @@ describe('結果領域まわりの CSS（空の状態のフォーカスの輪・
 });
 
 describe('1 つの画面の描画が壊れても、アプリ全体を巻き込まない（白地・英語の既定のエラー画面にしない）', () => {
-  /** 描画で例外を出す部品。`broken.on` が true のあいだ出す */
   const broken = { on: true };
   function Bomb(): ReactNode {
     if (broken.on) throw new Error('地図が壊れた');

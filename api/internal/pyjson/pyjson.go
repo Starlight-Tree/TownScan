@@ -1,7 +1,7 @@
 // Package pyjson は、Python の API（FastAPI）と同じ書式で JSON を書く。
 //
 // Python の API は json.dumps(ensure_ascii=False, allow_nan=False, separators=(",", ":")) で本文を作る。
-// Go の encoding/json との違いは次の 3 つで、ここで合わせる（JSON として同値でも、バイト列が違うと差分検査が読みにくくなるため）。
+// Go の encoding/json との違いは次の 3 つで、ここで合わせる。
 //   - 浮動小数点: Python は 100.0 を "100.0"、1e-5 を "1e-05" と書く（Go は "100"・"0.00001"）。Float がそれを書く
 //   - HTML 用の置き換え（< > & を 16 進の逃がしに変える）をしない
 //   - 末尾に改行を付けない

@@ -44,13 +44,13 @@ def row_label(cls: str, reason: str) -> str:
 
 A1, A2, A3 = "z18-226249-105759", "z18-226250-105759", "z18-226249-105760"
 
-# provenance の固定の文（旧 Python の API の provenance.py。git 履歴 e9a6614）
+# provenance の固定の文（api/internal/store/provenance.go）
 SOURCE_CANDIDATES = "IGN（フランス国土地理院）の空中写真（BD ORTHO 2014・2024 年）から建物を抽出し、2 時点を比較した結果"
 SOURCE_ACCURACY = "2014 年の写真での建物抽出の評価"
 NOTE_SYNTHETIC = "合成データ（テスト用）です。実データではありません。"
 NOTE_UNVERIFIED_ACCURACY = "数字は 2014 年の写真で測った値。分類の閾値は未検証の初期値。"
 
-# 候補の説明文（旧 Python の API の explanations.py。git 履歴 e9a6614。reason ごとの固定文）
+# 候補の説明文（api/internal/store/explanations.go。reason ごとの固定文）
 EXPLANATIONS = {
     "new_absent_2014": "2024 年の写真では建物を検出し、2014 年の写真では検出していません。前からある建物の場合もあるので、写真で確かめてください。",
     "present_2014": "2014 年の写真にも既に建物があります。",

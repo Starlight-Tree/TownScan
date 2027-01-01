@@ -76,7 +76,6 @@ func (rte route) match(path string) (Params, bool) {
 	return params, true
 }
 
-// matchesAnyMethod は、メソッドを問わず、パスに合うルートがあるか。
 func (rt *Router) matchesAnyMethod(path string) bool {
 	for _, rte := range rt.routes {
 		if _, ok := rte.match(path); ok {

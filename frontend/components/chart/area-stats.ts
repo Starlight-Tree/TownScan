@@ -21,7 +21,6 @@ export function countsOf(area: AreaSummary, withPanels = false): ClassCounts | u
   return withPanels ? area.panels?.candidates : area.counts;
 }
 
-/** 表示対象の分類の件数だけを足す */
 export function sumShown(byClass: ClassSums, classes: ReadonlySet<CandidateClass>): number {
   let sum = 0;
   for (const c of CLASS_ORDER) if (classes.has(c)) sum += byClass[c];

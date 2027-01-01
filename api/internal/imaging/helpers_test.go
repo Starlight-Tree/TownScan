@@ -49,7 +49,7 @@ func encodePNG(t testing.TB, img image.Image) []byte {
 	return buf.Bytes()
 }
 
-// writeTiles は、dir に、両年の合成の写真（256x256）を置く。
+// writeTiles は、dir に、Years の全部の年の合成の写真（256x256）を置く。
 func writeTiles(t testing.TB, dir string, x, y int) {
 	t.Helper()
 	for _, year := range Years {
@@ -112,9 +112,9 @@ func (r rect) geometry(x, y int) []byte {
 
 // 契約の合成データの A1 の 3 候補（画素の箱）
 var (
-	boxNew      = rect{100, 100, 140, 130} // 新規出現。中心 (120, 115)
-	boxOmission = rect{30, 40, 50, 55}     // 既存の描き漏れ
-	boxEdge     = rect{216, 200, 256, 236} // 判定保留。タイルの右下の縁に接している
+	boxNew      = rect{100, 100, 140, 130} // 2014 年は未検出。中心 (120, 115)
+	boxOmission = rect{30, 40, 50, 55}     // 建て替えの候補
+	boxEdge     = rect{216, 200, 256, 236} // 未判定。タイルの右下の縁に接している
 )
 
 func request(year int, box rect, class string, size int) Request {

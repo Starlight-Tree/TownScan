@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// 結果の出どころ（Provenance）。仕様 §4.5: { source, photo_years, model, metric?, run_id, run_kind, note? }。backend/app/provenance.py と同じ。
+// 結果の出どころ（Provenance）。仕様 §4.5: { source, photo_years, model, metric?, run_id, run_kind, note? }。
 
 // photoYears は、候補を決めるのに比べた 2 時点の写真の年。間の年は入らない（Run.PhotoYears）。
 var photoYears = []int{2014, 2024}

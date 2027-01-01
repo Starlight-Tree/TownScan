@@ -1,7 +1,7 @@
 'use client';
 
 // 地図の描画（Leaflet）。React の外にある命令的な部品なので、状態は props から差分で反映する。
-// 選んだ理由: ラスタータイル（地理院）と GeoJSON の重ね描きだけで足り、WebGL を要さず軽い（MapLibre GL JS は不要）。
+// 選んだ理由: ラスタータイル（IGN）と GeoJSON の重ね描きだけで足り、WebGL を要さず軽い（MapLibre GL JS は不要）。
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';

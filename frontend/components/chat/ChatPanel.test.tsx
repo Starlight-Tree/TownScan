@@ -203,7 +203,6 @@ describe('チャットの長さの上限', () => {
     const { input } = setup();
     await userEvent.type(input(), '届かない質問{Enter}');
     await screen.findByRole('alert');
-    // 失敗した発言は、未送信と分かる形で画面に残る
     expect(screen.getByText('届かない質問')).toBeInTheDocument();
     expect(screen.getByText('未送信')).toBeInTheDocument();
 
@@ -305,7 +304,6 @@ describe('新しい会話', () => {
     await userEvent.click(screen.getByRole('button', { name: '新しい会話' }));
     expect(screen.queryByText(/調べています/)).not.toBeInTheDocument();
     expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'false');
-    // 遅れて届いた返答は、新しい会話に混ざらない
     resolveFirst(jsonResponse(reply('古い答え')));
 
     await userEvent.type(input(), '新しい質問');
@@ -370,7 +368,6 @@ describe('最初の画面（説明・サンプルの質問）', () => {
     await userEvent.click(button);
     expect(actions.expand).toHaveBeenCalledTimes(1);
     expect(actions.expand).toHaveBeenCalledWith(null, { type: 'view', view: 'map' }, button);
-    // 質問を送ったわけではない
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -1053,7 +1050,6 @@ describe('入力欄（DocuNavi の Composer と同じ作り: 枠の中の伸び�
     expect(send()).toHaveClass('btn', 'btn--primary', 'btn--icon');
     expect(send()).toHaveTextContent('');
     expect(send().querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    // 以前の、文字の「送信」ボタンと、別の 1 行入力（.input）は無い
     expect(document.querySelector('input.input')).toBeNull();
     expect(screen.queryByText('送信')).not.toBeInTheDocument();
   });

@@ -49,7 +49,6 @@ func TestStrokeSegmentCoversExactlyWidthTimesLengthOnAxisAlignedLines(t *testing
 	}
 }
 
-// 斜めの線も、面積は幅 x 長さにほぼ等しい（向きで太さが変わらない）
 func TestStrokeSegmentDiagonalAreaMatchesWidthTimesLength(t *testing.T) {
 	for _, deg := range []float64{15, 30, 45, 60, 75, 120, 200, 300} {
 		rad := deg * math.Pi / 180
@@ -166,7 +165,6 @@ func TestStrokeDashedKeepsThePhaseAcrossSegments(t *testing.T) {
 	}
 }
 
-// 桁外れに長い線でも、時間は画像の大きさで決まり、周期の位相も保たれる
 func TestStrokeDashedHugeCoordinatesFinishQuicklyAndKeepTheRhythm(t *testing.T) {
 	img := blank(64, 16)
 	start := time.Now()
@@ -250,7 +248,6 @@ func TestOuterRing(t *testing.T) {
 	if got[0] != [2]float64{130.5, 32.5} || got[1] != [2]float64{131.5, 33.5} {
 		t.Errorf("頂点 = %v", got)
 	}
-	// 頂点の数の上限
 	big := `{"coordinates":[[` + strings.Repeat(`[130.0,32.0],`, 100) + `[130.0,32.0]]]}`
 	if _, err := outerRing([]byte(big), 100); !errors.Is(err, ErrInvalid) {
 		t.Errorf("101 頂点: err = %v, 上限 100 の ErrInvalid を期待", err)

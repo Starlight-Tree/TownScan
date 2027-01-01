@@ -12,7 +12,7 @@ import (
 )
 
 // ErrUnavailable は、DB に届かない・接続を取れないときのエラー（errors.Is で調べる）。
-// backend では psycopg.OperationalError と PoolTimeout にあたり、API は 503 db_unavailable にする。
+// API は 503 db_unavailable にする。
 var ErrUnavailable = errors.New("DB に接続できません")
 
 // unavailableError は、ErrUnavailable に当たる、もとのエラーの包み。
@@ -41,7 +41,7 @@ func Kind(err error) string {
 // 08 接続の例外・40 トランザクションの巻き戻し・53 資源不足・54 制限超過・57 運用者の介入（停止など）・58 システムのエラー・F0 設定ファイル
 var operationalClasses = []string{"08", "40", "53", "54", "57", "58", "F0"}
 
-// classify は、pgx・ネットワークのエラーを、API が扱う形にする。DB に届かない類（Python の OperationalError・PoolTimeout）だけを
+// classify は、pgx・ネットワークのエラーを、API が扱う形にする。DB に届かない類だけを
 // ErrUnavailable に当たる包みにし、それ以外（SQL の誤り・値の型の不一致など）はそのまま返す。
 func classify(err error) error {
 	if err == nil {
@@ -71,7 +71,7 @@ func unavailable(err error) bool {
 		errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF),
 		errors.Is(err, pgconn.ErrConnClosed),
 		pgconn.SafeToRetry(err), pgconn.Timeout(err),
-		errors.Is(err, context.DeadlineExceeded): // プールから接続を取れないまま、待ち時間（10 秒）が過ぎた（PoolTimeout）
+		errors.Is(err, context.DeadlineExceeded): // プールから接続を取れないまま、待ち時間（10 秒）が過ぎた
 		return true
 	}
 	// 閉じたプール（puddle の "closed pool"）。プールが閉じているのは、DB が使えないのと同じ扱い

@@ -100,7 +100,6 @@ func TestRouterMatchesStarlette(t *testing.T) {
 		{"HEAD", "/api/areas", 405, "", ""},
 		{"OPTIONS", "/api/areas", 405, "", notAllowed},
 		{"GET", "/api/chat", 405, "", notAllowed},
-		// 無いパス
 		{"GET", "/nothing", 404, "", notFound},
 		{"GET", "/", 404, "", notFound},
 		{"GET", "/api//areas", 404, "", notFound},

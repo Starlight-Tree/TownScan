@@ -41,7 +41,6 @@ const loadFeatures = async (signal: AbortSignal): Promise<CandidateFeature[]> =>
 const NO_AREAS: AreaSummary[] = [];
 const NO_STATES: ReadonlyMap<string, AnswerView> = new Map();
 
-/** 「写真の比較」で候補を選んでいないときの表示 */
 function PhotosEmptyState() {
   return (
     // フォーカスできる中身が無いパネルなので、外枠をフォーカスできるようにする（キーボードの人がパネルへ入れるように）

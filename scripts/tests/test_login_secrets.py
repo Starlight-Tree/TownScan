@@ -89,7 +89,6 @@ if argv[:2] == ["secrets", "set"]:
 sys.exit(9)
 """
 
-# 偽の openssl: 呼ばれた引数を記録し、偽の乱数を返す（FAKE_OPENSSL_FAIL=1 なら失敗）
 FAKE_OPENSSL = f"""#!/bin/sh
 echo "openssl $*" >> "$FAKE_LOG"
 if [ "${{FAKE_OPENSSL_FAIL:-}}" = 1 ]; then echo "openssl: 偽の失敗" >&2; exit 1; fi
@@ -173,7 +172,7 @@ class Sandbox:
     def run_tty(self, args: list[str], answers: list[tuple[str, str]], timeout: float = 30.0, **extra_env: str) -> tuple[int, str]:
         """疑似端末で流す。answers は (プロンプトの文字列, 返す入力) の並び。プロンプトが出たら、その入力を 1 行で打つ。戻り値は (終了コード, 画面に出た全文)。"""
         pid, fd = pty.fork()
-        if pid == 0:  # 子: スクリプトに置き換わる
+        if pid == 0:
             try:
                 os.execve(BASH, [BASH, str(SCRIPT), *args], self.env(**extra_env))
             finally:
@@ -264,7 +263,7 @@ def test_bad_arguments_print_usage_and_exit_2(box, args):
     r = box.run_plain(*args)
     assert r.returncode == 2
     assert "使い方" in r.stderr
-    assert box.calls() == []  # 何も呼んでいない
+    assert box.calls() == []
 
 
 def test_without_a_terminal_it_does_nothing_and_never_calls_infisical(box, tmp_path):
@@ -273,8 +272,8 @@ def test_without_a_terminal_it_does_nothing_and_never_calls_infisical(box, tmp_p
         r = box.run_plain(*args)
         assert r.returncode == 3, r.stderr
         assert "対話端末ではない" in r.stderr and "infisical は呼んでいません" in r.stderr
-    assert box.calls() == []  # infisical も openssl も python3 も呼ばれていない
-    assert j.exists()  # JSON も触らない
+    assert box.calls() == []
+    assert j.exists()
     assert_temp_files_are_gone(box)
 
 
@@ -297,7 +296,7 @@ def test_prompts_register_the_four_values_without_showing_any(box):
     assert_no_fake_values(box, out)
     path = assert_only_the_temp_path_was_passed(box)
     [rec] = box.set_records()
-    assert rec["path"] == path and rec["mode"] == "0o600"  # 権限 600 の一時ファイル
+    assert rec["path"] == path and rec["mode"] == "0o600"
     assert parse_env(rec["content"]) == {
         "GOOGLE_CLIENT_ID": FAKE_ID, "GOOGLE_CLIENT_SECRET": FAKE_SECRET, "BETTER_AUTH_SECRET": FAKE_AUTH, "GEMINI_API_KEY": FAKE_GEMINI,
     }
@@ -327,7 +326,7 @@ def test_an_existing_better_auth_secret_is_never_recreated(box):
     assert code == 0, out
     [rec] = box.set_records()
     assert "BETTER_AUTH_SECRET" not in rec["content"]
-    assert "openssl" not in " ".join(box.calls())  # 乱数も頼まない
+    assert "openssl" not in " ".join(box.calls())
     assert "BETTER_AUTH_SECRET（既存のまま）" in out
     assert parse_env(box.state.read_text())["BETTER_AUTH_SECRET"] == "existing-value-0005"
     assert "existing-value-0005" not in out
@@ -386,8 +385,8 @@ def test_from_json_registers_without_prompting_for_google_and_deletes_the_json(b
     code, out = box.run_tty([PROJECT, "--from-json", str(j)], [("GEMINI_API_KEY（", FAKE_GEMINI)])
     assert code == 0, out
     assert out.count("入力は表示されません") == 1  # Google の 2 つは聞かない（聞くのは Gemini だけ）
-    assert_no_fake_values(box, out)  # (1) 偽の値が標準出力・標準エラーに出ない（infisical・python3 への引数にも出ない）
-    # (2) infisical に渡るのは一時ファイルのパスだけ。python3 に渡るのは、-I -c とコードのあとの JSON と一時ファイルのパスだけ
+    assert_no_fake_values(box, out)
+    # infisical に渡るのは一時ファイルのパスだけ。python3 に渡るのは、-I -c とコードのあとの JSON と一時ファイルのパスだけ
     path = assert_only_the_temp_path_was_passed(box)
     [py] = [c for c in box.calls() if c.startswith("python3 ")]
     assert re.fullmatch(rf"python3 -I -c \[code\] {re.escape(str(j))} {re.escape(path)}", py), py
@@ -397,7 +396,7 @@ def test_from_json_registers_without_prompting_for_google_and_deletes_the_json(b
         "GOOGLE_CLIENT_ID": FAKE_ID, "GOOGLE_CLIENT_SECRET": FAKE_SECRET, "BETTER_AUTH_SECRET": FAKE_AUTH, "GEMINI_API_KEY": FAKE_GEMINI,
     }
     assert f"GOOGLE_CLIENT_ID（{len(FAKE_ID)} 文字）" in out and f"GOOGLE_CLIENT_SECRET（{len(FAKE_SECRET)} 文字）" in out
-    assert not j.exists()  # (3) 成功したら JSON が消える
+    assert not j.exists()
     assert f"JSON を削除しました: {j}" in out
     assert_temp_files_are_gone(box)
 
@@ -416,7 +415,7 @@ def test_from_json_keeps_the_json_when_the_registration_fails(box, tmp_path):
     before = j.read_bytes()
     code, out = box.run_tty([PROJECT, "--from-json", str(j)], [("GEMINI_API_KEY（", "")], FAKE_SET_FAIL="1")
     assert code == 1 and "登録に失敗しました" in out
-    assert j.read_bytes() == before  # (4) 失敗したら JSON は残る（中身も同じ）
+    assert j.read_bytes() == before
     assert "JSON を削除しました" not in out
     assert_no_fake_values(box, out)
     assert_temp_files_are_gone(box)
@@ -500,7 +499,7 @@ def test_from_json_rejects_a_missing_file_and_a_symlink(box, tmp_path):
     code, out = box.run_tty([PROJECT, "--from-json", str(link)], [])
     assert code == 1 and "通常のファイルではありません" in out
     assert real.exists() and link.is_symlink()
-    assert box.calls() == []  # infisical にも python3 にも、まだ触れていない
+    assert box.calls() == []
 
 
 def test_from_json_rejects_a_huge_file_without_reading_it_all(box, tmp_path):

@@ -113,7 +113,6 @@ func TestAreaUnionBBox(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	a1, a2 := seedChatData(t, s)
-	// 地区の箱を、地区ごとに変える（西・南・東・北）
 	exec(t, s, "UPDATE areas SET west = 130.50, south = 32.50, east = 130.60, north = 32.60 WHERE run_id = 'r1' AND id = $1", a1)
 	exec(t, s, "UPDATE areas SET west = 130.55, south = 32.40, east = 130.80, north = 32.55 WHERE run_id = 'r1' AND id = $1", a2)
 	b, err := s.AreaUnionBBox(ctx, "r1", nil)
@@ -126,7 +125,6 @@ func TestAreaUnionBBox(t *testing.T) {
 	if b, _ := s.AreaUnionBBox(ctx, "r1", []string{a2, a1}); b == nil || *b != [4]pyjson.Float{130.50, 32.40, 130.80, 32.60} {
 		t.Errorf("2 地区 = %v", b)
 	}
-	// 地区が 1 つも無い（知らない id・空の一覧・run が無い）→ nil
 	for name, ids := range map[string][]string{"知らない id": {"z18-9-9"}, "空の一覧": {}} {
 		if b, err := s.AreaUnionBBox(ctx, "r1", ids); b != nil || err != nil {
 			t.Errorf("%s = %v, %v", name, b, err)

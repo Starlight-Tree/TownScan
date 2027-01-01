@@ -122,7 +122,6 @@ describe('拡大ビュー: タブの画面の側の構造。モーダルでも�
     const target = document.getElementById(mapTab.getAttribute('aria-controls')!)!;
     expect(root()).toContainElement(target);
     expect(target).toHaveAttribute('aria-labelledby', mapTab.id);
-    // 選ぶと切り替わる
     expect(mapTab).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(outerTab('グラフ'));
     expect(outerTab('グラフ')).toHaveAttribute('aria-selected', 'true');

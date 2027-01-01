@@ -41,7 +41,6 @@ export function areaScopeIds(f: MapFilter): ReadonlySet<string> | null {
   return null;
 }
 
-/** 分類 1 つの表示を切り替えた絞り込み。ほかの条件（地区・パネル）は、いまのまま */
 export function toggleClass(f: MapFilter, c: CandidateClass): MapFilter {
   const next = new Set(f.classes);
   if (next.has(c)) next.delete(c);
@@ -49,7 +48,6 @@ export function toggleClass(f: MapFilter, c: CandidateClass): MapFilter {
   return { ...f, classes: next };
 }
 
-/** 「パネルがある候補だけ」を付け外しした絞り込み。ほかの条件は、いまのまま */
 export function togglePanels(f: MapFilter): MapFilter {
   const { withPanels, ...rest } = f;
   return withPanels ? rest : { ...rest, withPanels: true };
@@ -90,7 +88,7 @@ export function isWellFormedResult(r: unknown): r is ToolResult {
 }
 
 /**
- * 結果の絞り込み条件（backend の _filter_info）の地区の部分。area_ids（2 つ以上）があればそれ、なければ area_id、どちらも無ければ全地区。
+ * 結果の絞り込み条件（API の FilterInfo）の地区の部分。area_ids（2 つ以上）があればそれ、なければ area_id、どちらも無ければ全地区。
  * area_ids があるときは areaId を '' にする（MapFilter の約束）
  */
 function areaPart(filter: ResultFilter | null | undefined): Pick<MapFilter, 'areaId' | 'areaIds' | 'scope'> {
@@ -100,7 +98,6 @@ function areaPart(filter: ResultFilter | null | undefined): Pick<MapFilter, 'are
   return { areaId: typeof f?.area_id === 'string' ? f.area_id : '' };
 }
 
-/** 結果の絞り込み条件の、パネルの部分 */
 function panelPart(filter: ResultFilter | null | undefined): Pick<MapFilter, 'withPanels'> {
   return filter?.with_panels === true ? { withPanels: true } : {};
 }

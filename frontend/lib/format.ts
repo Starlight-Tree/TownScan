@@ -10,7 +10,6 @@ export function formatArea(m2: number): string {
   return `${oneDecimalFormat.format(m2)} m²`;
 }
 
-/** 0〜1 の割合を % で出す */
 export function formatRatio(ratio: number): string {
   return `${oneDecimalFormat.format(ratio * 100)} %`;
 }

@@ -23,7 +23,7 @@ var (
 	}
 )
 
-// a1 は、両年の写真が読める作業用の置き場
+// a1 は、Years の全部の年の写真が読める作業用の置き場
 func a1(t testing.TB) (*Renderer, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -206,7 +206,6 @@ func TestNoOutlineWhenTheRingHasLessThanTwoPoints(t *testing.T) {
 	}
 }
 
-// 写真の拡大が、一様な写真を一様のまま保ち（暗い縁・はみ出しが無い）、傾きのある写真の位置を正しく保つ
 func TestScalingKeepsAFlatPhotoFlatAndAGradientAccurate(t *testing.T) {
 	r, _ := a1(t)
 	q := request(2024, boxNew, "confirmed_new", 1024)
@@ -259,7 +258,6 @@ func TestRenderIsDeterministicAndSafeToUseConcurrently(t *testing.T) {
 	}
 }
 
-// 同時に作る数が上限に達していると、待つ。待っているあいだに取り消されたら、すぐ返る（作業を始めない）
 func TestRenderWaitsForASlotAndHonorsCancellation(t *testing.T) {
 	r, _ := a1(t)
 	for i := 0; i < cap(r.sem); i++ {
@@ -432,7 +430,6 @@ func TestTileErrors(t *testing.T) {
 			if reason != c.reason {
 				t.Errorf("理由 = %q, 期待 %q", reason, c.reason)
 			}
-			// パス・環境の詳細を漏らさない
 			for _, leak := range []string{dir, outsideDir, "outside.png", "/tmp", "no such file", "permission", "Traceback"} {
 				if strings.Contains(err.Error(), leak) || strings.Contains(reason, leak) {
 					t.Errorf("エラーの文に %q が入っている: %v", leak, err)

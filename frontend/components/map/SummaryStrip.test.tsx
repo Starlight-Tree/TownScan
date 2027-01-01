@@ -19,7 +19,7 @@ function area(id: string, name: string, counts: [number, number, number]): AreaS
   };
 }
 
-// 中央（「建て替えの候補」）は、実際のデータと同じく 0
+// 中央（「建て替えの候補」）は 0
 const areas = [area('a', 'アサヒ地区', [4, 0, 6]), area('b', 'ノース地区', [5, 0, 4]), area('c', 'ミナミ地区', [1200, 0, 0])];
 
 const strip = () => screen.getByRole('group', { name: '件数の集計' });
@@ -109,7 +109,6 @@ describe('分類の件数は、そのまま表示の切り替え（チェック�
       '未判定、10 件',
     ]);
     expect(boxes.every((b) => (b as HTMLInputElement).checked)).toBe(true);
-    // ふつうの幅で 1 行に並べるため、対象・分類・解除は、同じ帯の直下の子
     expect(strip().querySelector('.summary-strip__target')).not.toBeNull();
   });
 
@@ -266,7 +265,7 @@ describe('帯の高さが動かない（「全 m 件のうち…」と「条件�
     const { rerender } = render(view({ areaId: '', classes: all }));
     const [s0, r0] = [scope(), reset()];
 
-    rerender(view({ areaId: '', classes: new Set<CandidateClass>(['confirmed_new']) })); // 分類を 1 つ外す
+    rerender(view({ areaId: '', classes: new Set<CandidateClass>(['confirmed_new']) })); // 分類を 2 つ外す
     expect(scope()).toBe(s0);
     expect(reset()).toBe(r0);
     expect(s0).not.toHaveAttribute('hidden');

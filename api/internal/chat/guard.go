@@ -30,8 +30,8 @@ import (
 //   - 数字の連なりは、結果の値だけから出ていること
 //   - 漢数字+助数詞（件・棟・地区・年など）は、結果と照合せず、必ず落とす
 //
-// 次は Go で足した（Python は見逃す。README の「Python との意図した違い」）。実モデルの返答は、この検査だけが頼りなので塞いだ。
-// かけるのは、実 LLM の返答文（GuardNumbers）と、LLM が書いた refuse の文だけ。模擬モデルの返答文は、数字を結果からだけ作るので、
+// 次は Go で足した（Python は見逃す。README の「Python との意図した違い」）。
+// かけるのは、実 LLM のときの返答文（GuardNumbers）だけ。模擬モデルの返答文は、数字を結果からだけ作るので、
 // Python と同じ範囲の検査（guardTemplateNumbers）のまま（強い検査にすると、利用者の語を写した断りの文が落ちて、応答が Python と変わる）:
 //   - 助数詞の無い漢数字（「七軒」「三千円」「七つ」）。漢数字は、助数詞の有無に依らず、結果と照合せず落とす。
 //     数を表さない語（一覧・一番・一部・十分・万が一など）と、地区名・市町村名の中の漢数字（九品寺など）は、数として見ない（nonNumericWords・known）
@@ -43,7 +43,6 @@ import (
 // SafeTemplate は、数字の検査に落ちたときに返す、数字を含まない固定の文。
 const SafeTemplate = "結果は下のカードのとおりです。数字はカードに表示された値を見てください。"
 
-// numeralKanji は、漢数字として数える文字。
 const numeralKanji = "〇零一二三四五六七八九十百千万"
 
 // kanjiCounters は、漢数字に続けて書くと数になる助数詞（Python の _KANJI_COUNT_RE と同じ）。
@@ -409,7 +408,7 @@ func scanNumbers(content string, allowed map[string]bool, known []string) number
 	return s
 }
 
-// findUnsupportedNumbers は、content にあって、結果から出せない数字（と、漢数字・英語の数詞など）。空なら合格。実 LLM が書いた文に使う（強い検査）。
+// findUnsupportedNumbers は、content にあって、結果から出せない数字（と、漢数字・英語の数詞など）。空なら合格。実 LLM のときの返答文に使う（強い検査）。
 // known は、数として見ない地区名・市町村名（任意）。
 func findUnsupportedNumbers(content string, results any, known ...string) []string {
 	return scanNumbers(content, allowedNumbers(results), known).all()
@@ -423,7 +422,7 @@ func findUnsupportedNumbersLikePython(content string, results any) []string {
 	return slices.Concat(s.digits, s.kanji)
 }
 
-// GuardNumbers は、実 LLM が書いた返答文が合格なら、そのまま返す。満たさなければ、安全なテンプレートを返す（元の文は返さない）。replaced は、差し替えたか。
+// GuardNumbers は、実 LLM のときの返答文が合格なら、そのまま返す。満たさなければ、安全なテンプレートを返す（元の文は返さない）。replaced は、差し替えたか。
 // 強い検査（助数詞の無い漢数字・英語の数詞・区切った数も落とす）。known は、数として見ない地区名・市町村名（漢数字を含む名前を、返答文は書いてよい。省略可）。
 // 数字・本文は、ログに出さない（差し替えた回数だけ、呼び出し側が数える）。
 func GuardNumbers(content string, results []Result, known ...string) (out string, replaced bool) {

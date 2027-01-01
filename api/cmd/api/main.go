@@ -1,9 +1,9 @@
 // TownScan の API（Go）。設定 → DB の接続とスキーマの適用 → 待ち受け → 停止の合図（SIGINT・SIGTERM）で、処理中の応答を終えてから止まる。
 //
 // 決定: docs/decisions/0005-api-in-go.md（API は Go、解析は Python）。振る舞いの正本は docs/spec-prototype.md §4.4。
-// いまあるのは読み取りのエンドポイント（/api/health・/api/areas・/api/candidates・/api/candidates.geojson・/api/candidates/{id}・/api/metrics）と、
-// 検出画像（/api/candidates/{id}/image。internal/imaging）、認証（/api/me。internal/auth）、チャット（POST /api/chat。実 LLM は Claude か Gemini。
-// 模擬モデルは検査だけ。internal/chat）。
+// いまあるのは読み取りのエンドポイント（/api/health・/api/areas・/api/candidates・/api/candidates.geojson・/api/candidates/{id}・/api/panels.geojson・/api/metrics）と、
+// 検出画像（/api/candidates/{id}/image・/api/areas/{id}/panels/image。internal/imaging）、認証（/api/me。internal/auth）、チャット（POST /api/chat。実 LLM は Claude か Gemini。
+// 模擬モデルは検査だけ。internal/chat）、会話の履歴（/api/conversations）。
 //
 // 使い方:
 //
@@ -176,8 +176,8 @@ func llmModel(cfg config.Config) string {
 	return ""
 }
 
-// newAuthenticator は、/api/me のログインの確認。ログインが未設定（cfg.Auth が nil）なら nil で、/api/me が 503 になるだけ（ほかの入口は影響を受けない）。
-// JWKS は、ここでは取りに行かない（最初の /api/me の要求まで取らない。web が先に起きていなくても、api は起動できる）。
+// newAuthenticator は、ログインの確認（/api/me と、会話の履歴の入口が使う）。ログインが未設定（cfg.Auth が nil）なら nil で、それらが 503 になるだけ（ほかの入口は影響を受けない）。
+// JWKS は、ここでは取りに行かない（最初にログインを確かめる要求まで取らない。web が先に起きていなくても、api は起動できる）。
 func newAuthenticator(cfg config.Config, logf func(string, ...any)) handlers.Authenticator {
 	if cfg.Auth == nil {
 		return nil

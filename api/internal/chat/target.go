@@ -96,7 +96,6 @@ func resolveAreas(tc *ToolContext, args Args) ([]string, string, error) {
 	return ids, strings.Join(names, "・"), nil
 }
 
-// cleanCls は、分類の引数。空なら指定なし。知らない分類は不正な引数。
 func cleanCls(args Args) (string, error) {
 	if args.Cls == "" {
 		return "", nil
@@ -171,7 +170,6 @@ func (t target) clsText(all string) string {
 	return "「" + classLabels[t.cls] + "」"
 }
 
-// areaNameOf は、候補の地区の名前。無ければ地区の id。
 func areaNameOf(c store.Summary) string {
 	if c.AreaName != nil && *c.AreaName != "" {
 		return *c.AreaName
@@ -179,7 +177,6 @@ func areaNameOf(c store.Summary) string {
 	return c.AreaID
 }
 
-// candidateByID は、id の候補。無ければ断り。
 func candidateByID(ctx context.Context, tc *ToolContext, id string) (*store.Candidate, error) {
 	cand, err := tc.Data.GetCandidate(ctx, tc.Run.RunID, id)
 	if err != nil {
@@ -194,7 +191,6 @@ func candidateByID(ctx context.Context, tc *ToolContext, id string) (*store.Cand
 // notePanelCandidates は、パネルがある候補だけにしたときの、出どころの注記。
 const notePanelCandidates = "パネルの検出の正しさは測っていない。"
 
-// provenance は、候補の結果の出どころ。withPanels（パネルがある候補だけにしたとき）なら、パネルの注記を足す。
 func provenance(tc *ToolContext, withPanels bool) store.Provenance {
 	if withPanels {
 		return store.CandidateProvenanceWithNote(tc.Run, notePanelCandidates)

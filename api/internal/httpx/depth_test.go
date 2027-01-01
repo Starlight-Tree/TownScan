@@ -16,7 +16,6 @@ import (
 func nested(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
 
 func TestReadJSONBodyNestingLimitIsGoDecodersOwn(t *testing.T) {
-	// 10,000 段ちょうどの正しい JSON は読める
 	b, e := ReadJSONBody(bodyReq(nested(10000), "application/json"))
 	if e != nil || b.Kind != BodyJSON {
 		t.Fatalf("10000 段: kind=%v err=%v", b.Kind, e)
@@ -72,7 +71,6 @@ func TestReadJSONBodyOutOfRangeFloatIsRejectedUnlikePython(t *testing.T) {
 			t.Errorf("%s: %+v", raw, e)
 		}
 	}
-	// 範囲内の指数は読める
 	if b, e := ReadJSONBody(bodyReq(`{"x":1e308,"y":-1e-320}`, "application/json")); e != nil || b.Kind != BodyJSON {
 		t.Errorf("範囲内: %v %v", b, e)
 	}

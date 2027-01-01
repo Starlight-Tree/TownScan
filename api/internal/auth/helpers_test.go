@@ -176,7 +176,6 @@ func (s *jwksServer) lastHeaders() http.Header {
 
 func (s *jwksServer) url() string { return s.Server.URL + jwksPath }
 
-// clock は、試験の時計。進めるには advance を使う。
 type clock struct {
 	mu sync.Mutex
 	t  time.Time

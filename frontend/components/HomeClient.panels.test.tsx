@@ -42,7 +42,6 @@ const CANDIDATES = '地区ごとの件数';
 const BUILDINGS = '地区ごとの、パネルを見つけた建物の数';
 const box = () => expanded().getByRole('checkbox', { name: /パネルがある候補だけ/ });
 const mapIds = () => expanded().getByTestId('leaflet').getAttribute('data-ids');
-/** 拡大ビューのグラフの題を、上から順に */
 const chartTitles = () => [...document.querySelectorAll('.expanded-view .area-chart__title')].map((h) => h.textContent);
 const chartOf = (title: string) => [...document.querySelectorAll<HTMLElement>('.expanded-view .area-chart')].find((s) => s.querySelector('h2')!.textContent === title)!;
 const totals = (root: HTMLElement) => [...root.querySelectorAll('.area-chart__total strong')].map((e) => Number(e.textContent));

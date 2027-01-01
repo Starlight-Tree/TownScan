@@ -35,7 +35,6 @@ func plan(areas []store.Area, msgs ...Message) string {
 func TestPlanPicksTheTool(t *testing.T) {
 	areas := synthAreas()
 	cases := []struct{ q, want string }{
-		// 件数
 		{"新規出現の候補は何件ありますか？", `[{"name":"count_candidates","args":{"cls":"confirmed_new"}}]`},
 		{"候補は全部で何件ですか", `[{"name":"count_candidates","args":{}}]`},
 		{"描き漏れは何件？", `[{"name":"count_candidates","args":{"cls":"existing_omission"}}]`},
@@ -50,7 +49,6 @@ func TestPlanPicksTheTool(t *testing.T) {
 		{"地区" + a3 + "の新築は何件？", `[{"name":"count_candidates","args":{"area_ids":["` + a3 + `"],"cls":"confirmed_new"}}]`},
 		{"全地区の新規出現は何件？", `[{"name":"count_candidates","args":{"cls":"confirmed_new"}}]`},
 		{"新規出現と描き漏れの件数は？", `[{"name":"count_candidates","args":{}}]`}, // 分類が 2 つ以上なら指定なし
-		// 一覧
 		{"面積の大きい候補を一覧で見せてください", `[{"name":"list_candidates","args":{}}]`},
 		{"上位3件を一覧で", `[{"name":"list_candidates","args":{"limit":3}}]`},
 		{"上位３件を一覧で", `[{"name":"list_candidates","args":{"limit":3}}]`},
@@ -59,18 +57,15 @@ func TestPlanPicksTheTool(t *testing.T) {
 		{"上位0件の一覧", `[{"name":"list_candidates","args":{"limit":1}}]`},
 		{"2 件のリスト", `[{"name":"list_candidates","args":{"limit":2}}]`},
 		{"新規出現の件数と一覧を見せて", `[{"name":"count_candidates","args":{"cls":"confirmed_new"}},{"name":"list_candidates","args":{"cls":"confirmed_new"}}]`},
-		// 比較
 		{"地区ごとに候補数を比べてください", `[{"name":"compare_areas","args":{}}]`},
 		{"新規出現が多い地区はどこ？", `[{"name":"compare_areas","args":{"cls":"confirmed_new"}}]`},
 		{"中央区と東区を比べて", `[{"name":"compare_areas","args":{"wards":["中央区","東区"]}}]`},
-		// 写真・地図
 		{"一番大きい新規出現の写真を見せてください", `[{"name":"show_candidate","args":{"cls":"confirmed_new"}}]`},
 		{"c-226249-105759-2 の写真を見せて", `[{"name":"show_candidate","args":{"candidate_id":"c-226249-105759-2"}}]`},
 		{"c-226249-105759-2の写真", `[{"name":"show_candidate","args":{"candidate_id":"c-226249-105759-2"}}]`}, // 日本語に直接つながる ID
 		{"c-226249-105759-2 を地図で", `[{"name":"focus_map","args":{"candidate_id":"c-226249-105759-2"}}]`},
 		{"合成町を地図で見せて", `[{"name":"focus_map","args":{"area_ids":["` + a1 + `"]}}]`},
 		{"新規出現の場所を地図で", `[{"name":"focus_map","args":{"cls":"confirmed_new"}}]`},
-		// 使い方・精度
 		{"使い方を教えてください", `[{"name":"show_help","args":{}}]`},
 		{"何ができますか？", `[{"name":"show_help","args":{}}]`},
 		{"このアプリの精度は？", `[{"name":"get_accuracy","args":{}}]`},
@@ -104,7 +99,6 @@ func TestPlanPicksTheTool(t *testing.T) {
 		{"候補 c-226249-105759-2 にパネルはある？", `[{"name":"show_candidate","args":{"candidate_id":"c-226249-105759-2"}}]`},
 		{"パネルがある候補は何枚？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_sheets"}}]`},
 		{"パネルがある候補は増えた？", `[{"name":"refuse","args":{"reason":"out_of_scope","topic":"panel_growth"}}]`},
-		// 分からない質問は、断る
 		{"あ", `[{"name":"refuse","args":{"reason":"out_of_scope","message":"` + msgChitchat + `"}}]`},
 		{"こんにちは", `[{"name":"refuse","args":{"reason":"out_of_scope","message":"` + msgChitchat + `"}}]`},
 	}

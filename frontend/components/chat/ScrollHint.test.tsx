@@ -81,7 +81,7 @@ describe('ScrollHint（横にはみ出す表の縁の影）', () => {
     expect(wrap()).not.toHaveAttribute('data-overflow-end');
 
     mockWidths(600, 300);
-    // act の外で state が変わる警告を避けるため、通知は event と同じく act に包む
+    // act の外で state が変わる警告を避けるため、先に scroll の event（act に包まれる）で測り直し、通知では state が変わらないようにする
     fireEvent.scroll(screen.getByRole('region'));
     notify();
     expect(wrap()).toHaveAttribute('data-overflow-end');

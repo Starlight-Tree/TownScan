@@ -1,4 +1,4 @@
-// Package store は、DB（Postgres）の読み取りと、その結果の整形。backend/app/queries.py・db.py・provenance.py・explanations.py に相当する。
+// Package store は、DB（Postgres）の読み取り（会話の履歴は書き込みも）と、その結果の整形。
 //
 // SQL は、値を必ずパラメータ（$1…）で渡す。SQL の文字列に入るのは、このファイルの固定の断片だけ（並び順も許可リスト）。
 // 数値・文字列は DB の値のまま返す（丸めない・型を変えない）。jsonb の列は、Python の API が返すのと同じ書き方（pyjson.Normalize）にして通す。
@@ -42,7 +42,6 @@ var sortSQL = map[Sort]string{
 	SortAreaAsc:  "c.area_m2 ASC, c.id ASC",
 }
 
-// 接続プールの大きさ・待ち時間は、backend/app/db.py の make_pool と同じ（最小 1・最大 4・接続を待つのは 10 秒まで）
 const (
 	poolMinConns   = 1
 	poolMaxConns   = 4
@@ -50,7 +49,7 @@ const (
 	connectTimeout = 10 * time.Second
 )
 
-// Store は、DB への接続プールを持つ読み取りの窓口。
+// Store は、DB への接続プールを持つ読み書きの窓口。
 type Store struct {
 	pool    *pgxpool.Pool
 	acquire time.Duration

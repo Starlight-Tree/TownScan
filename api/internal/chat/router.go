@@ -10,11 +10,11 @@ import (
 	"townscan/api/internal/store"
 )
 
-// 模擬モデル（既定の LLM）の規則: 質問の文から、呼ぶツール（と引数）を決める。backend/app/chat/mock_model.py の plan と同じ規則・同じ優先順位。
+// 模擬モデル（既定の LLM）の規則: 質問の文から、呼ぶツール（と引数）を決める。
 //
-// - 地区名は DB の areas.name・ward との部分一致。文脈は、クライアントが送る messages だけから作る（保存しない）。
+// - 地区名は DB の areas.name・ward との部分一致。文脈は、クライアントが送る messages だけから作る。
 // - 数字・件数は、ここでは書かない。ツールの結果の値だけを、文面（text.go）が写し、guard が検査する。
-// - 実 LLM を足すときも、同じ「ツール呼び出しの列 → 結果 → 文章 → guard」の形にする。
+// - 実 LLM も、同じ「ツール呼び出し → 結果 → 文章 → guard」の形。
 
 // Message は、会話の 1 件（クライアントが送る role と content だけを使う）。
 type Message struct {
@@ -75,7 +75,6 @@ func (m *MockModel) slots(text string) slots {
 			found = append(found, w)
 		}
 	}
-	// 複数の区が出たら、すべて使う（書いた順）
 	s.wards = append([]string(nil), found...)
 	sort.SliceStable(s.wards, func(i, j int) bool { return strings.Index(text, s.wards[i]) < strings.Index(text, s.wards[j]) })
 	for _, w := range found {
@@ -137,7 +136,6 @@ func clampLimit(digits string) int {
 	return min(max(n, 1), maxListLimit)
 }
 
-// refuse は、断りのツール呼び出し。
 func refuse(reason, message string, suggestions []string) *Call {
 	return &Call{Name: "refuse", Args: Args{Reason: reason, Message: message, Suggestions: suggestions}}
 }
@@ -220,7 +218,6 @@ func (m *MockModel) refusal(text string, s *slots) *Call {
 	return nil
 }
 
-// mentionsMidYear は、間の年が出ているか。
 func (m *MockModel) mentionsMidYear(text string) bool {
 	return mentionsYear(text, func(y int) bool { return slices.Contains(m.midYears, y) })
 }
@@ -282,7 +279,6 @@ func (m *MockModel) inherit(s *slots, history []Message, follow bool) {
 	}
 }
 
-// areaArgs は、地区の条件を、ツールの引数にする。地区の id があればそれ、区が 1 つなら ward、複数なら wards。
 func areaArgs(s *slots) Args {
 	var a Args
 	switch {
@@ -296,7 +292,6 @@ func areaArgs(s *slots) Args {
 	return a
 }
 
-// withCls は、引数に分類を足す。
 func withCls(a Args, cls string) Args {
 	a.Cls = cls
 	return a

@@ -76,7 +76,6 @@ describe('/accuracy', () => {
     expect(within(pixel).getByRole('columnheader', { name: '評価用' })).toBeInTheDocument();
     // 選んだ設定の行を目立たせる
     expect(screen.getByRole('row', { name: /選択/ })).toHaveAttribute('aria-current', 'true');
-    // 12 地区・限定つきの数字と明記
     expect(screen.getByText(/限られた地区・初期値の閾値/)).toBeInTheDocument();
   });
 
@@ -319,7 +318,6 @@ describe('/accuracy', () => {
       expect(screen.getAllByRole('rowheader', { name: '建物の抽出の再現率（正解の建物データに対して）' }).length).toBeGreaterThanOrEqual(2);
       // 新築の再現率の枠には、別の値だと書く
       expect(screen.getByText(/「建物の抽出の再現率」とは別の値/)).toBeInTheDocument();
-      // 「再現率」だけの見出しは残さない
       expect(screen.queryByRole('rowheader', { name: '再現率' })).not.toBeInTheDocument();
     });
 
@@ -528,7 +526,6 @@ describe('/accuracy', () => {
       for (const raw of [/excluded_edge_objects/, /new_building_recall/, /year_compare/, /ov_2014 <= 0\.1/, /gml:id/, /lfSpanFr/, /devDate/, /docs\/decisions\/0001/]) {
         expect(screen.getByText(raw)).not.toBeVisible();
       }
-      // 畳んだ中身を見るには、「注記をすべて見る（開発者向け）」を押す
       const summary = screen.getByText('注記をすべて見る（開発者向け）');
       expect(summary).toBeVisible();
       await userEvent.click(summary);

@@ -493,7 +493,6 @@ func TestImagePanelsArgument(t *testing.T) {
 		`{"loc":["query","year"],"msg":"Input should be '2014', '2018', '2021' or '2024'"},{"loc":["query","size"],"msg":"Input should be greater than or equal to 64"},`+wrong+`]}}`)
 }
 
-// 候補の詳細の images の URL（/api/candidates/{id}）が指す先は、この API で読める
 func TestDetailImageURLsAreServedByTheImageRoute(t *testing.T) {
 	fake := &fakeStore{run: syntheticRun(), cand: imgCandidate("confirmed_new")}
 	tt := imgTester(t, fake, imgTilesDir(t))

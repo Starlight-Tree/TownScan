@@ -8,7 +8,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// normalize は、規則に当てる前の文の整え方（mock_model.normalize と同じ）:
+// normalize は、規則に当てる前の文の整え方:
 // Unicode の NFKC（全角の英数・記号・半角カナなどを標準の形にする）→ 空白の連なりを半角 1 つ → 前後の空白を除く → 小文字。
 // NFKC は golang.org/x/text/unicode/norm（pgx の依存として、もうビルドに入っている）。
 func normalize(text string) string {
@@ -29,7 +29,6 @@ func normalize(text string) string {
 	return pyLower(b.String())
 }
 
-// apostrophes は、アポストロフィの字形（’・‘・ʼ）を ' にそろえる。
 var apostrophes = strings.NewReplacer("’", "'", "‘", "'", "ʼ", "'")
 
 // looseKey は、フランス語の地区名を比べるときだけに使う形: normalize 済みの文から、アポストロフィの字形とアクセント（é と e・ç と c など）の違いを除く。

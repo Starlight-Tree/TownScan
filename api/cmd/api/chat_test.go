@@ -127,7 +127,7 @@ func TestRunServesTheChatEndToEnd(t *testing.T) {
 	if status != 200 || !strings.HasPrefix(body, want) || !strings.HasSuffix(body, `"tool_calls":[{"name":"count_candidates","args":{"cls":"confirmed_new"}}]}}`) {
 		t.Errorf("件数: %d\n%s", status, body)
 	}
-	// 一覧・地図・写真・精度・断り（本物の DB の問い合わせを通る）
+	// 本物の DB の問い合わせを通る
 	for q, wantIn := range map[string]string{
 		"一覧で見せて":         `"type":"table"`,
 		"試験町を地図で見せて":     `"type":"map_focus"`,
@@ -147,7 +147,6 @@ func TestRunServesTheChatEndToEnd(t *testing.T) {
 	if status != 200 || !strings.Contains(body, `"total":1,`) || !strings.Contains(body, `"area_id":"z18-1-1"`) {
 		t.Errorf("インジェクション: %d %s", status, body)
 	}
-	// 検証エラー・最後が user でない
 	if status, body = post(`{"messages":[]}`); status != 422 || !strings.Contains(body, `"validation_error"`) {
 		t.Errorf("422: %d %s", status, body)
 	}

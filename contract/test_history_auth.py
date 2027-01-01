@@ -59,7 +59,7 @@ def test_h_a2_chat_with_a_conversation_id_needs_login_and_saves_and_answers_noth
     resp = api.post("/api/chat", json=chat_body(QUESTION, cid), headers=bad_headers(kind, sub=user.sub))
     assert_unauthorized(resp, no_store=False)  # chat の 401 に no-store を求めない（chat には付けない約束。H-M4）
     assert_not_answered(resp)
-    assert user.listed() == []  # 保存されていない
+    assert user.listed() == []
     assert_not_found(user.messages(cid))
 
 

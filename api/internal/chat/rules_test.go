@@ -89,7 +89,7 @@ func TestOtherPlaces(t *testing.T) {
 	cases := map[string]string{
 		"福岡の新築":       "福岡",
 		"熊本県の新築":      "熊本",
-		"熊本市全域の新築":    "熊本", // 熊本は対象外になった（対象はフランス）
+		"熊本市全域の新築":    "熊本", // 熊本は対象外（対象はフランス）
 		"熊本市全体の新築":    "熊本",
 		"福岡市全域":       "福岡", // いちばん左の一致
 		"渋谷市全域":       "市全域",
@@ -123,7 +123,7 @@ func TestIsOwnPlaceWord(t *testing.T) {
 	}
 }
 
-// 対象をフランスに変えて足した・外した語（ADR 0015）。
+// 対象はフランス（ADR 0015）。
 func TestFranceWords(t *testing.T) {
 	for _, w := range []string{"フランス", "パリ"} {
 		if !ruleDomain.matches(w) {
