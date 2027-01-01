@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { RESULT_VIEW_LABELS, RESULT_VIEW_ORDER, type ResultView } from '../lib/result-view';
 import { ResultPanelBoundary } from './ResultPanelBoundary';
 
@@ -22,8 +22,6 @@ interface TabsProps {
   onSelect: (id: TabId) => void;
   /** タブの名前の後ろに付ける文字の印（チャットの「新着」など）。色や点だけにしない */
   marks?: Partial<Record<TabId, string>>;
-  /** タブの帯の右端に置く部品。tablist の外に置く */
-  trailing?: ReactNode;
   /** 画面（tabpanel）がまだ無いタブ（拡大ビューを開く前の、地図・グラフ・写真の比較）。aria-controls を付けない（存在しない id を指さない） */
   unmounted?: readonly TabId[];
   /** 帯の中の Esc（中の部品が使っていないとき） */
@@ -34,7 +32,7 @@ interface TabsProps {
  * タブの帯（WAI-ARIA の tabs。選ぶと同時に切り替わる方式）。選択中のタブだけ Tab キーの順に入り、タブの間は矢印キー（端で反対側へ回る）・Home・End で動く。
  * チャットの上に置く（置き場は親が決める）
  */
-export function ResultTabs({ baseId, tabs, selected, onSelect, marks, trailing, unmounted, onEscape }: TabsProps) {
+export function ResultTabs({ baseId, tabs, selected, onSelect, marks, unmounted, onEscape }: TabsProps) {
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -54,7 +52,6 @@ export function ResultTabs({ baseId, tabs, selected, onSelect, marks, trailing, 
   };
 
   return (
-    // 帯は、タブの列（tablist）と、右端の部品を並べる。tablist には、タブだけを入れる
     <div
       className="result-area__bar"
       onKeyDown={
@@ -93,7 +90,6 @@ export function ResultTabs({ baseId, tabs, selected, onSelect, marks, trailing, 
           );
         })}
       </div>
-      {trailing}
     </div>
   );
 }
@@ -140,31 +136,22 @@ export function ResultPanels({ baseId, view, panels }: PanelsProps) {
 }
 
 interface AreaProps {
+  /** 帯と画面を結ぶ元の id。タブの帯（ResultTabs）と同じ値を渡す */
+  baseId: string;
   view: ResultView;
-  onViewChange: (view: ResultView) => void;
   panels: Record<ResultView, ReactNode>;
-  /** タブの帯の右端に置く部品 */
-  trailing?: ReactNode;
-  /** タブの帯と画面のあいだに置く行（どの回答かを示す行・閉じる ✕） */
+  /** 画面の上に置く行（どの回答かを示す行・閉じる ✕） */
   header?: ReactNode;
-  /** タブの帯を、ここに置くか。拡大ビューは、帯をチャットの上に置くので、false */
-  showTabs?: boolean;
-  /** 帯と画面を結ぶ元の id。タブの帯を別の場所に置くとき、そちらと同じ値を渡す（既定は、自前） */
-  baseId?: string;
 }
 
 /**
- * 拡大ビュー（ExpandedView）の中身。地図・グラフ・写真の比較を、タブで切り替える。
- * 拡大ビューでは、帯が外（チャットの上）にあるので、画面だけ（showTabs=false）
+ * 拡大ビュー（ExpandedView）の中身。地図・グラフ・写真の比較の画面。切り替えるタブの帯（ResultTabs）は、外（チャットの上）にある
  */
-export function ResultArea({ view, onViewChange, panels, trailing, header, showTabs = true, baseId }: AreaProps) {
-  const ownId = useId();
-  const base = baseId ?? ownId;
+export function ResultArea({ baseId, view, panels, header }: AreaProps) {
   return (
     <div className="result-area">
-      {showTabs && <ResultTabs baseId={base} tabs={RESULT_VIEW_ORDER} selected={view} onSelect={(id) => id !== 'chat' && onViewChange(id)} trailing={trailing} />}
       {header}
-      <ResultPanels baseId={base} view={view} panels={panels} />
+      <ResultPanels baseId={baseId} view={view} panels={panels} />
     </div>
   );
 }

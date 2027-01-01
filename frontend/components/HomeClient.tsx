@@ -326,7 +326,6 @@ export function HomeClient() {
             <ExpandedView
               baseId={baseId}
               view={current.view}
-              onViewChange={chooseView}
               question={openQuestion}
               onClose={close}
               returnFocusTo={returnFocusTo}

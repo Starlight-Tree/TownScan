@@ -69,7 +69,6 @@ function Harness({ content = panels(), question = '2014 年は未検出は何件
         <ExpandedView
           baseId={BASE}
           view={view}
-          onViewChange={setView}
           panels={content}
           question={question}
           openNonce={nonce}

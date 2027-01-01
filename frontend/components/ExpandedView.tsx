@@ -9,8 +9,6 @@ interface Props {
   /** タブの帯と画面を結ぶ元の id（タブの帯はチャットの上、メインの枠の上端にあり、同じ値を使う） */
   baseId: string;
   view: ResultView;
-  /** ユーザー自身のタブ操作 */
-  onViewChange: (view: ResultView) => void;
   /** 3 つの画面の中身（ResultArea へそのまま渡す） */
   panels: Record<ResultView, ReactNode>;
   /** どの回答の拡大ビューか。回答の質問（無いとき〔最初の画面の「解析した地区を地図で見る」〕は null） */
@@ -34,7 +32,7 @@ interface Props {
  * - 閉じる手段は、右上の ✕ と Esc（中にフォーカスがあるとき）の 1 通りで、どの画面（地図・グラフ・写真の比較）でも回答へ戻る。中の部品が Esc を使ったとき（preventDefault。地図の選択の解除）は、閉じない。
  * - 閉じると、フォーカスを開いたボタンへ戻す。開く・閉じるを live region で知らせない（フォーカスの移動で足りる）。
  */
-export function ExpandedView({ baseId, view, onViewChange, panels, question, onClose, returnFocusTo, openNonce }: Props) {
+export function ExpandedView({ baseId, view, panels, question, onClose, returnFocusTo, openNonce }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const returnRef = useRef(returnFocusTo);
@@ -103,14 +101,7 @@ export function ExpandedView({ baseId, view, onViewChange, panels, question, onC
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
-      <ResultArea
-        baseId={baseId}
-        view={view}
-        onViewChange={onViewChange}
-        panels={panels}
-        header={header}
-        showTabs={false}
-      />
+      <ResultArea baseId={baseId} view={view} panels={panels} header={header} />
     </div>
   );
 }

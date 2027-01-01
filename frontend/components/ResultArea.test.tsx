@@ -4,8 +4,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import type { ResultView } from '../lib/result-view';
-import { ResultArea } from './ResultArea';
+import { RESULT_VIEW_ORDER, type ResultView } from '../lib/result-view';
+import { ResultArea, ResultTabs } from './ResultArea';
 
 const panels = {
   map: <button type="button">地図の中のボタン</button>,
@@ -13,7 +13,19 @@ const panels = {
   photos: <button type="button">写真の中のボタン</button>,
 };
 
-/** 親（HomeClient）と同じく、画面の状態を親が持つ形 */
+const BASE = 'ra-test';
+
+/** 親（HomeClient）と同じく、タブの帯を外に置き、同じ baseId で画面と結ぶ形 */
+function TabbedArea({ view, onViewChange, panels: content }: { view: ResultView; onViewChange: (v: ResultView) => void; panels: Record<ResultView, ReactNode> }) {
+  return (
+    <>
+      <ResultTabs baseId={BASE} tabs={RESULT_VIEW_ORDER} selected={view} onSelect={(id) => id !== 'chat' && onViewChange(id)} />
+      <ResultArea baseId={BASE} view={view} panels={content} />
+    </>
+  );
+}
+
+/** 画面の状態を親が持つ形 */
 function Harness({ initial = 'map', onChange }: { initial?: ResultView; onChange?: (v: ResultView) => void }) {
   const [view, setView] = useState<ResultView>(initial);
   return (
@@ -22,7 +34,7 @@ function Harness({ initial = 'map', onChange }: { initial?: ResultView; onChange
         外のボタン（地図へ）
       </button>
       <input aria-label="外の入力" />
-      <ResultArea
+      <TabbedArea
         view={view}
         onViewChange={(v) => {
           onChange?.(v);
@@ -178,34 +190,13 @@ describe('タブの修飾キー（ブラウザー・OS の操作を奪わない�
   });
 });
 
-describe('帯の右端の部品（trailing。拡大ビューの「閉じる」ボタンが入る）', () => {
-  it('trailing が無ければ、帯にはタブの列だけ。「拡大」のボタンは無い（拡大ビューは、結果カードのボタンで開く）', () => {
+describe('タブの帯に置く物', () => {
+  it('帯にはタブの列だけ。「拡大」のボタンは無い（拡大ビューは、結果カードのボタンで開く）', () => {
     render(<Harness />);
     const list = screen.getByRole('tablist');
     expect(list.parentElement!.children).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: '拡大' })).not.toBeInTheDocument();
-  });
-
-  it('タブの帯の右端に出る。tablist の外にあり、tablist にはタブだけが入る', () => {
-    render(<ResultArea view="map" onViewChange={() => {}} panels={panels} trailing={<button type="button">閉じる</button>} />);
-    const list = screen.getByRole('tablist');
-    const trailing = screen.getByRole('button', { name: '閉じる' });
-    expect(list).not.toContainElement(trailing);
     expect([...list.children].every((c) => c.getAttribute('role') === 'tab')).toBe(true);
-    expect(list.nextElementSibling).toBe(trailing);
-    expect(list.parentElement).toBe(trailing.parentElement);
-  });
-
-  it('右端の部品を押しても、タブは切り替わらず、親へも伝わらない。画面が替わるとき、右端の部品にあるフォーカスは動かさない', async () => {
-    const onViewChange = vi.fn();
-    const closeButton = <button type="button">閉じる</button>;
-    const { rerender } = render(<ResultArea view="map" onViewChange={onViewChange} panels={panels} trailing={closeButton} />);
-    await userEvent.click(screen.getByRole('button', { name: '閉じる' }));
-    expect(onViewChange).not.toHaveBeenCalled();
-    expect(tab('地図')).toHaveAttribute('aria-selected', 'true');
-    screen.getByRole('button', { name: '閉じる' }).focus();
-    rerender(<ResultArea view="chart" onViewChange={onViewChange} panels={panels} trailing={closeButton} />);
-    expect(screen.getByRole('button', { name: '閉じる' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: '拡大' })).not.toBeInTheDocument();
   });
 });
 
@@ -252,7 +243,7 @@ describe('1 つの画面の描画が壊れても、アプリ全体を巻き込�
     return (
       <>
         <nav aria-label="アプリの枠">サイドバー</nav>
-        <ResultArea view={view} onViewChange={setView} panels={withBomb} />
+        <TabbedArea view={view} onViewChange={setView} panels={withBomb} />
       </>
     );
   }
